@@ -35,18 +35,24 @@ jobs:
         run: |
           [[ "$V8_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "bad V8 tag: $V8_TAG"; exit 1; }
 
-      # V8 plus its dependencies is tens of gigabytes. Windows runners keep the workspace on D: (small), so the build
-      # lives on C:. The check fails early instead of running out of disk hours in.
+      # V8 plus its dependencies and a release monolith build needs about 15 to 20 GB. On Windows the build goes on
+      # whichever of C: and D: has more free space. The check fails early instead of running out of disk hours in.
       - name: Choose the build directory and check disk space
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then root="/c/v8build"; else root="$HOME/v8build"; fi
+          avail_gb() { df -BG --output=avail "$1" 2>/dev/null | tail -1 | tr -dc 0-9 || true; }
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            c_gb="$(avail_gb /c)"; d_gb="$(avail_gb /d)"
+            echo "free: C: ${c_gb:-?} GB, D: ${d_gb:-?} GB"
+            if [ "${d_gb:-0}" -gt "${c_gb:-0}" ]; then root="/d/v8build"; else root="/c/v8build"; fi
+          else
+            root="$HOME/v8build"
+          fi
           mkdir -p "$root"
           echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
-          free_gb="$(df -BG --output=avail "$root" 2>/dev/null | tail -1 | tr -dc 0-9 || true)"
+          free_gb="$(avail_gb "$root")"
           if [ -z "$free_gb" ]; then free_gb="$(df -g "$root" | awk 'NR==2 {print $4}')"; fi
           echo "free space at $root: ${free_gb} GB"
-          [ "$free_gb" -ge 60 ] || { echo "need at least 60 GB"; exit 1; }
-
+          [ "$free_gb" -ge 25 ] || { echo "need at least 25 GB"; exit 1; }
       - name: Get depot_tools
         run: |
           git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$BUILD_ROOT/depot_tools"
