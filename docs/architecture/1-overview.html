@@ -1,0 +1,53 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--bg:transparent;--fg:#e6e8ee;--mut:#9aa3b2;--line:#3a4150;--card:#1b1f27;--card2:#222834;
+--js:#f2c94c;--bridge:#bb86fc;--cpp:#4fc3f7;--plat:#81c784;--shell:#ff8a65;--audio:#f06292}
+@media (prefers-color-scheme: light){:root{--fg:#1d2230;--mut:#5b6475;--line:#c9cfda;--card:#f5f7fb;--card2:#eceff5;
+--js:#b8860b;--bridge:#7e3ff2;--cpp:#0277bd;--plat:#2e7d32;--shell:#d84315;--audio:#ad1457}}
+*{box-sizing:border-box}body{margin:0;padding:8px 4px 16px;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,Segoe UI,Inter,sans-serif}
+h2{font-size:17px;margin:22px 0 4px}h2:first-child{margin-top:0}.sub{color:var(--mut);margin:0 0 12px;font-size:13px}
+.stack{display:flex;flex-direction:column;gap:0}
+.layer{border:1px solid var(--line);border-left:5px solid var(--c);background:var(--card);border-radius:10px;padding:10px 12px}
+.layer .t{font-weight:650}.layer .d{color:var(--mut);font-size:12.5px}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;border:1px solid var(--c);color:var(--c);margin-left:6px;vertical-align:1px}
+.arrow{text-align:center;color:var(--mut);font-size:12px;line-height:1;padding:3px 0}
+.arrow b{display:block;font-size:16px;color:var(--fg)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{font-size:11.5px;padding:2px 7px;border-radius:6px;background:var(--card2);border:1px solid var(--line)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:6px 0 10px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:5px;vertical-align:-1px}
+.note{font-size:12.5px;color:var(--mut);border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:10px 0}
+code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--card2);padding:1px 4px;border-radius:4px}
+svg text{fill:var(--fg);font:12px -apple-system,Segoe UI,Inter,sans-serif}
+svg .m{fill:var(--mut);font-size:11px}
+</style></head><body><h2>1. The big picture: one Solid codebase, one C++ engine</h2>
+<p class="sub">Top to bottom is the path from your component code to pixels. Everything below the bridge is C++ and is identical on desktop and web.</p>
+<div class="legend"><span style="--c:var(--js)">TypeScript / Solid</span><span style="--c:var(--bridge)">Bridge</span><span style="--c:var(--cpp)">C++ engine</span><span style="--c:var(--plat)">Platform</span><span style="--c:var(--shell)">Desktop shell</span></div>
+<div class="stack">
+ <div class="layer" style="--c:var(--js)"><div class="t">Your app<span class="tag">TS</span></div><div class="d">Solid components, signals, stores, TanStack Query, the DAW's control and timeline packages. No DOM, CSS or Tailwind (D-16).</div></div>
+ <div class="arrow"><b>↓</b>uses</div>
+ <div class="layer" style="--c:var(--js)"><div class="t">@scx/primitives · @scx/tokens<span class="tag">TS</span></div><div class="d">The building blocks every view is made of, with typed style objects.</div>
+  <div class="chips"><span class="chip">View</span><span class="chip">Text</span><span class="chip">Pressable</span><span class="chip">TextInput</span><span class="chip">ScrollView</span><span class="chip">VirtualList</span><span class="chip">Overlay</span><span class="chip">Canvas</span></div></div>
+ <div class="arrow"><b>↓</b>rendered by</div>
+ <div class="layer" style="--c:var(--js)"><div class="t">@scx/solid<span class="tag">TS</span></div><div class="d">Solid 2's <code>@solidjs/universal</code> renderer (D-07). Keeps a shadow copy of the tree so Solid's parent/sibling lookups never leave JS, and turns every change into an operation.</div></div>
+ <div class="arrow"><b>↓</b>writes batched operations · reads results back</div>
+ <div class="layer" style="--c:var(--bridge)"><div class="t">The bridge<span class="tag">shared memory</span></div><div class="d">Four buffers owned by C++ (D-12). JS writes, C++ applies once per frame. Only reads are synchronous.</div>
+  <div class="chips"><span class="chip">Op buffer (JS→C++)</span><span class="chip">String arena (JS→C++)</span><span class="chip">Event buffer (C++→JS)</span><span class="chip">Live slots (meters, playhead)</span><span class="chip">Sync reads: measure · hitTest · focus · selection</span></div></div>
+ <div class="row" style="margin:0">
+  <div><div class="arrow"><b>↓</b>desktop</div><div class="layer" style="--c:var(--bridge)"><div class="t">V8, pinned<span class="tag">D-11</span></div><div class="d">Behind the <code>scx-js</code> interface; only <code>scx-js-v8</code> sees V8 headers. Fast API reads, startup snapshot.</div></div></div>
+  <div><div class="arrow"><b>↓</b>browser</div><div class="layer" style="--c:var(--bridge)"><div class="t">Browser's JS + WASM memory<span class="tag">D-09</span></div><div class="d">Same buffers, living in the engine's WASM memory. Same protocol, same TS code.</div></div></div>
+ </div>
+ <div class="arrow"><b>↓</b>apply batch</div>
+ <div class="layer" style="--c:var(--cpp)"><div class="t">C++ engine<span class="tag">C++</span></div><div class="d">All heavy work (D-14). Mirrors Rune's crates.</div>
+  <div class="chips"><span class="chip">scx-tree: elements, hit-test, focus, a11y</span><span class="chip">scx-layout: Yoga</span><span class="chip">scx-text: HarfBuzz + FreeType</span><span class="chip">scx-edit: editing, IME model</span><span class="chip">scx-motion: springs</span><span class="chip">scx-image</span><span class="chip">scx-gpu: Dawn / WebGPU</span><span class="chip">scx-headless: PNG + tree dump</span></div></div>
+ <div class="arrow"><b>↓</b>draws through</div>
+ <div class="row" style="margin:0">
+  <div class="layer" style="--c:var(--plat)"><div class="t">scx-mac</div><div class="d">Cocoa windows, input, IME, Metal</div></div>
+  <div class="layer" style="--c:var(--plat)"><div class="t">scx-win</div><div class="d">Win32 windows, TSF IME, D3D12</div></div>
+  <div class="layer" style="--c:var(--plat)"><div class="t">scx-wasm</div><div class="d">WebGPU canvas + hidden input and a11y mirror (D-10)</div></div>
+ </div>
+ <div class="arrow"><b>+</b>desktop only</div>
+ <div class="layer" style="--c:var(--shell)"><div class="t">scx-shell</div><div class="d">Things Electron used to do.</div>
+  <div class="chips"><span class="chip">Sparkle 2 / WinSparkle (D-21)</span><span class="chip">Crashpad</span><span class="chip">Menus</span><span class="chip">File dialogs</span><span class="chip">Deep links</span><span class="chip">Chrome DevTools via V8 inspector</span><span class="chip">Signing: Developer ID / Azure (D-22)</span></div></div>
+</div>
+<div class="note">You can also write UI in C++ with the Rune-style builder API (D-08). It produces the same operations as Solid, so the engine has one way in.</div></body></html>

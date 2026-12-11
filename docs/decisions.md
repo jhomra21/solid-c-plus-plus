@@ -1,0 +1,96 @@
+# Decisions
+
+The settled decisions for this project. Agents follow these and do not reopen them without the user's approval.
+
+How to use this file:
+- Before you design or plan anything, read this file.
+- When the user makes a new decision, add it as the next numbered entry. Keep the entry short: the decision, why, and what was rejected.
+- When something is unclear or not covered here, ask the user instead of assuming. Record the answer here.
+- To change a decision, mark the old entry "Superseded by D-NN" and add a new entry. Do not delete entries.
+
+## Product and scope
+
+**D-01. Native GPU-drawn UI, no webviews.** (2026-12-07)
+The engine draws its own UI on the GPU, like Rune and GPUI. Rejected: system webviews (WKWebView, WebView2, Saucer) and CEF, because the user wants the app as close to native as possible.
+
+**D-02. Standalone engine in this repository.** (2026-12-07)
+The engine is a framework here. The first app on it is the DAW (https://github.com/jhomra21/daw-browser-convex), which adopts it later.
+
+**D-03. Working name `scx`.** (2026-12-07)
+`scx` is the C++ namespace and target prefix, `@scx/*` the npm scope. It is a placeholder, to be renamed before the first public release.
+
+**D-04. Platforms: macOS and Windows as full targets from the start.** (2026-12-07)
+Both platform layers (Cocoa and Win32: windows, input, IME, menus, dialogs) are built together, so the platform interface does not drift toward one OS. Each phase exits on both. Linux comes later. The user chose this for the long term, accepting roughly twice the platform work per phase.
+
+**D-05. macOS 14 or newer, Apple Silicon only.** (2026-12-07)
+No Intel Mac builds.
+
+**D-06. Test machines.** (2026-12-07)
+The user's Windows machine (this checkout) and the linked Mac, "Juan's MacBook Pro" (T3 environment `53c8f144-b894-4f1d-8012-5bb7cd77d791`), are both available for building and testing.
+
+## Rendering and runtime
+
+**D-07. Solid 2 drives the engine through `@solidjs/universal`.** (2026-12-07)
+Solid builds a retained element tree in C++, not the DOM.
+
+**D-08. Both a Solid API and a C++ API; Solid first.** (2026-12-07)
+A public C++ builder API mirrors Rune's syntax and is used for components and tests. Both APIs write the same tree changes, so the engine has one mutation path. Solid is the main way to write apps.
+
+**D-09. The browser runs the same engine as WASM on a WebGPU canvas.** (2026-12-07)
+Desktop and web render identically. Rejected: a separate DOM renderer.
+Reconfirmed 2026-12-08 after comparing it with keeping the browser a normal Solid DOM app (two sets of views) and the React Native Web model (one set of views, two backends). This is how Rune's web target works: the same views, layout, glyph atlas and shaders compiled to WASM, drawn on one canvas, with ARIA mirrored for screen readers. The existing DOM web app is replaced, not kept alongside. Rune also falls back to WebGL2 when WebGPU is missing; whether we need a fallback is not decided.
+
+**D-10. Hidden DOM helpers are allowed in the browser, and nothing else.** (2026-12-07)
+The WASM host may use one hidden text input for IME and keyboard input, and a hidden accessibility mirror for screen readers. They live in the platform layer. All visible UI is drawn on the canvas.
+
+**D-11. V8 is the desktop JS runtime, pinned, behind an engine interface.** (2026-12-07)
+A small engine-agnostic C++ interface, in the style of React Native's JSI, wraps it. Only that layer includes V8 headers, so JavaScriptCore can replace it. Use V8 Fast API calls for synchronous reads and a startup snapshot for fast launch. The Phase 0 spike compares V8 with JavaScriptCore; if JavaScriptCore wins on frame time, startup and memory together, stop and ask the user. Rejected: Hermes and QuickJS (no JIT), Bun via N-API (adds a runtime).
+
+**D-12. Tree changes are batched.** (2026-12-07)
+Solid writes create, insert, set-property and remove operations into a shared buffer, and C++ applies each committed batch once per frame. The same protocol runs over V8 shared memory and WASM memory. Only reads are synchronous: layout measurement, hit-testing, focus and text selection. No native call per property change.
+
+**D-13. One thread for the first version.** (2026-12-07) Superseded by D-23.
+JS, layout and painting run on the main thread each frame, as in Rune. High-frequency values (meters, playhead) use live values and animation runs in C++, so they need no JS work per frame. A separate render thread can come later.
+
+**D-14. Heavy work stays in C++.** (2026-12-07)
+Layout, text, drawing, animation, waveforms and audio. JS holds app state and Solid's reactive updates.
+
+**D-15. FreeType for glyphs on every platform.** (2026-12-07)
+Identical text everywhere keeps headless PNG tests stable. Rejected: CoreText on Mac.
+
+**D-16. App views use shared engine primitives.** (2026-12-07)
+`View`, `Text`, `Pressable`, `TextInput`, `ScrollView`, `VirtualList` and overlays, styled with typed style objects and design tokens. No CSS, Tailwind, Kobalte or DOM APIs in app views.
+
+**D-17. Desktop services are typed C++ services, plus a minimal web subset.** (2026-12-07)
+Storage, files, media and platform features sit behind typed interfaces, the way Rune exposes credentials, dialogs and media and runs background work off the UI thread. The desktop runtime provides only `fetch`, WebSocket and WebCrypto, which Convex and auth need. Rejected: re-creating browser APIs broadly, and embedding libnode.
+
+## Testing
+
+**D-18. Headless and end-to-end first.** (2026-12-07)
+Every app can run headless: render to PNG, dump the element tree and drive it with scripted input, like Rune. Tests are end-to-end and leave repeatable artifacts. Isolated parts list their failure modes before code is written.
+
+**D-19. Phase 0 performance limits.** (2026-12-07)
+Slowest 1% of frames under 8.3 ms (120 Hz) with 30 moving meters and 2,000 clips; cold start under 150 ms; memory under 150 MB; 10,000 changes applied in under 1.5 ms. Revisit them once there are real measurements.
+
+## DAW adoption
+
+**D-20. The audio host stays a separate process for the first DAW release on the engine.** (2026-12-07)
+It keeps the existing protocol and process isolation; meters and playhead arrive through shared memory. Linking audio in-process can be reconsidered later.
+
+## Distribution
+
+**D-21. Updater: Sparkle 2 on macOS, WinSparkle on Windows.** (2026-12-08)
+Each is the standard native updater on its OS. They share one appcast feed format and one EdDSA signing key, so one release step produces the feed for both. `scx-shell` wraps them behind one updater interface, so app code is the same on both. Windows updates download and run a full installer. Rejected: Velopack everywhere (one cross-platform tool with change-only downloads, but less native on Mac: no native update window, an AppleScript admin prompt, `.pkg` instead of the usual DMG flow), and Sparkle plus Velopack (two pipelines and two feeds). Linux needs its own updater later.
+
+**D-22. Code signing: Apple Developer ID on macOS, Azure Artifact Signing on Windows.** (2026-12-08)
+The user signs as an individual in the US or Canada, which Azure Artifact Signing supports. It costs about $10 a month, needs no hardware token and signs from GitHub Actions under the user's own name. New releases show SmartScreen warnings until reputation builds; keep signing with the same identity. Rejected: EV certificates (since 2024 they no longer skip SmartScreen), OV certificates (cost more and need a hardware key), SignPath Foundation (not checked for eligibility). Agents never create, export or commit release signing credentials.
+
+## Threading
+
+**D-23. One thread first, with a planned render thread.** (2026-12-08)
+Supersedes D-13. The first version runs JS, layout and painting on the main thread, as Rune does today. A render thread driven by the display refresh is a planned part of Phase 4, so meters, the playhead, scrolling and animation keep moving while JS is busy. This follows Rune's target two-thread design and how Flutter (UI and raster threads) and Chrome (main and compositor threads) work. From Phase 0, three rules keep the split cheap: painting reads only the engine's own tree, never JS state; all changes arrive only through the change buffer; live slots and animations are sampled by the engine, never pushed from JS. Rejected: a render thread in the Phase 0 spike (harder spike), and leaving it optional.
+
+## Tooling
+
+**D-24. Oxlint with anti-slop and a complexity limit for all JS and TS.** (2026-12-11)
+`bun run lint` runs Oxlint 1.97.0 with `--deny-warnings`, the vendored anti-slop plugin (`tools/oxlint/anti-slop/`, all generic rules at error plus `oxc/no-accumulating-spread`), and `eslint/complexity` at error with `max` 10 and `variant` "modified" (a `switch` adds 1 regardless of its cases, so op-code dispatch isn't penalized). Oxlint and `@oxlint/plugins` are pinned to the same exact version. Bun has no built-in linter, so Oxlint is run through Bun. Do not suppress rules, lower severity, or add unsafe casts to pass lint. Linting for C++ (for example clang-tidy and clang-format) is not decided yet.

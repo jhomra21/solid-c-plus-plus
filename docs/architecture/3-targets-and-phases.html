@@ -1,0 +1,63 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--bg:transparent;--fg:#e6e8ee;--mut:#9aa3b2;--line:#3a4150;--card:#1b1f27;--card2:#222834;
+--js:#f2c94c;--bridge:#bb86fc;--cpp:#4fc3f7;--plat:#81c784;--shell:#ff8a65;--audio:#f06292}
+@media (prefers-color-scheme: light){:root{--fg:#1d2230;--mut:#5b6475;--line:#c9cfda;--card:#f5f7fb;--card2:#eceff5;
+--js:#b8860b;--bridge:#7e3ff2;--cpp:#0277bd;--plat:#2e7d32;--shell:#d84315;--audio:#ad1457}}
+*{box-sizing:border-box}body{margin:0;padding:8px 4px 16px;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,Segoe UI,Inter,sans-serif}
+h2{font-size:17px;margin:22px 0 4px}h2:first-child{margin-top:0}.sub{color:var(--mut);margin:0 0 12px;font-size:13px}
+.stack{display:flex;flex-direction:column;gap:0}
+.layer{border:1px solid var(--line);border-left:5px solid var(--c);background:var(--card);border-radius:10px;padding:10px 12px}
+.layer .t{font-weight:650}.layer .d{color:var(--mut);font-size:12.5px}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;border:1px solid var(--c);color:var(--c);margin-left:6px;vertical-align:1px}
+.arrow{text-align:center;color:var(--mut);font-size:12px;line-height:1;padding:3px 0}
+.arrow b{display:block;font-size:16px;color:var(--fg)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{font-size:11.5px;padding:2px 7px;border-radius:6px;background:var(--card2);border:1px solid var(--line)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:6px 0 10px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:5px;vertical-align:-1px}
+.note{font-size:12.5px;color:var(--mut);border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:10px 0}
+code{font:12px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--card2);padding:1px 4px;border-radius:4px}
+svg text{fill:var(--fg);font:12px -apple-system,Segoe UI,Inter,sans-serif}
+svg .m{fill:var(--mut);font-size:11px}
+</style></head><body><h2>5. Same code, three targets</h2>
+<p class="sub">The app bundle and the engine are shared. Only the JS host and the platform layer differ.</p>
+<table style="width:100%;border-collapse:collapse;font-size:13px">
+<thead><tr style="text-align:left;color:var(--mut)"><th style="padding:6px;border-bottom:1px solid var(--line)"></th><th style="padding:6px;border-bottom:1px solid var(--line)">macOS app</th><th style="padding:6px;border-bottom:1px solid var(--line)">Windows app</th><th style="padding:6px;border-bottom:1px solid var(--line)">Browser</th></tr></thead>
+<tbody>
+<tr><td style="padding:6px;color:var(--mut)">Solid app bundle</td><td colspan="3" style="padding:6px;text-align:center;background:color-mix(in srgb,var(--js) 14%,transparent);border-radius:6px">same one script</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">JS engine</td><td colspan="2" style="padding:6px;text-align:center">V8, pinned</td><td style="padding:6px">Chrome / Safari / Firefox</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">Bridge memory</td><td colspan="2" style="padding:6px;text-align:center">V8 ArrayBuffers over C++ memory</td><td style="padding:6px">WASM linear memory</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">C++ engine</td><td colspan="3" style="padding:6px;text-align:center;background:color-mix(in srgb,var(--cpp) 14%,transparent);border-radius:6px">same code: tree, Yoga, HarfBuzz + FreeType, motion</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">GPU</td><td style="padding:6px">Dawn → Metal</td><td style="padding:6px">Dawn → D3D12</td><td style="padding:6px">WebGPU</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">Windows, input, IME</td><td style="padding:6px">Cocoa</td><td style="padding:6px">Win32 + TSF</td><td style="padding:6px">canvas + hidden input</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">Accessibility</td><td style="padding:6px">AccessKit → VoiceOver</td><td style="padding:6px">AccessKit → Narrator</td><td style="padding:6px">hidden a11y mirror</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">Network, storage</td><td colspan="2" style="padding:6px;text-align:center">typed C++ services + fetch / WS / WebCrypto</td><td style="padding:6px">browser APIs behind the same interfaces</td></tr>
+<tr><td style="padding:6px;color:var(--mut)">Updates, signing</td><td style="padding:6px">Sparkle 2, Developer ID</td><td style="padding:6px">WinSparkle, Azure Artifact Signing</td><td style="padding:6px">deploy</td></tr>
+</tbody></table>
+
+<h2>6. How it gets tested</h2>
+<div class="row">
+ <div class="layer" style="--c:var(--plat)"><div class="t">One script format</div><div class="d">Steps like press, type, ime, wheel, snap, tree, assert. Elements found by key, role or label.</div></div>
+ <div class="layer" style="--c:var(--plat)"><div class="t">Three runners</div><div class="d">C++ headless · Solid on headless V8 · WASM in headless Chrome. Same scripts.</div></div>
+ <div class="layer" style="--c:var(--plat)"><div class="t">Artifacts every run</div><div class="d">PNGs, tree.json with layout + a11y, trace, perf.json. Replayable with one command.</div></div>
+</div>
+
+<h2>7. Phases</h2>
+<p class="sub">Weeks are Fable's macOS-only estimates. Full Windows adds platform work to phases 0, 3, 4 and 6, not yet sized.</p>
+<svg viewBox="0 0 720 300" width="100%" role="img" aria-label="Phases timeline">
+ <g class="m"><text x="190" y="14" class="m">0</text><text x="290" y="14" class="m">10</text><text x="390" y="14" class="m">20</text><text x="490" y="14" class="m">30</text><text x="590" y="14" class="m">40</text><text x="680" y="14" class="m">weeks</text></g>
+ <g stroke="var(--line)"><path d="M190,20V290M290,20V290M390,20V290M490,20V290M590,20V290"/></g>
+ <g>
+  <text x="0" y="40">0 · Spike: bridge, V8 vs JSC</text><rect x="190" y="28" width="30" height="16" rx="4" fill="var(--bridge)"/>
+  <text x="0" y="72">1 · Core engine + headless</text><rect x="220" y="60" width="50" height="16" rx="4" fill="var(--cpp)"/>
+  <text x="0" y="104">2 · Solid bridge, primitives, WASM</text><rect x="270" y="92" width="40" height="16" rx="4" fill="var(--js)"/>
+  <text x="0" y="136">3 · Text, editing, IME</text><rect x="310" y="124" width="80" height="16" rx="4" fill="var(--cpp)"/>
+  <text x="0" y="168">4 · Focus, scroll, lists, overlays</text><rect x="390" y="156" width="60" height="16" rx="4" fill="var(--cpp)"/>
+  <text x="0" y="200">5 · A11y, images, Canvas</text><rect x="450" y="188" width="50" height="16" rx="4" fill="var(--plat)"/>
+  <text x="0" y="232">6 · Desktop shell</text><rect x="500" y="220" width="60" height="16" rx="4" fill="var(--shell)"/>
+  <text x="0" y="264">7 · Kit + DAW adoption</text><rect x="540" y="252" width="120" height="16" rx="4" fill="var(--audio)" opacity=".85"/>
+  <path d="M450,150 V290" stroke="var(--audio)" stroke-dasharray="4 3"/><text class="m" x="454" y="290">DAW may depend on engine from here</text>
+ </g>
+</svg>
+<div class="note">Phase 0 decides whether V8 stays: it must be within 15% of JavaScriptCore on JS time and meet the startup and memory limits (D-11, D-19).</div></body></html>

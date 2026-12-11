@@ -1,0 +1,23 @@
+# AGENTS.md
+
+## Project goal
+
+Build a native, GPU-rendered C++ UI engine that SolidJS drives. The same Solid code runs as a native desktop app and in browsers, with no Electron and no webview. The first app on it is the DAW in https://github.com/jhomra21/daw-browser-convex.
+
+## Decisions
+
+Settled architecture and product decisions are in [docs/decisions.md](docs/decisions.md). Read it before you design, plan or implement anything, and follow it. Do not reopen a decision without the user's approval.
+
+When something is unclear, not covered there, or you and the user may not agree, ask the user instead of assuming. Record each new decision in that file, not here.
+
+The current plan is [plans/native-engine-plan.md](plans/native-engine-plan.md).
+
+## Checks
+
+After any JS or TS change, run `bun run lint` and report its result. It must exit 0 before you commit. See D-24 in the decisions file.
+
+## Reference Codebases
+
+Use these codebases as references when you design APIs, code, solutions, or other programming work in this project.
+
+- https://github.com/anomalyco/rune (Rune: native UI framework in Rust. It does what this project aims to do, in Rust instead of C++) [API design, syntax, and codebase organization]

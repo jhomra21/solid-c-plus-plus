@@ -1,0 +1,16 @@
+{
+  "name": "scx",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "lint": "oxlint --deny-warnings --report-unused-disable-directives --no-error-on-unmatched-pattern .",
+    "lint:fix": "oxlint --fix ."
+  },
+  "devDependencies": {
+    "@oxlint/plugins": "1.97.0",
+    "oxlint": "1.97.0"
+  }
+}
