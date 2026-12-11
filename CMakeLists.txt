@@ -2,6 +2,14 @@ cmake_minimum_required(VERSION 3.28)
 
 project(scx LANGUAGES CXX)
 
+if(APPLE)
+  # Objective-C++ is for the Cocoa glue in scx-mac and scx-gpu only (.mm files, built with ARC).
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 23)
+  set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+  set(CMAKE_OBJCXX_EXTENSIONS OFF)
+endif()
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -34,9 +42,16 @@ add_subdirectory(engine/platform)
 add_subdirectory(engine/text)
 add_subdirectory(examples/smoke)
 
-# Dawn, the Win32 layer and the window example. The macOS worker adds its Dawn pin and Cocoa layer here.
+# Dawn, the window layer for the host platform, and the window example. Each platform layer defines
+# scx::native_platform, which the example links.
 if(WIN32)
-  add_subdirectory(engine/gpu)
-  add_subdirectory(engine/platform-win)
-  add_subdirectory(examples/hello-window)
+  set(SCX_PLATFORM_DIR engine/platform-win)
+elseif(APPLE)
+  set(SCX_PLATFORM_DIR engine/platform-mac)
+else()
+  message(FATAL_ERROR "scx builds on Windows and macOS only (D-04). Linux comes later.")
 endif()
+
+add_subdirectory(engine/gpu)
+add_subdirectory(${SCX_PLATFORM_DIR})
+add_subdirectory(examples/hello-window)

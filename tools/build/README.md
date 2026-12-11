@@ -5,7 +5,7 @@
 | `bun run configure [preset]` | `cmake --preset`, then copies `compile_commands.json` to `build/` for clang-tidy |
 | `bun run build [preset]` | `cmake --build build/<preset>` |
 | `bun run smoke [preset]` | runs `build/<preset>/bin/scx-smoke` |
-| `bun run test:e2e` | runs `scx-hello-window` and checks its screenshot and pixel probes; writes `artifacts/e2e/hello-window/` (Windows) |
+| `bun run test:e2e` | runs `scx-hello-window` and checks its screenshot and pixel probes; writes `artifacts/e2e/hello-window/` (`win.png`, `win-warp.png`, `mac.png`). Needs a window and a GPU session; on macOS it runs on Metal and skips the WARP case |
 | `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, ...) |
 
 The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`. The plan's `headless`, `wasm-release` and `spike-jsc` presets arrive in M2, M4 and M3.
@@ -16,10 +16,11 @@ On Windows the wrapper finds Visual Studio with `vswhere`, runs `vcvars64.bat` o
 
 `deps.lock.json` pins each dependency by version, URL and SHA-256. `scx_dependency(<name>)` in `cmake/Deps.cmake` downloads it, checks the hash and fails with a message on a mismatch. A new entry needs the hash of the file as published: download it once, run `sha256sum`, and review it before you commit.
 
-### Pins added in M1 (Windows)
+### Pins added in M1
 
 | Entry | Version | What it is |
 | --- | --- | --- |
+| `dawn_macos_arm64` | nightly `v20261210.185708` (Dawn `012d339b`) | The `macos-latest` Release asset of the same release: an arm64 static `libwebgpu_dawn.a` with the Metal backend, 12 MB. SHA-256 `ff7ee92d…a2c813` equals the digest GitHub publishes. It was built on macOS 26 (`minos 26.0`), which is why the deployment target is 26.0 for now (D-32). |
 | `dawn_windows_x64` | nightly `v20261210.185708` (Dawn `012d339b`) | The prebuilt Release static library from the google/dawn GitHub release. Nightlies are unsigned and best-effort, and GitHub could remove the asset; the SHA-256 would then fail loudly. Every Windows configuration links it, so the CRT is forced to `/MD` (`MultiThreadedDLL`). |
 | `freetype` | 2.15.0 | Built from source, with zlib, bzip2, PNG, HarfBuzz and Brotli off. |
 | `harfbuzz` | 15.2.0 | Built from source as one unit. |
@@ -29,7 +30,15 @@ Not pinned: the three D3D shader-compiler DLLs Dawn loads at run time (`dxcompil
 
 Third-party code stays out of lint: `third_party/` and `build/` are skipped by the lint file list and by clang-tidy's header filter. The bundled font is Inter 4.1 under the SIL OFL 1.1 (`assets/fonts/Inter-OFL.txt`).
 
-`SCX_GPU_ADAPTER=warp` makes `scx-hello-window` use the D3D12 software adapter. CI caches `build/win-debug/scx-downloads` keyed on the hash of `deps.lock.json`.
+On macOS nothing needs copying: Dawn links the Metal, IOSurface, QuartzCore, Cocoa, IOKit and Foundation frameworks. The Mac build needs Xcode's command line tools (AppleClang), CMake 4.4 and Ninja. `CMakeLists.txt` enables `OBJCXX` on Apple, and `scx-mac` and `scx-gpu` build their `.mm` files with `-fobjc-arc`.
+
+clang-tidy skips sources written for the other operating system (`platform-win/`, `platform-mac/`, `*_win.*`, `*_mac.*`) and prints their paths: they include headers that exist only there. Each platform's CI job lints its own; clang-format and anti-slop-cpp still check every file.
+
+`SCX_GPU_ADAPTER=warp` (Windows only) makes `scx-hello-window` use the D3D12 software adapter. CI caches `build/<preset>/scx-downloads` keyed on the hash of `deps.lock.json`.
+
+## CI and the macOS E2E
+
+CI builds, lints and runs `bun run test:e2e` on both runners. The macOS arm64 runner is a virtual machine with a paravirtualized Metal device: [actions/runner-images#14836](https://github.com/actions/runner-images/issues/14836) (October 2026) reports Metal workloads running cleanly on `macos-15` and `macos-26` arm64, and GitHub reproduced a related fault there (a process that exits with GPU work in flight can fault the shared GPU channel; the e2e run waits for its last frame's readback, so it does not do that). [#7085](https://github.com/actions/runner-images/issues/7085) (2023) closed "GPU passthrough (Metal)" as not possible, and is older than that report. There is no software adapter on macOS, so if a runner ever has no Metal device the job fails loudly with "no GPU adapter" instead of passing. Whether the runner can create the device was researched from those issues and not run: this change was not pushed to CI.
 
 ## V8 (D-28)
 

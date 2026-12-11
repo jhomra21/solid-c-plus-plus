@@ -19,6 +19,25 @@
  *     background #16181d to within the tolerance below. A linear/sRGB error moves them by 30 or more.
  *  8. Readback row padding (rows padded to 256 bytes read as tightly packed) -> the image would shear, so the
  *     rounded corner probes, which sit at exact pixels on many rows, would hit the wrong colors.
+ *
+ * macOS adds these (the Metal path), each caught by the check named:
+ *
+ *  9. No Metal device: the program exits non-zero and says so -> exit code check. There is no software
+ *     adapter on macOS, so SCX_GPU_ADAPTER=warp is not run there.
+ * 10. Layer size not matching drawable size (the CAMetalLayer and the surface disagree): the frame is
+ *     stretched, so the rectangle edge and the rounded corner probes move -> edge and probe checks.
+ * 11. Retina scale wrong (the window reports 1 on a 2x display, or the layer keeps the old scale): the PNG
+ *     would be 800 wide instead of 800 * scale, or the edge would sit at the wrong pixel -> size and edge checks.
+ *     The expected size comes from the scale the program reports, never from a constant.
+ * 12. Resize during present, and the window closed while rendering: both need a user acting on a window, so
+ *     they are not scripted here. The run loop never presents after is_open() turns false; the exit code
+ *     and the "GPU error" check catch a device-lost or validation error from either.
+ * 13. Color-space mismatch on the CAMetalLayer (colorspace or pixelFormat other than sRGB BGRA8Unorm):
+ *     the screenshot is a readback of the texture, so it cannot see how the display interprets the
+ *     layer. The fill and background checks catch a wrong pixel format or blending; the layer's sRGB tag
+ *     is verified only by reading cocoa_window.mm.
+ * 14. The window opens on a Mac without a window server session (plain ssh): window creation fails and the
+ *     program exits non-zero -> exit code check.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -154,7 +173,16 @@ function whitePixelsOutsideRect(image: Image, scale: number): number {
   return count;
 }
 
-function describeScenario(label: string, environment: Record<string, string>): void {
+function describeScenario(label: string, environment: Record<string, string>, skipReason?: string): void {
+  if (skipReason !== undefined) {
+    console.log(`[${label}] skipped: ${skipReason}`);
+    describe.skip(label, () => {
+      test(skipReason, () => {});
+    });
+
+    return;
+  }
+
   describe(label, () => {
     const png = join(ARTIFACT_DIR, label === "hardware adapter" ? `${PLATFORM_PNG}.png` : `${PLATFORM_PNG}-warp.png`);
     let run: Run | undefined;
@@ -172,6 +200,8 @@ function describeScenario(label: string, environment: Record<string, string>): v
 
     test("exits 0 with no GPU error and writes the screenshot", async () => {
       const result = await ran();
+
+      if (process.platform === "darwin") expect(adapterLine(result.stderr)).toContain("Metal");
 
       expect(result.stderr.includes("GPU error")).toBe(false);
       expect(result.code).toBe(0);
@@ -238,8 +268,12 @@ function describeScenario(label: string, environment: Record<string, string>): v
 
 describeScenario("hardware adapter", {});
 
-// The no-GPU path: the same frame must come out of the D3D12 WARP software adapter.
-describeScenario("software adapter (WARP)", { SCX_GPU_ADAPTER: "warp" });
+// The no-GPU path: the same frame must come out of the D3D12 WARP software adapter. macOS has no such adapter.
+describeScenario(
+  "software adapter (WARP)",
+  { SCX_GPU_ADAPTER: "warp" },
+  process.platform === "darwin" ? "macOS has no software GPU adapter; Metal needs a GPU" : undefined,
+);
 
 afterAll(() => {
   console.log(`screenshots: ${ARTIFACT_DIR}`);

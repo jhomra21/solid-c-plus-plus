@@ -15,7 +15,7 @@ function(scx_system_interface target source_dir)
   target_include_directories(${target} SYSTEM INTERFACE "${source_dir}")
 endfunction()
 
-# Dawn: the prebuilt static library. Only Windows is wired up so far; the macOS entry arrives with its worker.
+# Dawn: the prebuilt static library for the host platform (D-30).
 if(WIN32)
   scx_dependency(dawn_windows_x64)
   add_library(scx-dawn STATIC IMPORTED GLOBAL)
@@ -24,6 +24,15 @@ if(WIN32)
     INTERFACE_INCLUDE_DIRECTORIES "${scx_dawn_windows_x64_SOURCE_DIR}/include"
     INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${scx_dawn_windows_x64_SOURCE_DIR}/include"
     INTERFACE_LINK_LIBRARIES "user32;dxguid;onecore_apiset;ole32;oleaut32;uuid;advapi32;dbghelp")
+  add_library(scx::dawn ALIAS scx-dawn)
+elseif(APPLE)
+  scx_dependency(dawn_macos_arm64)
+  add_library(scx-dawn STATIC IMPORTED GLOBAL)
+  set_target_properties(scx-dawn PROPERTIES
+    IMPORTED_LOCATION "${scx_dawn_macos_arm64_SOURCE_DIR}/lib/libwebgpu_dawn.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${scx_dawn_macos_arm64_SOURCE_DIR}/include"
+    INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${scx_dawn_macos_arm64_SOURCE_DIR}/include"
+    INTERFACE_LINK_LIBRARIES "-framework Foundation;-framework CoreFoundation;-framework IOSurface;-framework QuartzCore;-framework Cocoa;-framework IOKit;-framework Metal")
   add_library(scx::dawn ALIAS scx-dawn)
 endif()
 

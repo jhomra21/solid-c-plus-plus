@@ -1,8 +1,8 @@
 # scx-gpu
 
-The Dawn renderer (D3D12 through the C `webgpu.h`). Windows only for now. Painting reads only the `Scene` it is given (D-23). Use it from one thread.
+The Dawn renderer (D3D12 on Windows, Metal on macOS, through the C `webgpu.h`). Painting reads only the `Scene` it is given (D-23). Use it from one thread.
 
-- `scx::gpu::Renderer::create(native_handle, size)`: instance, adapter, device, surface and pipelines. Prefers a hardware adapter; falls back to the D3D12 WARP software adapter. `SCX_GPU_ADAPTER=warp` forces WARP.
+- `scx::gpu::Renderer::create(native_handle, size)`: instance, adapter, device, surface and pipelines. Prefers a hardware adapter; on Windows it falls back to the D3D12 WARP software adapter, and `SCX_GPU_ADAPTER=warp` forces WARP. On macOS the adapter is the Metal GPU and there is no software fallback: with no Metal device, `create` fails with "no GPU adapter: ...; this platform has no software GPU adapter", and `SCX_GPU_ADAPTER=warp` fails the same way. The prebuilt Dawn has only the Metal backend, so a software path would need Dawn's SwiftShader (Vulkan) backend, which the nightly does not include.
 - `Renderer::adapter()`: description, backend and kind of the adapter in use.
 - `Renderer::resize(size)`: reconfigures the surface. A zero size pauses rendering.
 - `Renderer::upload_atlas(size, r8_pixels)`: copies the glyph atlas.
@@ -11,5 +11,14 @@ The Dawn renderer (D3D12 through the C `webgpu.h`). Windows only for now. Painti
 - `Scene`: clear color, `RectInstance`s (rect, radius, fill) and `GlyphInstance`s (rect, uv, color).
 
 Rounded rectangles are one instanced draw with an SDF fragment shader (WGSL). Blending is done in sRGB-encoded space on an 8-bit UNORM target, so colors reach the screen unchanged.
+
+## Per-platform files
+
+| Windows | macOS | Role |
+| --- | --- | --- |
+| `surface_win.cc` | `surface_mac.mm` | Wraps the window handle in a Dawn surface: an HWND, or the `CAMetalLayer` of the window's `NSView` (`SurfaceSourceMetalLayer`). The `.mm` is Cocoa glue only and built with ARC. |
+| `adapter_win.cc` | `adapter_mac.cc` | The software adapter hook: WARP by LUID, or none. |
+
+On macOS the surface offers BGRA8Unorm, so the sRGB-encoded blending convention holds, and the capture path reads back the drawable (`CopySrc` makes Dawn clear `framebufferOnly`).
 
 Dawn's D3D12 backend loads `dxcompiler.dll`, `dxil.dll` and `d3dcompiler_47.dll` from the executable's directory. `scx_copy_d3d_runtime(target)` in `third_party/CMakeLists.txt` copies them from the Windows SDK after each build.

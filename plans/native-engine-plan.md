@@ -46,7 +46,7 @@ plans/
 
 ### Build system
 
-- CMake 3.28+ with Ninja. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`, `headless`, `wasm-release`, `spike-jsc`. macOS builds are arm64 only, macOS 14 or newer; Windows builds are x64 with MSVC.
+- CMake 3.28+ with Ninja. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`, `headless`, `wasm-release`, `spike-jsc`. macOS builds are arm64 only, macOS 26 or newer for now (D-32); Windows builds are x64 with MSVC.
 - `deps.lock.json` records one version, URL and SHA-256 per dependency. `cmake/Deps.cmake` refuses a hash mismatch.
 - **V8:** never built in the app build. A separate CI workflow builds `v8_monolith` (static, pointer compression on, no i18n at first) with GN for macOS `arm64` and Windows `x64` at one pinned tag, and publishes a tarball to this repository's GitHub Releases. The app build downloads it by hash. The snapshot blob is built in-tree with a small `mksnapshot`-style tool against that same library.
 - **Dawn:** pinned commit through `FetchContent` for native, with a prebuilt cache in CI. The WASM build uses Dawn's `emdawnwebgpu` port, so both builds compile against the same `webgpu.h`.

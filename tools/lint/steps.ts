@@ -82,10 +82,38 @@ async function tidyEnvironment(): Promise<Environment | undefined> {
   return process.platform === "win32" ? msvcEnvironment() : undefined;
 }
 
-export function clangTidyStep(files: readonly string[]): Step {
+/**
+ * Sources written for the other operating system (a platform-win/ or platform-mac/ directory, or a _win/_mac
+ * suffix) are not in this host's compile database and include headers that only exist there, so clang-tidy
+ * cannot parse them. The other platform's CI job lints them; the skipped paths are printed.
+ */
+const WINDOWS_ONLY_SOURCES = /(^|\/)platform-win\/|_win\.(cc|mm|h)$/u;
+const MAC_ONLY_SOURCES = /(^|\/)platform-mac\/|_mac\.(cc|mm|h)$/u;
+
+function otherPlatformPattern(platform: string): RegExp | undefined {
+  if (platform === "darwin") return WINDOWS_ONLY_SOURCES;
+
+  return platform === "win32" ? MAC_ONLY_SOURCES : undefined;
+}
+
+type PlatformSplit = { readonly own: string[]; readonly other: string[] };
+
+function splitOtherPlatform(files: readonly string[]): PlatformSplit {
+  const pattern = otherPlatformPattern(process.platform);
+  const other = pattern === undefined ? [] : files.filter((file) => pattern.test(file));
+  const split: PlatformSplit = { own: files.filter((file) => !other.includes(file)), other };
+
+  return split;
+}
+
+export function clangTidyStep(allFiles: readonly string[]): Step {
+  const { own: files, other } = splitOtherPlatform(allFiles);
+
   return {
     name: "clang-tidy",
     run: async () => {
+      if (other.length > 0) console.log(`skipped, written for another platform:\n  ${other.join("\n  ")}`);
+
       if (files.length === 0) return NO_CPP;
       const directory = compileDbDirectory();
 

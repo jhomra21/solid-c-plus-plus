@@ -23,7 +23,7 @@ The engine is a framework here. The first app on it is the DAW (https://github.c
 Both platform layers (Cocoa and Win32: windows, input, IME, menus, dialogs) are built together, so the platform interface does not drift toward one OS. Each phase exits on both. Linux comes later. The user chose this for the long term, accepting roughly twice the platform work per phase.
 
 **D-05. macOS 14 or newer, Apple Silicon only.** (2026-12-07)
-No Intel Mac builds.
+No Intel Mac builds. The minimum version is changed by D-32.
 
 **D-06. Test machines.** (2026-12-07)
 The user's Windows machine (this checkout) and the linked Mac, "Juan's MacBook Pro" (T3 environment `53c8f144-b894-4f1d-8012-5bb7cd77d791`), are both available for building and testing.
@@ -130,3 +130,10 @@ Each platform has its own `deps.lock.json` entry (for example `dawn_windows_x64`
 - **Frame loop:** handles events, then draws one frame, paced by vsync (Fifo present).
 - **Platform types:** the interface passes window handles as opaque `NativeWindow*` and `NativeInstance*`, so no OS headers leak into it.
 - **PNG output:** a new `scx-image` library holds the PNG writer.
+
+**D-32. macOS 26 or newer for now.** (2026-12-11)
+This changes the minimum version in D-05; Apple Silicon only still holds. Dawn's prebuilt macOS library (D-30) is built for macOS 26 (`minos 26.0`). Linking it for macOS 14 printed about 570 linker warnings, and it may call APIs that older versions lack. The deployment target is 26.0 until the engine is validated. After that, support for older macOS versions is planned work, most likely with our own Dawn build. Rejected for now: building Dawn ourselves for macOS 14, and keeping macOS 14 with an untested prebuilt.
+
+**D-33. Platform scope of M1 checks.** (2026-12-11)
+- **clang-tidy:** checks only the sources the current OS compiles. Files written for the other OS (`platform-win/`, `platform-mac/`, `*_win.*`, `*_mac.*`) are skipped and listed in the output, because they have no compile command there. clang-format and anti-slop-cpp still check every file on both OSes, and CI runs clang-tidy on both, so every file is covered by one job.
+- **Software GPU fallback:** the D3D12 WARP fallback in D-31 exists only on Windows. macOS has no software adapter, so macOS E2E needs a real Metal device: the Mac locally, and the hosted arm64 runner in CI.

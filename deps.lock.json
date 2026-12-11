@@ -17,6 +17,12 @@
       "sha256": "69c3a0942d8dbdea5db66c5bb3bc0631eff2d24b73b0b7147a0253f357776dbc",
       "note": "Dawn nightly release v20261210.185708, built from Dawn commit 012d339b80be5c3eed5222a915f866ab0c15958f. Static webgpu_dawn.lib (D3D12 and D3D11 backends), MSVC /MD, _ITERATOR_DEBUG_LEVEL=0. Published by GitHub Actions without a signature. Use it for every Windows config: the Debug artifact is /MDd and 1.4 GB."
     },
+    "dawn_macos_arm64": {
+      "version": "v20261210.185708",
+      "url": "https://github.com/google/dawn/releases/download/v20261210.185708/Dawn-012d339b80be5c3eed5222a915f866ab0c15958f-macos-latest-Release.tar.gz",
+      "sha256": "ff7ee92d4a18fdf0d6eab9470f12b036e0bcb5cf2c363ea66ebbe830b1c2a813",
+      "note": "Same Dawn nightly release and commit (012d339b80be5c3eed5222a915f866ab0c15958f) as dawn_windows_x64. The macos-latest Release asset: arm64 static libwebgpu_dawn.a with the Metal backend only, built on a macOS 26 runner (Mach-O minos 26.0). SHA-256 equals the digest GitHub publishes for the asset. Published by GitHub Actions without a signature."
+    },
     "freetype": {
       "version": "2.15.0",
       "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz",

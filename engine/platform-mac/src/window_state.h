@@ -1,0 +1,39 @@
+#pragma once
+
+#include <vector>
+
+#include "scx/platform/window.h"
+
+namespace scx::platform {
+
+/** A window's client size in logical points and its backing scale, as the OS reports them. */
+struct WindowGeometry {
+  double width = 0;
+  double height = 0;
+  double scale = 1;
+};
+
+/**
+ * Turns what the OS reports into WindowMetrics. A scale that is not finite and positive becomes 1,
+ * a size that is not finite becomes 0, and device pixels are the rounded product, so the surface
+ * size and the layer size always come from one computation.
+ */
+WindowMetrics make_metrics(const WindowGeometry& geometry);
+
+/** The events a window has produced since the last poll. Cocoa callbacks write, poll_events reads.
+ */
+class EventQueue {
+ public:
+  /** Sets the baseline without queuing an event, for the geometry at creation. */
+  void reset(const WindowGeometry& geometry);
+  /** Queues kResized when the device size or the scale differs from the last one seen. */
+  void note_geometry(const WindowGeometry& geometry);
+  void push_close_request();
+  std::vector<Event> take();
+
+ private:
+  WindowMetrics last_;
+  std::vector<Event> pending_;
+};
+
+}  // namespace scx::platform
