@@ -36,9 +36,12 @@ jobs:
 
       # The official macOS archive stops at LLVM 23.1.5 (there is no LLVM-23.1.7-macOS-ARM64), so macOS uses Homebrew,
       # which D-25 names. Homebrew cannot pin, so the step fails unless it installed exactly the pinned version.
+      # The runner image's Homebrew index can lag (it poured 23.1.6), so update it first. When Homebrew moves past the
+      # pin, this check fails on purpose: bump LLVM_VERSION and the Windows SHA-256 together.
       - name: Install LLVM (macOS)
         if: runner.os == 'macOS'
         run: |
+          brew update --quiet
           brew install llvm ninja
           prefix="$(brew --prefix llvm)"
           "$prefix/bin/clang-tidy" --version | grep -F "version $LLVM_VERSION"
