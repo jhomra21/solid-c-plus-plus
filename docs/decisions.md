@@ -168,3 +168,17 @@ These fill in what the plan's section 2 left open. Plan section 2 "Wire details 
 
 **D-37. The repository is public, under the MIT license.** (2026-12-11)
 `jhomra21/solid-c-plus-plus` is public, like Rune. As a result, anyone can download the V8 release (D-28) anonymously, just like Dawn and the other pinned dependencies, and GitHub Actions minutes are free. Third-party code keeps its own license: Inter is under the SIL OFL 1.1 (`assets/fonts/Inter-OFL.txt`), and Dawn, V8, FreeType, HarfBuzz, Yoga and stb keep theirs. Rejected: staying private and adding token-based downloads to `scx_dependency` and CI, and a separate public repository just for the V8 archives.
+
+**D-38. Head-to-head benchmark against Rune.** (2026-12-11)
+- **What we port:** Rune's `examples/hello` (the "Lights off" / "Lights on" label above a switch), as `examples/rune-hello`. It must look the same: identical layout rects, and pixels within a stated small tolerance. Rune rasterizes text with skrifa and zeno, and we use FreeType, so exact pixels are not expected.
+- **When:** the static `off` and `on` scenes come first. Press and the spring animation follow when input and motion land.
+- **Two scx variants, reported separately:** the C++ builder, and Solid on V8.
+- **Metrics:**
+  - memory, as the private working set, read the way Rune's `examples/hello-floor/measure.ps1` reads it;
+  - launch time, from process start to the first presented frame;
+  - binary size, counting everything the app must ship;
+  - idle CPU.
+- **Setup:** both projects use release builds, on the same machines. Rune is built from a pinned commit with the Rust toolchain installed via rustup, on Windows and on the Mac.
+- **Reporting:** every result, wins and losses alike.
+- **Candidate win:** memory on NVIDIA. Dawn has a Direct3D 11 backend, which Rune's wgpu lacks, and Rune's own README estimates that Direct3D 11 would cut its hello on an RTX 3080 Ti from 69.6 MB to about 36 MB.
+- **Known gap:** idle CPU needs on-demand redraw first; our loop currently presents every vsync.
