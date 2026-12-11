@@ -50,7 +50,7 @@ CI builds, lints and runs `bun run test:e2e` on both runners. The macOS arm64 ru
 
 `.github/workflows/v8.yml` builds `v8_monolith` and publishes it. V8 is never built in the app build.
 
-The workflow pins depot_tools to one commit (`DEPOT_TOOLS_COMMIT` in the file) and bootstraps it once, with its self-update off (`DEPOT_TOOLS_UPDATE=0`). On Windows the depot_tools steps run in `cmd.exe`, as the Chromium and V8 Windows docs require, and use the runner's Visual Studio (`DEPOT_TOOLS_WIN_TOOLCHAIN=0`). To move to a newer depot_tools, change the commit.
+The workflow pins depot_tools to one commit (`DEPOT_TOOLS_COMMIT` in the file) and bootstraps it once, with its self-update off (`DEPOT_TOOLS_UPDATE=0`). On Windows the depot_tools steps run in `cmd.exe`, as the Chromium and V8 Windows docs require, and use the runner's Visual Studio (`DEPOT_TOOLS_WIN_TOOLCHAIN=0`). To move to a newer depot_tools, change the commit. V8 16.0.141.13's build files hardcode Windows SDK 10.0.28000.0, which the `windows-latest` image (Visual Studio 18, SDK 10.0.26100) lacks, so the workflow installs that SDK component first. The build also sets `use_allocator_shim=false`, `use_partition_alloc_as_malloc=false` and `v8_enable_partition_alloc=false` (PartitionAlloc does not compile against Apple's libc++ with its shim, or with clang-cl on Windows).
 
 1. Open Actions, choose **v8**, and press **Run workflow**. The `v8_tag` input defaults to 16.0.141.13, the V8 in Chrome Stable 160.0.8195.19 (chromiumdash `fetch_version` reports it as `v8_version`). Use another tag if you need one.
 2. Wait for both jobs (macOS arm64 and Windows x64). The `publish` job creates the release `v8-<tag>`. It fails if that release already exists, so a published file never changes under its hash.
