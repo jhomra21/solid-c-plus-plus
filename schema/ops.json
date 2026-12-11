@@ -1,0 +1,321 @@
+{
+  "schema": 1,
+  "magic": 827867987,
+  "protocolVersion": 1,
+  "headerWords": 5,
+  "limits": {
+    "maxNodes": 262144,
+    "maxLiveSlots": 4096,
+    "maxStringBytes": 16777216
+  },
+  "ops": [
+    {
+      "name": "create",
+      "opcode": 1,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "element_type",
+          "type": "element_type"
+        }
+      ]
+    },
+    {
+      "name": "create_text",
+      "opcode": 2,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "text",
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "name": "destroy",
+      "opcode": 3,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        }
+      ]
+    },
+    {
+      "name": "insert",
+      "opcode": 4,
+      "args": [
+        {
+          "name": "parent",
+          "type": "id"
+        },
+        {
+          "name": "child",
+          "type": "id"
+        },
+        {
+          "name": "before",
+          "type": "id_or_zero"
+        }
+      ]
+    },
+    {
+      "name": "remove",
+      "opcode": 5,
+      "args": [
+        {
+          "name": "parent",
+          "type": "id"
+        },
+        {
+          "name": "child",
+          "type": "id"
+        }
+      ]
+    },
+    {
+      "name": "set_f32",
+      "opcode": 6,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "prop",
+          "type": "prop"
+        },
+        {
+          "name": "value",
+          "type": "f32"
+        }
+      ]
+    },
+    {
+      "name": "set_u32",
+      "opcode": 7,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "prop",
+          "type": "prop"
+        },
+        {
+          "name": "value",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "set_color",
+      "opcode": 8,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "prop",
+          "type": "prop"
+        },
+        {
+          "name": "value",
+          "type": "color"
+        }
+      ]
+    },
+    {
+      "name": "set_str",
+      "opcode": 9,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "prop",
+          "type": "prop"
+        },
+        {
+          "name": "value",
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "name": "set_style_block",
+      "opcode": 10,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "count",
+          "type": "u32"
+        }
+      ],
+      "variable": true
+    },
+    {
+      "name": "unset",
+      "opcode": 11,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "prop",
+          "type": "prop"
+        }
+      ]
+    },
+    {
+      "name": "set_text",
+      "opcode": 12,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "text",
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "name": "listen",
+      "opcode": 13,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "event_mask",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "bind_live",
+      "opcode": 14,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "prop",
+          "type": "prop"
+        },
+        {
+          "name": "slot",
+          "type": "u32"
+        },
+        {
+          "name": "scale",
+          "type": "f32"
+        },
+        {
+          "name": "offset",
+          "type": "f32"
+        }
+      ]
+    },
+    {
+      "name": "animate",
+      "opcode": 15,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "prop",
+          "type": "prop"
+        },
+        {
+          "name": "target",
+          "type": "bits"
+        },
+        {
+          "name": "motion_token",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "command",
+      "opcode": 16,
+      "args": [
+        {
+          "name": "id",
+          "type": "id"
+        },
+        {
+          "name": "command",
+          "type": "u32"
+        }
+      ],
+      "variable": true
+    },
+    {
+      "name": "commit",
+      "opcode": 17,
+      "args": [
+        {
+          "name": "frame_seq",
+          "type": "u32"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "name": "focus",
+      "id": 1,
+      "argWords": 0
+    },
+    {
+      "name": "blur",
+      "id": 2,
+      "argWords": 0
+    },
+    {
+      "name": "scroll_to",
+      "id": 3,
+      "argWords": 2
+    },
+    {
+      "name": "select",
+      "id": 4,
+      "argWords": 2
+    }
+  ],
+  "events": [
+    "pointer_down",
+    "pointer_up",
+    "pointer_move",
+    "pointer_enter",
+    "pointer_leave",
+    "press",
+    "key_down",
+    "key_up",
+    "focus",
+    "blur",
+    "scroll",
+    "layout"
+  ]
+}

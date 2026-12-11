@@ -31,6 +31,13 @@ struct TextLayout {
   float descent = 0;
 };
 
+/** The size of a line of text, from shaping alone: nothing is rasterized. */
+struct TextExtent {
+  float width = 0;
+  float ascent = 0;
+  float descent = 0;
+};
+
 /** The R8 glyph atlas. `version` changes whenever pixels change, so a GPU copy knows to refresh. */
 struct AtlasView {
   PixelSize size;
@@ -55,6 +62,10 @@ class FontEngine {
 
   /** Shapes `utf8` at `pixel_size` and adds the glyphs it needs to the atlas. */
   std::expected<TextLayout, std::string> shape(std::string_view utf8, float pixel_size);
+
+  /** The same advance width, ascent and descent that `shape` reports, without touching the atlas.
+   */
+  std::expected<TextExtent, std::string> measure(std::string_view utf8, float pixel_size);
 
   AtlasView atlas() const;
 

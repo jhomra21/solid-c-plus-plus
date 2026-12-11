@@ -29,14 +29,27 @@ struct GlyphInstance {
   Color color;
 };
 
+enum class DrawKind : std::uint8_t { kRects, kGlyphs };
+
+/** A slice of one instance list. Runs are drawn in order, so rects and glyphs can interleave. */
+struct DrawRun {
+  DrawKind kind = DrawKind::kRects;
+  std::uint32_t first = 0;
+  std::uint32_t count = 0;
+};
+
 /** Everything one frame draws. It is engine-owned data: painting reads nothing else (D-23). */
 struct Scene {
   PixelSize viewport;
   Color clear;
-  /** Drawn first, in order. */
+  /** Instances in paint order within their own list. */
   std::vector<RectInstance> rects;
-  /** Drawn after all rects, in order. */
   std::vector<GlyphInstance> glyphs;
+  /**
+   * The draw order across both lists. Empty means all rects, then all glyphs (M1's order). A tree
+   * needs runs: a rect painted over a text must hide that text's glyphs.
+   */
+  std::vector<DrawRun> runs;
 };
 
 /** Which adapter Dawn gave us. */
@@ -69,6 +82,12 @@ class Renderer {
   static std::expected<std::unique_ptr<Renderer>, std::string> create(
       const platform::NativeHandle& window, PixelSize size);
 
+  /**
+   * The same device, adapter selection and pipelines with no window: frames are drawn to an
+   * offscreen texture of `Scene::viewport` size, and `render(scene, true)` reads it back.
+   */
+  static std::expected<std::unique_ptr<Renderer>, std::string> create_offscreen();
+
   Renderer(const Renderer&) = delete;
   Renderer& operator=(const Renderer&) = delete;
   Renderer(Renderer&&) = delete;
@@ -77,7 +96,8 @@ class Renderer {
 
   const AdapterInfo& adapter() const;
 
-  /** Reconfigures the surface. A zero size pauses rendering until the next resize. */
+  /** Reconfigures the surface. A zero size pauses rendering until the next resize. No-op offscreen.
+   */
   void resize(PixelSize size);
 
   /** Copies the glyph atlas to the GPU. Call it when `AtlasView::version` changes. */
@@ -86,8 +106,9 @@ class Renderer {
 
   /**
    * Draws the scene to the window and presents it. With `capture` it also reads the frame back
-   * from the window's own swap-chain texture, as the image that was presented. Returns an empty
-   * optional when nothing was captured, including when the window is minimized.
+   * from the window's own swap-chain texture, as the image that was presented. Offscreen, it draws
+   * to the offscreen texture and presents nothing. Returns an empty optional when nothing was
+   * captured, including when the window is minimized.
    */
   std::expected<std::optional<Image>, std::string> render(const Scene& scene, bool capture);
 
@@ -98,6 +119,9 @@ class Renderer {
   struct Impl;
 
   explicit Renderer(std::unique_ptr<Impl> impl);
+
+  static std::expected<std::unique_ptr<Impl>, std::string> make_impl(
+      const platform::NativeHandle* window);
 
   std::unique_ptr<Impl> impl_;
 };

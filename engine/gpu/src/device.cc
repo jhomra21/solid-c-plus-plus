@@ -290,6 +290,8 @@ bool pump_events(WGPUInstance instance, const bool& done, int timeout_ms) {
 }
 
 void configure_surface(const GpuDevice& gpu, PixelSize size) {
+  if (!gpu.surface) return;
+
   if (size.width == 0 || size.height == 0) {
     wgpuSurfaceUnconfigure(gpu.surface.get());
 
@@ -309,21 +311,26 @@ void configure_surface(const GpuDevice& gpu, PixelSize size) {
   wgpuSurfaceConfigure(gpu.surface.get(), &config);
 }
 
-std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle& window) {
+std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window) {
   GpuDevice gpu;
   const WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
 
   gpu.instance.reset(wgpuCreateInstance(&descriptor));
 
   if (!gpu.instance) return std::unexpected("wgpuCreateInstance failed");
-  gpu.surface = create_native_surface(gpu.instance.get(), window);
 
-  if (!gpu.surface) return std::unexpected("cannot create a surface for the window");
+  if (window != nullptr) {
+    gpu.surface = create_native_surface(gpu.instance.get(), *window);
+
+    if (!gpu.surface) return std::unexpected("cannot create a surface for the window");
+  }
 
   if (auto chosen = choose_adapter(gpu); !chosen) return std::unexpected(chosen.error());
   gpu.info = read_adapter_info(gpu.adapter.get());
 
   if (auto made = request_device(gpu); !made) return std::unexpected(made.error());
+
+  if (!gpu.surface) return gpu;
 
   if (auto format = choose_surface_format(gpu); !format) return std::unexpected(format.error());
 

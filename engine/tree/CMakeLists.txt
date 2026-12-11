@@ -1,0 +1,8 @@
+add_library(scx-tree STATIC
+  src/node_id.cc src/reason.cc src/op_buffer.cc src/op_writer.cc src/schema_info.cc
+  src/tree.cc src/decoder.cc src/layout.cc src/document.cc src/dump.cc src/paint.cc src/builder.cc)
+add_library(scx::tree ALIAS scx-tree)
+target_include_directories(scx-tree PUBLIC include)
+target_link_libraries(scx-tree PUBLIC scx::core scx::text scx::gpu PRIVATE scx::yoga)
+target_compile_features(scx-tree PUBLIC cxx_std_23)
+scx_target_defaults(scx-tree)

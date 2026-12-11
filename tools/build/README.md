@@ -5,10 +5,16 @@
 | `bun run configure [preset]` | `cmake --preset`, then copies `compile_commands.json` to `build/` for clang-tidy |
 | `bun run build [preset]` | `cmake --build build/<preset>` |
 | `bun run smoke [preset]` | runs `build/<preset>/bin/scx-smoke` |
-| `bun run test:e2e` | runs `scx-hello-window` and checks its screenshot and pixel probes; writes `artifacts/e2e/hello-window/` (`win.png`, `win-warp.png`, `mac.png`). Needs a window and a GPU session; on macOS it runs on Metal and skips the WARP case |
+| `bun run schema` | regenerates `engine/tree/include/scx/tree/schema.h` and `schema/generated/schema.ts` from `schema/*.json` (needs clang-format: `PATH` or `SCX_LLVM_BIN`) |
+| `bun run schema:check` | exits 1 when a generated schema file is stale; CI runs it before the build |
+| `bun run test:e2e` | every `tools/e2e/*.test.ts`: `hello-window` (window screenshot and pixel probes, `artifacts/e2e/hello-window/`), `hello-tree` (tree dump, offscreen PNGs at 1x and 2x on hardware and WARP, `artifacts/e2e/hello-tree/`), `ops-replay` (every bad op buffer is refused and leaves the tree unchanged, `artifacts/e2e/ops-replay/`) and `schema` (the stale check). Needs a window and a GPU session; on macOS it runs on Metal and skips the WARP cases |
 | `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, ...) |
 
-The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`. The plan's `headless`, `wasm-release` and `spike-jsc` presets arrive in M2, M4 and M3.
+The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`. The plan's `wasm-release` and `spike-jsc` presets arrive in M4 and M3. M2 added no `headless` preset: `scx-hello-tree --snap` and `scx-ops-replay` are built by every preset and need no window.
+
+### Targets added in M2
+
+`scx-yoga` (third party, built from the pinned source like FreeType), `scx-tree`, `scx-headless` and the executables `scx-hello-tree` and `scx-ops-replay`.
 
 On Windows the wrapper finds Visual Studio with `vswhere`, runs `vcvars64.bat` once and gives that environment to CMake, Ninja and clang-tidy (`msvc.ts`). It needs CMake 4.4 or newer: it tries `SCX_CMAKE`, then `PATH`, then `C:\Program Files\CMake\bin\cmake.exe`, and takes the first that is new enough. Visual Studio's bundled CMake is older and is skipped.
 

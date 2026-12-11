@@ -53,5 +53,8 @@ else()
 endif()
 
 add_subdirectory(engine/gpu)
+add_subdirectory(engine/tree)
+add_subdirectory(engine/headless)
 add_subdirectory(${SCX_PLATFORM_DIR})
 add_subdirectory(examples/hello-window)
+add_subdirectory(examples/hello-tree)

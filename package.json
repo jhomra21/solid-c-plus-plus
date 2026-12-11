@@ -16,7 +16,9 @@
     "test:e2e": "bun test tools/e2e",
     "configure": "bun tools/build/cmake.ts configure",
     "build": "bun tools/build/cmake.ts build",
-    "smoke": "bun tools/build/cmake.ts smoke"
+    "smoke": "bun tools/build/cmake.ts smoke",
+    "schema": "bun tools/schema/generate.ts",
+    "schema:check": "bun tools/schema/generate.ts --check"
   },
   "devDependencies": {
     "@ast-grep/lang-cpp": "0.0.6",

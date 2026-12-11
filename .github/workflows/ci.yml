@@ -75,6 +75,9 @@ jobs:
           path: build/${{ runner.os == 'Windows' && 'win-debug' || 'mac-debug' }}/scx-downloads
           key: deps-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
 
+      # The generated schema files are checked in; this fails when schema/*.json changed without `bun run schema`.
+      - run: bun run schema:check
+
       - run: bun run configure
       - run: bun run build
       - run: bun run smoke

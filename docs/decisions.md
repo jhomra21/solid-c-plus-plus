@@ -137,3 +137,24 @@ This changes the minimum version in D-05; Apple Silicon only still holds. Dawn's
 **D-33. Platform scope of M1 checks.** (2026-12-11)
 - **clang-tidy:** checks only the sources the current OS compiles. Files written for the other OS (`platform-win/`, `platform-mac/`, `*_win.*`, `*_mac.*`) are skipped and listed in the output, because they have no compile command there. clang-format and anti-slop-cpp still check every file on both OSes, and CI runs clang-tidy on both, so every file is covered by one job.
 - **Software GPU fallback:** the D3D12 WARP fallback in D-31 exists only on Windows. macOS has no software adapter, so macOS E2E needs a real Metal device: the Mac locally, and the hosted arm64 runner in CI.
+
+## Milestone M2
+
+**D-34. Change-buffer details fixed in M2.** (2026-12-11)
+These fill in what the plan's section 2 left open. Plan section 2 "Wire details fixed in M2" has the full list.
+- **Node ids:** the root is id 1, and writers allocate from slot 2. An id is a 24-bit slot plus an 8-bit generation, with at most 262,144 nodes. A destroyed id reads as stale, not unknown.
+- **Frame numbers:** `frameSeq` must strictly increase.
+- **Missing COMMIT:** ops with no COMMIT stay pending; this is not an error.
+- **Chunks:** each flushed chunk carries its own string arena, so string offsets are relative to that chunk. Rejected: one shared arena, which the JS writer would have to track across native calls.
+- **Text:** a text element takes only `CREATE_TEXT` children, its content is their concatenation, and it is a layout leaf.
+- **Ops stored or ignored for now:** LISTEN and BIND_LIVE are validated and stored. ANIMATE and COMMAND are validated and then ignored until their milestones.
+- **Size props:** `width` and `width_percent` (and the height pair) are one group, so the last write wins.
+- **Flex shrink:** the default is Yoga's 0, not CSS's 1.
+
+**D-35. M2 engine structure.** (2026-12-11)
+- **Schema:** `schema/props.json` and `schema/ops.json` generate `engine/tree/include/scx/tree/schema.h` and `schema/generated/schema.ts`, which are checked in. `bun run schema:check` fails CI when they are stale.
+- **Layout:** lives inside `scx-tree` for now, not a separate `scx-layout`.
+- **Draw order:** `gpu::Scene::runs` gives the order across rects and glyphs, so a rect can cover text. An empty list keeps M1's order (all rects, then all glyphs).
+- **Offscreen rendering:** `Renderer::create_offscreen()` draws headless frames to a BGRA8 texture.
+- **Checked indexing:** `scx::nth` (it throws `std::out_of_range`) is the project's checked indexing, which satisfies clang-tidy's container-access check without turning it off.
+- **Testing:** `scx-ops-replay` replays binary op scripts, which `tools/e2e/ops.ts` writes, so every decoder failure case is tested end to end.

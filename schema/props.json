@@ -1,0 +1,316 @@
+{
+  "schema": 1,
+  "elementTypes": [
+    {
+      "name": "view",
+      "id": 1,
+      "doc": "A box. Lays out its element children with flexbox."
+    },
+    {
+      "name": "text",
+      "id": 2,
+      "doc": "A single line of text. Its children are text nodes made with CREATE_TEXT; it is a leaf for layout."
+    }
+  ],
+  "enums": {
+    "flex_direction": [
+      "column",
+      "row",
+      "column_reverse",
+      "row_reverse"
+    ],
+    "align_items": [
+      "stretch",
+      "flex_start",
+      "center",
+      "flex_end",
+      "baseline"
+    ],
+    "align_self": [
+      "auto",
+      "stretch",
+      "flex_start",
+      "center",
+      "flex_end",
+      "baseline"
+    ],
+    "justify_content": [
+      "flex_start",
+      "center",
+      "flex_end",
+      "space_between",
+      "space_around",
+      "space_evenly"
+    ],
+    "position_type": [
+      "relative",
+      "absolute"
+    ]
+  },
+  "props": [
+    {
+      "name": "width",
+      "id": 1,
+      "kind": "f32",
+      "group": "width",
+      "min": 0,
+      "layout": true,
+      "doc": "Width in points. Unset means auto. Setting it clears width_percent."
+    },
+    {
+      "name": "height",
+      "id": 2,
+      "kind": "f32",
+      "group": "height",
+      "min": 0,
+      "layout": true,
+      "doc": "Height in points. Unset means auto. Setting it clears height_percent."
+    },
+    {
+      "name": "width_percent",
+      "id": 3,
+      "kind": "f32",
+      "group": "width",
+      "min": 0,
+      "layout": true,
+      "doc": "Width as a percentage of the parent's content width. Setting it clears width."
+    },
+    {
+      "name": "height_percent",
+      "id": 4,
+      "kind": "f32",
+      "group": "height",
+      "min": 0,
+      "layout": true,
+      "doc": "Height as a percentage of the parent's content height. Setting it clears height."
+    },
+    {
+      "name": "min_width",
+      "id": 5,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "min_height",
+      "id": 6,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "max_width",
+      "id": 7,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "max_height",
+      "id": 8,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "flex_direction",
+      "id": 9,
+      "kind": "enum",
+      "enum": "flex_direction",
+      "layout": true,
+      "default": 0
+    },
+    {
+      "name": "flex_grow",
+      "id": 10,
+      "kind": "f32",
+      "min": 0,
+      "layout": true,
+      "default": 0
+    },
+    {
+      "name": "flex_shrink",
+      "id": 11,
+      "kind": "f32",
+      "min": 0,
+      "layout": true,
+      "doc": "Shrink factor. Default 0, as in Yoga (CSS defaults to 1)."
+    },
+    {
+      "name": "flex_basis",
+      "id": 12,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "gap",
+      "id": 13,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "padding",
+      "id": 14,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "padding_left",
+      "id": 15,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "padding_top",
+      "id": 16,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "padding_right",
+      "id": 17,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "padding_bottom",
+      "id": 18,
+      "kind": "f32",
+      "min": 0,
+      "layout": true
+    },
+    {
+      "name": "margin",
+      "id": 19,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "margin_left",
+      "id": 20,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "margin_top",
+      "id": 21,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "margin_right",
+      "id": 22,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "margin_bottom",
+      "id": 23,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "align_items",
+      "id": 24,
+      "kind": "enum",
+      "enum": "align_items",
+      "layout": true,
+      "default": 0
+    },
+    {
+      "name": "align_self",
+      "id": 25,
+      "kind": "enum",
+      "enum": "align_self",
+      "layout": true,
+      "default": 0
+    },
+    {
+      "name": "justify_content",
+      "id": 26,
+      "kind": "enum",
+      "enum": "justify_content",
+      "layout": true,
+      "default": 0
+    },
+    {
+      "name": "position_type",
+      "id": 27,
+      "kind": "enum",
+      "enum": "position_type",
+      "layout": true,
+      "default": 0
+    },
+    {
+      "name": "left",
+      "id": 28,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "top",
+      "id": 29,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "right",
+      "id": 30,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "bottom",
+      "id": 31,
+      "kind": "f32",
+      "layout": true
+    },
+    {
+      "name": "fill",
+      "id": 32,
+      "kind": "color",
+      "layout": false,
+      "doc": "Background fill, 0xRRGGBBAA."
+    },
+    {
+      "name": "radius",
+      "id": 33,
+      "kind": "f32",
+      "min": 0,
+      "layout": false,
+      "doc": "Corner radius in points.",
+      "default": 0
+    },
+    {
+      "name": "text_color",
+      "id": 34,
+      "kind": "color",
+      "layout": false,
+      "doc": "Text color, 0xRRGGBBAA. Default opaque black.",
+      "default": 255
+    },
+    {
+      "name": "font_size",
+      "id": 35,
+      "kind": "f32",
+      "min": 1,
+      "max": 1024,
+      "layout": true,
+      "doc": "Font size in points. Default 14.",
+      "default": 14
+    },
+    {
+      "name": "key",
+      "id": 36,
+      "kind": "str",
+      "layout": false,
+      "doc": "Stable name for tests and the tree dump. Not unique-checked."
+    }
+  ]
+}

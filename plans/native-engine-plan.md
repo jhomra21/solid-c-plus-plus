@@ -14,7 +14,7 @@ cmake/                 dependency pins, toolchains, signing helpers
 engine/
   core/        scx-core      tokens, colors, geometry, Live values, tasks, clocks   (rune-core)
   motion/      scx-motion    springs, tweens, decay, presence                      (rune-motion)
-  layout/      scx-layout    retained Yoga store keyed by node id                   (rune-taffy)
+  layout/      scx-layout    retained Yoga store keyed by node id                   (rune-taffy; in M2 it is `layout.h` inside scx-tree, split out when a second user needs it)
   gpu/         scx-gpu       Dawn device, pipelines, atlases, upload staging        (rune-gpu, rune-staging)
   text/        scx-text      HarfBuzz shaping, fonts, bidi, line breaking, glyphs   (rune-text)
   edit/        scx-edit      text editing, undo, IME composition model              (rune-edit)
@@ -161,6 +161,17 @@ Each op is one header word (`opcode:8 | wordCount:24`) followed by its arguments
 `propId` and `elementType` values are generated from `schema/` for both languages. Repeated strings (font names, keys) go through an interned-string table so they are sent once.
 
 C++ applies ops only up to the last `COMMIT`, so a half-written batch is never shown. When the buffer fills mid-batch, JS calls `flushChunk()`; C++ copies the ops into a pending batch without applying them, and applies the whole batch at the next `COMMIT`. That is the only write-side native call. The decoder validates every id, prop and length, and a bad op drops the batch without crashing.
+
+### Wire details fixed in M2
+
+The sections above left these open; `schema/ops.json` and `engine/tree/README.md` are the exact form.
+
+- A string argument is two words, `offset, length`, in the arena of the buffer (or flushed chunk) the op is in. A flushed chunk takes its own strings with it, so offsets are per chunk and the arena restarts at 0 after a flush.
+- `writeCursor` and `stringCursor` are absolute: `writeCursor` is the word index after the last op (5 for an empty buffer); the ops start at word 5.
+- The window root is node id 1. A writer allocates ids from slot index 2. The index is 24 bits and the generation 8 bits; a destroyed slot's generation goes up by one, so an old id is stale, not unknown.
+- `COMMIT` frame numbers must increase. A prop in a `group` (`width`/`width_percent`, `height`/`height_percent`) replaces the others in the group.
+- A text element holds only text nodes (`CREATE_TEXT`); its content is their concatenation and it is a layout leaf.
+- `LISTEN` and `BIND_LIVE` are stored; `ANIMATE` and `COMMAND` are validated and counted as ignored until Phase 4.
 
 ### One protocol, two memories
 

@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstddef>
+#include <vector>
+
+#include "scx/text/font_engine.h"
+#include "scx/tree/decoder.h"
+#include "scx/tree/layout.h"
+#include "scx/tree/op_buffer.h"
+#include "scx/tree/op_writer.h"
+#include "scx/tree/tree.h"
+
+namespace scx::tree {
+
+/**
+ * One retained UI: the op buffer, the writer that fills it, the tree the decoder builds from it and
+ * the layout for that tree. Everything that changes the tree goes through apply(), so the C++
+ * builder, a JS writer and a replay script all take the same path. The tree is only reachable as
+ * const; painting and the tree dump read it and nothing else (D-23).
+ *
+ * Use it from one thread (D-13, D-23).
+ */
+class Document final : public ChunkSink {
+ public:
+  explicit Document(std::size_t op_words = kDefaultOpWords,
+                    std::size_t string_bytes = kDefaultStringBytes);
+
+  OpBuffer& buffer() { return buffer_; }
+  OpWriter& writer() { return writer_; }
+  const Tree& tree() const { return tree_; }
+
+  /**
+   * Takes the ops written so far as a pending chunk and empties the buffer. They are applied with
+   * the next COMMIT. False when the chunk is malformed; the reason is kept and the next apply()
+   * rejects the whole batch with it.
+   */
+  bool flush_chunk(OpBuffer& buffer) override;
+
+  /** The reason the last refused chunk gave, or none. Cleared by apply(). */
+  const Rejection& chunk_error() const { return chunk_error_; }
+
+  /**
+   * Applies the buffer's committed ops (and any pending chunks) as one batch. A rejected batch is
+   * dropped completely: the tree is unchanged and the buffer and chunks are emptied. The writer's
+   * ids may then disagree with the tree, so a caller treats a rejection as a bug in the writer.
+   */
+  ApplyResult apply();
+
+  /** The writer's COMMIT followed by apply(). A writer that overflowed drops its batch instead. */
+  ApplyResult commit();
+
+  /** Lays the tree out for a root of this logical size if anything changed. */
+  void update_layout(text::FontEngine& font, float width, float height);
+
+ private:
+  /** Empties the buffer and the pending chunks after a rejection, and passes the result on. */
+  ApplyResult drop(ApplyResult result);
+  Rejection check_header() const;
+
+  OpBuffer buffer_;
+  OpWriter writer_;
+  Tree tree_;
+  Layout layout_;
+  std::vector<Chunk> chunks_;
+  Rejection chunk_error_;
+};
+
+}  // namespace scx::tree

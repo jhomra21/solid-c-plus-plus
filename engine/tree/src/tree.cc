@@ -1,0 +1,296 @@
+#include "scx/tree/tree.h"
+
+#include <algorithm>
+#include <bit>
+
+#include "scx/core/nth.h"
+#include "scx/tree/schema_info.h"
+
+namespace scx::tree {
+
+float PropStore::f32(PropId prop) const {
+  return has(prop) ? std::bit_cast<float>(bits(prop)) : prop_info(prop).default_f32;
+}
+
+std::uint32_t PropStore::u32(PropId prop) const {
+  return has(prop) ? bits(prop) : prop_info(prop).default_u32;
+}
+
+const std::string* PropStore::str(PropId prop) const {
+  const auto found =
+      std::ranges::find_if(strings_, [&](const auto& entry) { return entry.first == prop; });
+
+  return found == strings_.end() ? nullptr : &found->second;
+}
+
+void PropStore::set_bits(PropId prop, std::uint32_t bits) {
+  nth(bits_, index(prop)) = bits;
+  set_.set(index(prop));
+}
+
+void PropStore::set_str(PropId prop, std::string value) {
+  unset(prop);
+  strings_.emplace_back(prop, std::move(value));
+  set_.set(index(prop));
+}
+
+void PropStore::unset(PropId prop) {
+  set_.reset(index(prop));
+
+  nth(bits_, index(prop)) = 0;
+
+  std::erase_if(strings_, [&](const auto& entry) { return entry.first == prop; });
+}
+
+Tree::Tree() : live_count_(1) {
+  ensure_slot(id_index(kRootId));
+  nth(slots_, id_index(kRootId)).node = std::make_unique<Node>();
+  mark_dirty(id_index(kRootId));
+}
+
+Tree::Resolved Tree::resolve(NodeId id) const {
+  const std::uint32_t index = id_index(id);
+
+  if (index == 0 || index >= kMaxNodes) return {.status = Lookup::kInvalid, .index = 0};
+
+  if (index >= slots_.size()) return {.status = Lookup::kUnknown, .index = index};
+  const Slot& slot = nth(slots_, index);
+
+  if (slot.generation != id_generation(id)) return {.status = Lookup::kStale, .index = index};
+
+  return {.status = slot.node ? Lookup::kOk : Lookup::kUnknown, .index = index};
+}
+
+Tree::NewId Tree::check_new(NodeId id) const {
+  const std::uint32_t index = id_index(id);
+
+  if (index == 0 || index >= kMaxNodes) return NewId::kInvalid;
+
+  if (index >= slots_.size()) return id_generation(id) == 0 ? NewId::kOk : NewId::kStale;
+  const Slot& slot = nth(slots_, index);
+
+  if (slot.node) return NewId::kInUse;
+
+  return slot.generation == id_generation(id) ? NewId::kOk : NewId::kStale;
+}
+
+const Node* Tree::node(std::uint32_t index) const {
+  return index < slots_.size() ? nth(slots_, index).node.get() : nullptr;
+}
+
+NodeId Tree::id_of(std::uint32_t index) const {
+  return make_id(index, index < slots_.size() ? nth(slots_, index).generation : 0);
+}
+
+bool Tree::contains(std::uint32_t ancestor, std::uint32_t index) const {
+  while (index != 0) {
+    if (index == ancestor) return true;
+    const Node* current = node(index);
+
+    index = current == nullptr ? 0 : current->parent;
+  }
+
+  return false;
+}
+
+void Tree::begin_batch() {
+  in_batch_ = true;
+  ++epoch_;
+  saved_.clear();
+  start_ = {
+      .live_count = live_count_,
+      .frame_seq = frame_seq_,
+      .dirty_size = dirty_.size(),
+      .freed_size = freed_.size(),
+      .layout_pending = layout_pending_,
+  };
+}
+
+void Tree::commit_batch() {
+  in_batch_ = false;
+  saved_.clear();
+}
+
+void Tree::rollback_batch() {
+  for (Saved& saved : saved_) {
+    nth(slots_, saved.index).node = std::move(saved.node);
+    nth(slots_, saved.index).generation = saved.generation;
+  }
+
+  live_count_ = start_.live_count;
+  frame_seq_ = start_.frame_seq;
+  dirty_.resize(start_.dirty_size);
+  freed_.resize(start_.freed_size);
+  layout_pending_ = start_.layout_pending;
+  commit_batch();
+}
+
+void Tree::ensure_slot(std::uint32_t index) {
+  if (index >= slots_.size()) slots_.resize(static_cast<std::size_t>(index) + 1);
+}
+
+void Tree::save(std::uint32_t index) {
+  Slot& slot = nth(slots_, index);
+
+  if (!in_batch_ || slot.saved_epoch == epoch_) return;
+  slot.saved_epoch = epoch_;
+  saved_.push_back(Saved{
+      .index = index,
+      .node = slot.node ? std::make_unique<Node>(*slot.node) : nullptr,
+      .generation = slot.generation,
+  });
+}
+
+Node& Tree::edit(std::uint32_t index) {
+  save(index);
+
+  return *nth(slots_, index).node;
+}
+
+void Tree::mark_dirty(std::uint32_t index) {
+  Node& target = edit(index);
+
+  layout_pending_ = true;
+
+  if (target.layout_dirty) return;
+  target.layout_dirty = true;
+  dirty_.push_back(index);
+}
+
+void Tree::create(NodeId id, ElementType type) {
+  const std::uint32_t index = id_index(id);
+
+  ensure_slot(index);
+  save(index);
+  nth(slots_, index).generation = static_cast<std::uint8_t>(id_generation(id));
+  nth(slots_, index).node = std::make_unique<Node>();
+  nth(slots_, index).node->type = type;
+  ++live_count_;
+  mark_dirty(index);
+}
+
+void Tree::create_text(NodeId id, std::string text) {
+  create(id, ElementType::kView);
+  Node& created = *nth(slots_, id_index(id)).node;
+
+  created.is_text_node = true;
+  created.text = std::move(text);
+}
+
+void Tree::kill(std::uint32_t index) {
+  save(index);
+  nth(slots_, index).node.reset();
+  nth(slots_, index).generation = static_cast<std::uint8_t>(nth(slots_, index).generation + 1);
+  --live_count_;
+  freed_.push_back(index);
+  layout_pending_ = true;
+}
+
+void Tree::destroy(std::uint32_t index) {
+  const std::uint32_t parent = node(index)->parent;
+
+  if (parent != 0) remove(parent, index);
+  std::vector<std::uint32_t> pending{index};
+
+  while (!pending.empty()) {
+    const std::uint32_t current = pending.back();
+
+    pending.pop_back();
+    const std::vector<std::uint32_t> children = node(current)->children;
+
+    pending.insert(pending.end(), children.begin(), children.end());
+    kill(current);
+  }
+}
+
+void Tree::insert(std::uint32_t parent, std::uint32_t child, std::uint32_t before) {
+  if (const std::uint32_t old_parent = node(child)->parent; old_parent != 0) {
+    remove(old_parent, child);
+  }
+
+  Node& target = edit(parent);
+
+  const auto position =
+      before == 0 ? target.children.end() : std::ranges::find(target.children, before);
+
+  target.children.insert(position, child);
+  edit(child).parent = parent;
+  mark_dirty(parent);
+}
+
+void Tree::remove(std::uint32_t parent, std::uint32_t child) {
+  std::erase(edit(parent).children, child);
+  edit(child).parent = 0;
+  mark_dirty(parent);
+}
+
+void Tree::clear_group(std::uint32_t index, const PropInfo& info) {
+  if (info.group.empty()) return;
+
+  for (const PropInfo& other : kPropInfos) {
+    if (other.group == info.group && other.id != info.id) edit(index).props.unset(other.id);
+  }
+}
+
+void Tree::set_bits(std::uint32_t index, PropId prop, std::uint32_t bits) {
+  const PropInfo& info = prop_info(prop);
+
+  edit(index).props.set_bits(prop, bits);
+  clear_group(index, info);
+
+  if (info.layout) mark_dirty(index);
+}
+
+void Tree::set_str(std::uint32_t index, PropId prop, std::string value) {
+  edit(index).props.set_str(prop, std::move(value));
+
+  if (prop_info(prop).layout) mark_dirty(index);
+}
+
+void Tree::unset(std::uint32_t index, PropId prop) {
+  edit(index).props.unset(prop);
+
+  if (prop_info(prop).layout) mark_dirty(index);
+}
+
+void Tree::set_text(std::uint32_t index, std::string text) {
+  edit(index).text = std::move(text);
+  mark_dirty(index);
+}
+
+void Tree::set_listen(std::uint32_t index, std::uint32_t mask) { edit(index).listen_mask = mask; }
+
+void Tree::add_binding(std::uint32_t index, const LiveBinding& binding) {
+  std::vector<LiveBinding>& bindings = edit(index).bindings;
+
+  const auto same = std::ranges::find_if(
+      bindings, [&](const LiveBinding& existing) { return existing.prop == binding.prop; });
+
+  if (same == bindings.end()) {
+    bindings.push_back(binding);
+  } else {
+    *same = binding;
+  }
+}
+
+void Tree::set_rect(std::uint32_t index, const Rect& rect) { nth(slots_, index).node->rect = rect; }
+
+void Tree::clear_dirty() {
+  for (const std::uint32_t index : dirty_) {
+    if (nth(slots_, index).node) nth(slots_, index).node->layout_dirty = false;
+  }
+
+  dirty_.clear();
+  freed_.clear();
+  layout_pending_ = false;
+}
+
+std::string text_content(const Tree& tree, const Node& element) {
+  std::string content;
+
+  for (const std::uint32_t child : element.children) content += tree.node(child)->text;
+
+  return content;
+}
+
+}  // namespace scx::tree

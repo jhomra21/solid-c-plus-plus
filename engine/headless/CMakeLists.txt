@@ -1,0 +1,15 @@
+add_library(scx-headless STATIC src/frame_renderer.cc)
+add_library(scx::headless ALIAS scx-headless)
+target_include_directories(scx-headless PUBLIC include)
+target_link_libraries(scx-headless PUBLIC scx::core scx::tree scx::gpu scx::text)
+target_compile_features(scx-headless PUBLIC cxx_std_23)
+scx_target_defaults(scx-headless)
+
+add_executable(scx-ops-replay ops_replay.cc)
+target_link_libraries(scx-ops-replay PRIVATE scx::headless scx::tree scx::text)
+target_compile_definitions(scx-ops-replay PRIVATE
+  SCX_DEFAULT_FONT_PATH="${CMAKE_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf")
+scx_target_defaults(scx-ops-replay)
+if(WIN32)
+  scx_copy_d3d_runtime(scx-ops-replay)
+endif()

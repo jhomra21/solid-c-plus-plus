@@ -6,6 +6,7 @@
 #   scx::freetype   FreeType 2, built from source
 #   scx::harfbuzz   HarfBuzz, built from source as one translation unit (no FreeType glue)
 #   scx::stb_image_write  stb_image_write.h with its implementation compiled once
+#   scx::yoga       Yoga flexbox layout, built from source
 
 # Cleared so the project's /W4 does not apply to code we do not own.
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
@@ -66,6 +67,14 @@ file(WRITE "${CMAKE_BINARY_DIR}/third_party/stb_image_write_impl.cc" "#define ST
 add_library(scx-stb-image-write STATIC "${CMAKE_BINARY_DIR}/third_party/stb_image_write_impl.cc")
 target_include_directories(scx-stb-image-write SYSTEM PUBLIC "${scx_stb_SOURCE_DIR}")
 add_library(scx::stb_image_write ALIAS scx-stb-image-write)
+
+# Yoga: every .cpp under yoga/ is the whole library (its own CMakeLists does the same glob). Its public headers are <yoga/Yoga.h>.
+scx_dependency(yoga)
+file(GLOB_RECURSE SCX_YOGA_SOURCES CONFIGURE_DEPENDS "${scx_yoga_SOURCE_DIR}/yoga/*.cpp")
+add_library(scx-yoga STATIC ${SCX_YOGA_SOURCES})
+target_include_directories(scx-yoga SYSTEM PUBLIC "${scx_yoga_SOURCE_DIR}")
+target_compile_features(scx-yoga PUBLIC cxx_std_20)
+add_library(scx::yoga ALIAS scx-yoga)
 
 # Dawn's D3D12 backend loads dxcompiler.dll, dxil.dll and d3dcompiler_47.dll from the executable's directory
 # at run time. They come from the Windows SDK (D-27) and are not pinned by SHA-256.

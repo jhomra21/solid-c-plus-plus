@@ -55,9 +55,11 @@ bool select_software_adapter(WGPURequestAdapterOptions& options, AdapterLuidChai
 /** Defined per platform: wraps the window's native handle in a Dawn surface. */
 SurfaceHandle create_native_surface(WGPUInstance instance, const platform::NativeHandle& window);
 
-std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle& window);
+/** With no window the device has no surface and renders offscreen in BGRA8Unorm. */
+std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window);
 
-/** Configures the surface for a size. A zero size unconfigures it. */
+/** Configures the surface for a size. A zero size unconfigures it. Does nothing without a surface.
+ */
 void configure_surface(const GpuDevice& gpu, PixelSize size);
 
 /** Runs Dawn's event loop until `done` becomes true. False on timeout. */

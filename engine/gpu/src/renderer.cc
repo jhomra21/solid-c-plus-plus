@@ -114,6 +114,12 @@ struct Renderer::Impl {
   PixelSize configured;
 
   std::expected<WGPUSurfaceTexture, std::string> acquire(PixelSize size) const;
+  /** The window's next texture, or a fresh offscreen texture when there is no surface. */
+  std::expected<TextureHandle, std::string> target(PixelSize size);
+  BufferHandle copy_to_readback(WGPUCommandEncoder encoder, WGPUTexture texture,
+                                PixelSize size) const;
+  void upload_instances(const Scene& scene);
+  void draw_run(WGPURenderPassEncoder pass, const DrawRun& run);
   void draw(WGPURenderPassEncoder pass, const Scene& scene);
   std::expected<Image, std::string> read_back(const BufferHandle& buffer, PixelSize size) const;
   std::expected<std::optional<Image>, std::string> frame(const Scene& scene, bool capture);
@@ -145,7 +151,7 @@ std::expected<WGPUSurfaceTexture, std::string> Renderer::Impl::acquire(PixelSize
   return std::unexpected("the window's surface stayed outdated after reconfiguring");
 }
 
-void Renderer::Impl::draw(WGPURenderPassEncoder pass, const Scene& scene) {
+void Renderer::Impl::upload_instances(const Scene& scene) {
   const auto rect_floats = pack_rects(scene.rects);
   const auto glyph_floats = pack_glyphs(scene.glyphs);
 
@@ -158,26 +164,58 @@ void Renderer::Impl::draw(WGPURenderPassEncoder pass, const Scene& scene) {
 
   wgpuQueueWriteBuffer(gpu.queue.get(), pipelines.globals.get(), 0, globals.data(), kGlobalsSize);
 
-  if (!scene.rects.empty()) {
+  if (!rect_floats.empty()) {
     const std::uint64_t bytes = rect_floats.size() * sizeof(float);
 
     ensure_capacity(gpu, rect_buffer, bytes);
     wgpuQueueWriteBuffer(gpu.queue.get(), rect_buffer.buffer.get(), 0, rect_floats.data(), bytes);
-    wgpuRenderPassEncoderSetPipeline(pass, pipelines.rect.get());
-    wgpuRenderPassEncoderSetBindGroup(pass, 0, pipelines.rect_group.get(), 0, nullptr);
-    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, rect_buffer.buffer.get(), 0, bytes);
-    wgpuRenderPassEncoderDraw(pass, 6, static_cast<std::uint32_t>(scene.rects.size()), 0, 0);
   }
 
-  if (!scene.glyphs.empty() && pipelines.glyph_group) {
+  if (!glyph_floats.empty()) {
     const std::uint64_t bytes = glyph_floats.size() * sizeof(float);
 
     ensure_capacity(gpu, glyph_buffer, bytes);
     wgpuQueueWriteBuffer(gpu.queue.get(), glyph_buffer.buffer.get(), 0, glyph_floats.data(), bytes);
-    wgpuRenderPassEncoderSetPipeline(pass, pipelines.glyph.get());
-    wgpuRenderPassEncoderSetBindGroup(pass, 0, pipelines.glyph_group.get(), 0, nullptr);
-    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, glyph_buffer.buffer.get(), 0, bytes);
-    wgpuRenderPassEncoderDraw(pass, 6, static_cast<std::uint32_t>(scene.glyphs.size()), 0, 0);
+  }
+}
+
+void Renderer::Impl::draw_run(WGPURenderPassEncoder pass, const DrawRun& run) {
+  if (run.count == 0) return;
+  const bool rects = run.kind == DrawKind::kRects;
+  const DynamicBuffer& instances = rects ? rect_buffer : glyph_buffer;
+  const BindGroupHandle& group = rects ? pipelines.rect_group : pipelines.glyph_group;
+
+  if (!instances.buffer || !group) return;
+  wgpuRenderPassEncoderSetPipeline(pass, rects ? pipelines.rect.get() : pipelines.glyph.get());
+  wgpuRenderPassEncoderSetBindGroup(pass, 0, group.get(), 0, nullptr);
+  wgpuRenderPassEncoderSetVertexBuffer(pass, 0, instances.buffer.get(), 0, instances.capacity);
+  wgpuRenderPassEncoderDraw(pass, 6, run.count, 0, run.first);
+}
+
+void Renderer::Impl::draw(WGPURenderPassEncoder pass, const Scene& scene) {
+  upload_instances(scene);
+
+  if (scene.runs.empty()) {
+    draw_run(pass, {
+                       .kind = DrawKind::kRects,
+                       .first = 0,
+                       .count = static_cast<std::uint32_t>(scene.rects.size()),
+                   });
+    draw_run(pass, {
+                       .kind = DrawKind::kGlyphs,
+                       .first = 0,
+                       .count = static_cast<std::uint32_t>(scene.glyphs.size()),
+                   });
+
+    return;
+  }
+
+  for (const DrawRun& run : scene.runs) {
+    const std::size_t available =
+        run.kind == DrawKind::kRects ? scene.rects.size() : scene.glyphs.size();
+
+    // A run past the end of its list would read stale instance data, so it is skipped.
+    if (static_cast<std::size_t>(run.first) + run.count <= available) draw_run(pass, run);
   }
 }
 
@@ -235,21 +273,65 @@ std::expected<Image, std::string> Renderer::Impl::read_back(const BufferHandle& 
   return image;
 }
 
+std::expected<TextureHandle, std::string> Renderer::Impl::target(PixelSize size) {
+  if (gpu.surface) {
+    if (configured != size) {
+      configure_surface(gpu, size);
+      configured = size;
+    }
+
+    auto current = acquire(size);
+
+    if (!current) return std::unexpected(current.error());
+
+    return TextureHandle(current->texture);
+  }
+
+  WGPUTextureDescriptor descriptor = WGPU_TEXTURE_DESCRIPTOR_INIT;
+
+  descriptor.label = view_of("offscreen target");
+  descriptor.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+  descriptor.size = {.width = size.width, .height = size.height, .depthOrArrayLayers = 1};
+  descriptor.format = gpu.format;
+  TextureHandle texture(wgpuDeviceCreateTexture(gpu.device.get(), &descriptor));
+
+  if (!texture)
+    return std::unexpected("cannot create the offscreen target: " + gpu.errors->first());
+
+  return texture;
+}
+
+BufferHandle Renderer::Impl::copy_to_readback(WGPUCommandEncoder encoder, WGPUTexture texture,
+                                              PixelSize size) const {
+  WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
+
+  descriptor.label = view_of("readback");
+  descriptor.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+  descriptor.size = static_cast<std::uint64_t>(padded_row_bytes(size.width)) * size.height;
+  BufferHandle readback(wgpuDeviceCreateBuffer(gpu.device.get(), &descriptor));
+  WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+  WGPUTexelCopyBufferInfo destination = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+
+  source.texture = texture;
+  destination.buffer = readback.get();
+  destination.layout.bytesPerRow = padded_row_bytes(size.width);
+  destination.layout.rowsPerImage = size.height;
+  const WGPUExtent3D extent{.width = size.width, .height = size.height, .depthOrArrayLayers = 1};
+
+  wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
+
+  return readback;
+}
+
 std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Scene& scene,
                                                                        bool capture) {
   const PixelSize size = scene.viewport;
 
   if (size.width == 0 || size.height == 0) return std::optional<Image>{};
+  auto target_texture = target(size);
 
-  if (configured != size) {
-    configure_surface(gpu, size);
-    configured = size;
-  }
-
-  auto current = acquire(size);
-
-  if (!current) return std::unexpected(current.error());
-  const TextureHandle texture(current->texture);
+  if (!target_texture) return std::unexpected(target_texture.error());
+  const TextureHandle& texture = *target_texture;
   const TextureViewHandle view(wgpuTextureCreateView(texture.get(), nullptr));
   const CommandEncoderHandle encoder(wgpuDeviceCreateCommandEncoder(gpu.device.get(), nullptr));
   WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
@@ -266,32 +348,16 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
 
   draw(pass.get(), scene);
   wgpuRenderPassEncoderEnd(pass.get());
-  BufferHandle readback;
 
-  if (capture) {
-    WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
-
-    descriptor.label = view_of("readback");
-    descriptor.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
-    descriptor.size = static_cast<std::uint64_t>(padded_row_bytes(size.width)) * size.height;
-    readback.reset(wgpuDeviceCreateBuffer(gpu.device.get(), &descriptor));
-    WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-    WGPUTexelCopyBufferInfo destination = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
-
-    source.texture = texture.get();
-    destination.buffer = readback.get();
-    destination.layout.bytesPerRow = padded_row_bytes(size.width);
-    destination.layout.rowsPerImage = size.height;
-    const WGPUExtent3D extent{.width = size.width, .height = size.height, .depthOrArrayLayers = 1};
-
-    wgpuCommandEncoderCopyTextureToBuffer(encoder.get(), &source, &destination, &extent);
-  }
+  const BufferHandle readback =
+      capture ? copy_to_readback(encoder.get(), texture.get(), size) : BufferHandle();
 
   const CommandBufferHandle commands(wgpuCommandEncoderFinish(encoder.get(), nullptr));
   WGPUCommandBuffer submitted = commands.get();
 
   wgpuQueueSubmit(gpu.queue.get(), 1, &submitted);
-  wgpuSurfacePresent(gpu.surface.get());
+
+  if (gpu.surface) wgpuSurfacePresent(gpu.surface.get());
 
   if (!capture) return std::optional<Image>{};
   auto image = read_back(readback, size);
@@ -305,22 +371,39 @@ Renderer::Renderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 Renderer::~Renderer() = default;
 
-std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(
-    const platform::NativeHandle& window, PixelSize size) {
+std::expected<std::unique_ptr<Renderer::Impl>, std::string> Renderer::make_impl(
+    const platform::NativeHandle* window) {
   auto gpu = create_device(window);
 
   if (!gpu) return std::unexpected(gpu.error());
-  auto impl = std::make_unique<Impl>();
+  auto impl = std::make_unique<Renderer::Impl>();
 
   impl->gpu = std::move(*gpu);
   auto pipelines = create_pipelines(impl->gpu);
 
   if (!pipelines) return std::unexpected(pipelines.error());
   impl->pipelines = std::move(*pipelines);
-  configure_surface(impl->gpu, size);
-  impl->configured = size;
 
-  return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
+  return impl;
+}
+
+std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(
+    const platform::NativeHandle& window, PixelSize size) {
+  auto impl = make_impl(&window);
+
+  if (!impl) return std::unexpected(impl.error());
+  configure_surface((*impl)->gpu, size);
+  (*impl)->configured = size;
+
+  return std::unique_ptr<Renderer>(new Renderer(std::move(*impl)));
+}
+
+std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create_offscreen() {
+  auto impl = make_impl(nullptr);
+
+  if (!impl) return std::unexpected(impl.error());
+
+  return std::unique_ptr<Renderer>(new Renderer(std::move(*impl)));
 }
 
 const AdapterInfo& Renderer::adapter() const { return impl_->gpu.info; }

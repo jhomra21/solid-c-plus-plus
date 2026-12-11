@@ -83,6 +83,7 @@ struct FontEngine::Impl {
   std::expected<void, std::string> set_size(float pixel_size) const;
   std::expected<CachedGlyph, std::string> glyph(std::uint32_t id, float pixel_size);
   std::expected<CachedGlyph, std::string> rasterize(std::uint32_t id);
+  std::unique_ptr<hb_buffer_t, HbBufferDeleter> shape_buffer(std::string_view utf8) const;
 };
 
 std::expected<void, std::string> FontEngine::Impl::init(std::vector<std::uint8_t> font_bytes) {
@@ -201,16 +202,44 @@ AtlasView FontEngine::atlas() const {
   };
 }
 
-std::expected<TextLayout, std::string> FontEngine::shape(std::string_view utf8, float pixel_size) {
-  if (auto sized = impl_->set_size(pixel_size); !sized) return std::unexpected(sized.error());
-  const std::unique_ptr<hb_buffer_t, HbBufferDeleter> buffer(hb_buffer_create());
+std::unique_ptr<hb_buffer_t, HbBufferDeleter> FontEngine::Impl::shape_buffer(
+    std::string_view utf8) const {
+  std::unique_ptr<hb_buffer_t, HbBufferDeleter> buffer(hb_buffer_create());
 
   hb_buffer_add_utf8(buffer.get(), utf8.data(), static_cast<int>(utf8.size()), 0,
                      static_cast<int>(utf8.size()));
   hb_buffer_set_direction(buffer.get(), HB_DIRECTION_LTR);
   hb_buffer_set_script(buffer.get(), HB_SCRIPT_LATIN);
   hb_buffer_set_language(buffer.get(), hb_language_from_string("en", -1));
-  hb_shape(impl_->hb_font.get(), buffer.get(), nullptr, 0);
+  hb_shape(hb_font.get(), buffer.get(), nullptr, 0);
+
+  return buffer;
+}
+
+std::expected<TextExtent, std::string> FontEngine::measure(std::string_view utf8,
+                                                           float pixel_size) {
+  if (auto sized = impl_->set_size(pixel_size); !sized) return std::unexpected(sized.error());
+  const auto buffer = impl_->shape_buffer(utf8);
+  unsigned int count = 0;
+  const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
+  const FT_FaceRec_& face = *impl_->face;
+  const auto em = static_cast<float>(face.units_per_EM);
+
+  TextExtent extent{
+      .ascent = static_cast<float>(face.ascender) * pixel_size / em,
+      .descent = -static_cast<float>(face.descender) * pixel_size / em,
+  };
+
+  for (unsigned int index = 0; index < count; ++index) {
+    extent.width += static_cast<float>(positions[index].x_advance) / kUnitsPerPixel;
+  }
+
+  return extent;
+}
+
+std::expected<TextLayout, std::string> FontEngine::shape(std::string_view utf8, float pixel_size) {
+  if (auto sized = impl_->set_size(pixel_size); !sized) return std::unexpected(sized.error());
+  const auto buffer = impl_->shape_buffer(utf8);
   unsigned int count = 0;
   const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer.get(), &count);
   const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);

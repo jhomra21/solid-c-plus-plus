@@ -12,5 +12,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["tools/lint/**/*.ts", "tools/build/**/*.ts", "tools/e2e/**/*.ts"]
+  "include": ["tools/lint/**/*.ts", "tools/build/**/*.ts", "tools/e2e/**/*.ts", "tools/schema/**/*.ts", "schema/**/*.ts"]
 }

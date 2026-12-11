@@ -1,0 +1,65 @@
+/**
+ * Generates the C++ header (engine/tree/include/scx/tree/schema.h) and the TS module
+ * (schema/generated/schema.ts) from schema/props.json and schema/ops.json.
+ *
+ *   bun tools/schema/generate.ts           write both files
+ *   bun tools/schema/generate.ts --check   exit 1 when a checked-in file differs from the output
+ *
+ * SCX_SCHEMA_ROOT redirects the schema inputs and both outputs to another tree (the E2E test uses it).
+ * The C++ output goes through clang-format (the pinned LLVM from tools/lint/llvm.ts), so the checked-in
+ * file is exactly what lint expects.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { requireLlvmTool } from "../lint/llvm.ts";
+import { renderCpp } from "./cpp.ts";
+import { loadSchema } from "./model.ts";
+import { renderTs } from "./ts.ts";
+
+const ROOT = Bun.env["SCX_SCHEMA_ROOT"] ?? ".";
+const CPP_PATH = join(ROOT, "engine/tree/include/scx/tree/schema.h");
+const TS_PATH = join(ROOT, "schema/generated/schema.ts");
+
+async function formatCpp(source: string): Promise<string> {
+  const tool = await requireLlvmTool("clang-format");
+  const child = Bun.spawn([tool, "--assume-filename=schema.h", "--style=file:.clang-format"], { stdin: new Blob([source]), stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
+
+  if (code !== 0) throw new Error("clang-format failed on the generated header: " + err);
+
+  return out;
+}
+
+function readOrEmpty(path: string): string {
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+async function main(): Promise<number> {
+  const schema = loadSchema(ROOT);
+
+  const outputs = [
+    { path: CPP_PATH, content: await formatCpp(renderCpp(schema)) },
+    { path: TS_PATH, content: renderTs(schema) },
+  ];
+
+  const stale = outputs.filter((output) => readOrEmpty(output.path) !== output.content);
+
+  if (process.argv.includes("--check")) {
+    for (const output of stale) console.error("stale: " + output.path + " (run: bun run schema)");
+
+    if (stale.length === 0) console.log("schema: generated files are up to date");
+
+    return stale.length === 0 ? 0 : 1;
+  }
+
+  for (const output of stale) {
+    mkdirSync(dirname(output.path), { recursive: true });
+    writeFileSync(output.path, output.content);
+    console.log("wrote " + output.path);
+  }
+
+  return 0;
+}
+
+process.exitCode = await main();
