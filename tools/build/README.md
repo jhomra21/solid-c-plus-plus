@@ -50,6 +50,8 @@ CI builds, lints and runs `bun run test:e2e` on both runners. The macOS arm64 ru
 
 `.github/workflows/v8.yml` builds `v8_monolith` and publishes it. V8 is never built in the app build.
 
+The workflow pins depot_tools to one commit (`DEPOT_TOOLS_COMMIT` in the file) and bootstraps it once, with its self-update off (`DEPOT_TOOLS_UPDATE=0`). On Windows the depot_tools steps run in `cmd.exe`, as the Chromium and V8 Windows docs require, and use the runner's Visual Studio (`DEPOT_TOOLS_WIN_TOOLCHAIN=0`). To move to a newer depot_tools, change the commit.
+
 1. Open Actions, choose **v8**, and press **Run workflow**. The `v8_tag` input defaults to 16.0.141.13, the V8 in Chrome Stable 160.0.8195.19 (chromiumdash `fetch_version` reports it as `v8_version`). Use another tag if you need one.
 2. Wait for both jobs (macOS arm64 and Windows x64). The `publish` job creates the release `v8-<tag>`. It fails if that release already exists, so a published file never changes under its hash.
 3. The release has `v8-<tag>-macos-arm64.tar.gz` and `v8-<tag>-windows-x64.tar.gz`, each with `include/`, `lib/`, `args.gn` and `SHA256SUMS`. The release notes and the job summary list the SHA-256 of each archive.

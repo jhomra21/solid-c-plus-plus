@@ -15,6 +15,12 @@ permissions:
 
 env:
   V8_TAG: ${{ inputs.v8_tag }}
+  # depot_tools main on 2026-12-11.
+  DEPOT_TOOLS_COMMIT: 4befea0c69ec9a234b99a252c5839bd326ecfeee
+  # Use the runner's Visual Studio and Windows SDK instead of Google's packaged toolchain.
+  DEPOT_TOOLS_WIN_TOOLCHAIN: 0
+  # Set after the explicit bootstrap, so depot_tools does not move off the pinned commit.
+  DEPOT_TOOLS_UPDATE: 0
 
 jobs:
   build:
@@ -37,49 +43,83 @@ jobs:
 
       # V8 plus its dependencies and a release monolith build needs about 15 to 20 GB. On Windows the build goes on
       # whichever of C: and D: has more free space. The check fails early instead of running out of disk hours in.
+      # BUILD_ROOT uses forward slashes so bash, cmd and Python all accept it.
       - name: Choose the build directory and check disk space
         run: |
           avail_gb() { df -BG --output=avail "$1" 2>/dev/null | tail -1 | tr -dc 0-9 || true; }
           if [ "$RUNNER_OS" = "Windows" ]; then
             c_gb="$(avail_gb /c)"; d_gb="$(avail_gb /d)"
             echo "free: C: ${c_gb:-?} GB, D: ${d_gb:-?} GB"
-            if [ "${d_gb:-0}" -gt "${c_gb:-0}" ]; then root="/d/v8build"; else root="/c/v8build"; fi
+            if [ "${d_gb:-0}" -gt "${c_gb:-0}" ]; then drive=d; else drive=c; fi
+            root="/$drive/v8build"
+            echo "BUILD_ROOT=${drive^^}:/v8build" >> "$GITHUB_ENV"
           else
             root="$HOME/v8build"
+            echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
           fi
           mkdir -p "$root"
-          echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
           free_gb="$(avail_gb "$root")"
           if [ -z "$free_gb" ]; then free_gb="$(df -g "$root" | awk 'NR==2 {print $4}')"; fi
           echo "free space at $root: ${free_gb} GB"
           [ "$free_gb" -ge 25 ] || { echo "need at least 25 GB"; exit 1; }
+
+      # depot_tools is pinned to one commit. Its scripts must keep LF line endings, so autocrlf is off.
       - name: Get depot_tools
         run: |
-          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$BUILD_ROOT/depot_tools"
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init "$BUILD_ROOT/depot_tools"
+          cd "$BUILD_ROOT/depot_tools"
+          git fetch --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$DEPOT_TOOLS_COMMIT"
+          git checkout --detach FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$DEPOT_TOOLS_COMMIT" ]
           echo "$BUILD_ROOT/depot_tools" >> "$GITHUB_PATH"
 
-      # DEPOT_TOOLS_WIN_TOOLCHAIN=0 uses the Visual Studio and Windows SDK installed on the runner instead of Google's packaged toolchain.
-      - name: Fetch V8 at the tag
-        env:
-          DEPOT_TOOLS_WIN_TOOLCHAIN: 0
-          DEPOT_TOOLS_UPDATE: 0
+      # Bootstrap once, from the pinned checkout, without letting depot_tools update itself.
+      # Windows: Chromium's and V8's docs say to run gclient from cmd.exe, not from bash or PowerShell, because Git,
+      # Python and CIPD may not install correctly otherwise. win_tools.bat is the step update_depot_tools.bat runs after its git update.
+      # macOS: ensure_bootstrap installs Python 3 and the CIPD tools without updating the checkout.
+      - name: Bootstrap depot_tools (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cd /d "%BUILD_ROOT:/=\%\depot_tools" || exit /b 1
+          call bootstrap\win_tools.bat || exit /b 1
+          call cipd_bin_setup.bat || exit /b 1
+          call gclient --version || exit /b 1
+      - name: Bootstrap depot_tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "$BUILD_ROOT/depot_tools/ensure_bootstrap"
+          PATH="$BUILD_ROOT/depot_tools:$PATH" gclient --version
+
+      - name: Fetch V8 at the tag (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cd /d "%BUILD_ROOT:/=\%" || exit /b 1
+          call gclient config --name v8 --unmanaged "https://chromium.googlesource.com/v8/v8.git@%V8_TAG%" || exit /b 1
+          call gclient sync --no-history --nohooks -j 8 || exit /b 1
+          call gclient runhooks || exit /b 1
+      - name: Fetch V8 at the tag (macOS)
+        if: runner.os == 'macOS'
         run: |
           cd "$BUILD_ROOT"
           gclient config --name v8 --unmanaged "https://chromium.googlesource.com/v8/v8.git@$V8_TAG"
           gclient sync --no-history --nohooks -j 8
           gclient runhooks
 
-      - name: Generate the build
+      - name: Write args.gn
         env:
-          DEPOT_TOOLS_WIN_TOOLCHAIN: 0
           TARGET_OS: ${{ matrix.target_os }}
           TARGET_CPU: ${{ matrix.target_cpu }}
         run: |
           cd "$BUILD_ROOT/v8"
+          mkdir -p out/release
           # v8_enable_sandbox=false: V8's BUILD.gn asserts "!v8_enable_sandbox || use_safe_libcxx", and use_safe_libcxx
           # requires use_custom_libcxx, which is off so the library links with MSVC's STL and Apple's libc++.
           # v8_enable_temporal_support=false: Temporal needs a Rust toolchain that this build does not fetch.
-          cat > args.gn.in <<EOF
+          cat > out/release/args.gn <<EOF
           is_debug = false
           is_component_build = false
           v8_monolithic = true
@@ -94,15 +134,30 @@ jobs:
           target_os = "$TARGET_OS"
           target_cpu = "$TARGET_CPU"
           EOF
-          sed 's/^ *//' args.gn.in > args.gn.tmp
-          mkdir -p out/release
-          cp args.gn.tmp out/release/args.gn
+          cat out/release/args.gn
+
+      - name: Generate the build (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cd /d "%BUILD_ROOT:/=\%\v8" || exit /b 1
+          call gn gen out/release || exit /b 1
+          call gn args out/release --list --short | findstr /B "is_debug v8_enable_pointer_compression v8_enable_sandbox use_custom_libcxx v8_monolithic"
+      - name: Generate the build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cd "$BUILD_ROOT/v8"
           gn gen out/release
           gn args out/release --list --short | grep -E "^(is_debug|v8_enable_pointer_compression|v8_enable_sandbox|use_custom_libcxx|v8_monolithic) "
 
-      - name: Build v8_monolith
-        env:
-          DEPOT_TOOLS_WIN_TOOLCHAIN: 0
+      - name: Build v8_monolith (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cd /d "%BUILD_ROOT:/=\%\v8" || exit /b 1
+          call autoninja -C out/release v8_monolith || exit /b 1
+      - name: Build v8_monolith (macOS)
+        if: runner.os == 'macOS'
         run: |
           cd "$BUILD_ROOT/v8"
           autoninja -C out/release v8_monolith
@@ -122,8 +177,8 @@ jobs:
           cd "$stage"
           find include lib args.gn -type f | sort | xargs sha256sum > SHA256SUMS 2>/dev/null || find include lib args.gn -type f | sort | xargs shasum -a 256 > SHA256SUMS
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          tar -czf "$GITHUB_WORKSPACE/dist/$name.tar.gz" -C "$stage" .
           cd "$GITHUB_WORKSPACE/dist"
+          tar -czf "$name.tar.gz" -C "$stage" .
           (sha256sum "$name.tar.gz" 2>/dev/null || shasum -a 256 "$name.tar.gz") | tee "$name.tar.gz.sha256"
           ls -l
 
