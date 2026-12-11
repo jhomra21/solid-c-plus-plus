@@ -135,6 +135,8 @@ jobs:
           mkdir -p out/release
           # v8_enable_sandbox=false: V8's BUILD.gn asserts "!v8_enable_sandbox || use_safe_libcxx", and use_safe_libcxx
           # requires use_custom_libcxx, which is off so the library links with MSVC's STL and Apple's libc++.
+          # use_allocator_shim=false, use_partition_alloc_as_malloc=false: the library must not replace the embedder's malloc and
+          # operator new. On macOS the shim also fails to compile against Apple's libc++ (visibility of operator new).
           # v8_enable_temporal_support=false: Temporal needs a Rust toolchain that this build does not fetch.
           cat > out/release/args.gn <<EOF
           is_debug = false
@@ -146,6 +148,8 @@ jobs:
           v8_enable_i18n_support = false
           v8_enable_temporal_support = false
           use_custom_libcxx = false
+          use_allocator_shim = false
+          use_partition_alloc_as_malloc = false
           treat_warnings_as_errors = false
           symbol_level = 0
           target_os = "$TARGET_OS"
@@ -159,13 +163,13 @@ jobs:
         run: |
           cd /d "%BUILD_ROOT:/=\%\v8" || exit /b 1
           call gn gen out/release || exit /b 1
-          call gn args out/release --list --short | findstr /B "is_debug v8_enable_pointer_compression v8_enable_sandbox use_custom_libcxx v8_monolithic"
+          call gn args out/release --list --short | findstr /B "is_debug v8_enable_pointer_compression v8_enable_sandbox use_custom_libcxx v8_monolithic use_allocator_shim use_partition_alloc_as_malloc"
       - name: Generate the build (macOS)
         if: runner.os == 'macOS'
         run: |
           cd "$BUILD_ROOT/v8"
           gn gen out/release
-          gn args out/release --list --short | grep -E "^(is_debug|v8_enable_pointer_compression|v8_enable_sandbox|use_custom_libcxx|v8_monolithic) "
+          gn args out/release --list --short | grep -E "^(is_debug|v8_enable_pointer_compression|v8_enable_sandbox|use_custom_libcxx|v8_monolithic|use_allocator_shim|use_partition_alloc_as_malloc) "
 
       - name: Build v8_monolith (Windows)
         if: runner.os == 'Windows'
