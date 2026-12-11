@@ -1,0 +1,97 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { LLVM_BIN_ENV, requireLlvmTool } from "./llvm.ts";
+
+import type { LlvmTool } from "./llvm.ts";
+
+export type StepOutcome = { readonly ok: boolean; readonly detail: string };
+
+export type Step = { readonly name: string; readonly run: () => Promise<StepOutcome> };
+
+export const COMPILE_DB_ENV = "SCX_COMPILE_DB_DIR";
+const DEFAULT_COMPILE_DB_DIR = "build";
+const CLI = "tools/lint/anti-slop-cpp/cli.ts";
+
+/** Keeps command lines under the Windows limit. */
+const FILES_PER_COMMAND = 60;
+
+async function exitCodeOf(command: readonly string[]): Promise<number> {
+  const child = Bun.spawn([...command], { stdout: "inherit", stderr: "inherit" });
+
+  return child.exited;
+}
+
+function outcomeOf(code: number): StepOutcome {
+  return { ok: code === 0, detail: code === 0 ? "passed" : `exit ${code}` };
+}
+
+async function runInChunks(prefix: readonly string[], files: readonly string[]): Promise<StepOutcome> {
+  let worst = 0;
+
+  for (let index = 0; index < files.length; index += FILES_PER_COMMAND) {
+    const code = await exitCodeOf([...prefix, ...files.slice(index, index + FILES_PER_COMMAND)]);
+
+    if (code !== 0) worst = code;
+  }
+
+  return outcomeOf(worst);
+}
+
+const NO_CPP: StepOutcome = { ok: true, detail: "no C++ files" };
+
+function llvmStep(name: string, tool: LlvmTool, files: readonly string[], arguments_: readonly string[]): Step {
+  return {
+    name,
+    run: async () => {
+      if (files.length === 0) return NO_CPP;
+      const path = await requireLlvmTool(tool);
+
+      return runInChunks([path, ...arguments_], files);
+    },
+  };
+}
+
+export function oxlintStep(fix: boolean): Step {
+  const flags = fix ? ["--fix"] : ["--deny-warnings", "--report-unused-disable-directives"];
+
+  return { name: "oxlint", run: async () => outcomeOf(await exitCodeOf([process.execPath, "x", "oxlint", ...flags, "."])) };
+}
+
+export function antiSlopCppStep(fix: boolean, files: readonly string[]): Step {
+  return {
+    name: "anti-slop-cpp",
+    run: async () => (files.length === 0 ? NO_CPP : runInChunks([process.execPath, CLI, ...(fix ? ["--fix"] : [])], files)),
+  };
+}
+
+export function clangFormatStep(fix: boolean, files: readonly string[]): Step {
+  return llvmStep("clang-format", "clang-format", files, fix ? ["-i"] : ["--dry-run", "--Werror"]);
+}
+
+function compileDbDirectory(): string {
+  const configured = Bun.env[COMPILE_DB_ENV];
+
+  return configured === undefined || configured === "" ? DEFAULT_COMPILE_DB_DIR : configured;
+}
+
+export function clangTidyStep(files: readonly string[]): Step {
+  return {
+    name: "clang-tidy",
+    run: async () => {
+      if (files.length === 0) return NO_CPP;
+      const directory = compileDbDirectory();
+
+      if (!existsSync(join(directory, "compile_commands.json"))) {
+        return {
+          ok: false,
+          detail: `${directory}/compile_commands.json is missing, so clang-tidy cannot run on ${files.length} C++ file(s). Configure the build with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, or set ${COMPILE_DB_ENV} to the directory that holds it. LLVM tools are located through PATH or ${LLVM_BIN_ENV}.`,
+        };
+      }
+
+      const path = await requireLlvmTool("clang-tidy");
+
+      return runInChunks([path, "-p", directory, "--quiet"], files);
+    },
+  };
+}

@@ -94,3 +94,12 @@ Supersedes D-13. The first version runs JS, layout and painting on the main thre
 
 **D-24. Oxlint with anti-slop and a complexity limit for all JS and TS.** (2026-12-11)
 `bun run lint` runs Oxlint 1.97.0 with `--deny-warnings`, the vendored anti-slop plugin (`tools/oxlint/anti-slop/`, all generic rules at error plus `oxc/no-accumulating-spread`), and `eslint/complexity` at error with `max` 10 and `variant` "modified" (a `switch` adds 1 regardless of its cases, so op-code dispatch isn't penalized). Oxlint and `@oxlint/plugins` are pinned to the same exact version. Bun has no built-in linter, so Oxlint is run through Bun. Do not suppress rules, lower severity, or add unsafe casts to pass lint. Linting for C++ (for example clang-tidy and clang-format) is not decided yet.
+
+**D-25. C++ is linted with the same intent as JS and TS, under one command.** (2026-12-11)
+`bun run lint` runs Oxlint for JS and TS, then anti-slop-cpp, clang-format and clang-tidy for C++. It runs every step even after a failure and exits non-zero if any step fails. LLVM is pinned at 23.1.7: installed with winget on Windows, and from Homebrew on macOS.
+- **anti-slop-cpp** (`tools/lint/anti-slop-cpp/`): our own rules, in TypeScript on Bun over ast-grep's tree-sitter C++ parser. It carries the JS rules into C++. Complexity uses the same McCabe metric and settings (max 10, modified), with each lambda scored on its own. It also covers readable spacing (with autofix), `SAFETY:` comments on casts, no chained casts, no `void*` or `std::any` in contracts, no `typeid` or `dynamic_cast`, no copying accumulators, and no gMock. JS rules with no C++ meaning are listed as not ported in its README.
+- **clang-format:** Google base style, 100 columns.
+- **clang-tidy:** curated checks with warnings as errors; every disabled check has a reason in `.clang-tidy`.
+- **Naming:** functions, methods and variables in snake_case, mirroring Rune's builder syntax (`el().key("knob").on_press(...)`). Types are CamelCase, constants `kName`, and private members end with `_`.
+- **Compile database:** clang-tidy needs `build/compile_commands.json`, so lint fails on real C++ until a CMake build exists.
+- **Rejected:** cppcheck (overlaps clang-tidy), Semgrep (Python and weaker C++ support), lizard as a dependency (it was used once to cross-check the complexity counter), and clang-tidy's experimental custom checks (they can't see comments or blank lines).

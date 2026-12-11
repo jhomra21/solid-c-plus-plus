@@ -1,0 +1,9 @@
+input.cpp:4:12  anti-slop-cpp(no-accumulate-copy): `std::accumulate` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:5:12  anti-slop-cpp(no-accumulate-copy): `std::accumulate` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:6:12  anti-slop-cpp(no-accumulate-copy): `std::accumulate` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:7:12  anti-slop-cpp(no-accumulate-copy): `std::accumulate` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:8:12  anti-slop-cpp(no-accumulate-copy): `std::accumulate` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:9:12  anti-slop-cpp(no-accumulate-copy): `std::reduce` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:10:12  anti-slop-cpp(no-accumulate-copy): `std::reduce` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:11:12  anti-slop-cpp(no-accumulate-copy): `std::accumulate` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.
+input.cpp:12:12  anti-slop-cpp(no-accumulate-copy): `std::accumulate` starts from a container or string, so every step copies or grows the accumulator. Fill one local container in a loop instead.

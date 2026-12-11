@@ -6,11 +6,19 @@
     "packages/*"
   ],
   "scripts": {
-    "lint": "oxlint --deny-warnings --report-unused-disable-directives --no-error-on-unmatched-pattern .",
-    "lint:fix": "oxlint --fix ."
+    "lint": "bun tools/lint/run.ts",
+    "lint:fix": "bun tools/lint/run.ts --fix",
+    "lint:js": "bun tools/lint/run.ts --only js",
+    "lint:cpp": "bun tools/lint/run.ts --only cpp",
+    "typecheck": "tsc -p .",
+    "test:lint-rules": "bun test tools/lint"
   },
   "devDependencies": {
+    "@ast-grep/lang-cpp": "0.0.6",
+    "@ast-grep/napi": "0.51.3",
     "@oxlint/plugins": "1.97.0",
-    "oxlint": "1.97.0"
+    "@types/bun": "1.4.5",
+    "oxlint": "1.97.0",
+    "typescript": "7.0.2"
   }
 }

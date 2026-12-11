@@ -1,0 +1,16 @@
+input.cpp:6:14  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:10:13  anti-slop-cpp(require-safety-comment-for-cast): Cast `const_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:12:13  anti-slop-cpp(require-safety-comment-for-cast): Cast `static_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:13:14  anti-slop-cpp(require-safety-comment-for-cast): Cast `static_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:14:20  anti-slop-cpp(require-safety-comment-for-cast): Cast `static_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:15:14  anti-slop-cpp(require-safety-comment-for-cast): Cast `static_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:16:15  anti-slop-cpp(require-safety-comment-for-cast): Cast `static_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:25:15  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:27:15  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:29:15  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:32:15  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:41:10  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:61:12  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:73:10  anti-slop-cpp(require-safety-comment-for-cast): Cast `static_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:77:9  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.
+input.cpp:84:17  anti-slop-cpp(require-safety-comment-for-cast): Cast `reinterpret_cast` has no `SAFETY:` justification. State the invariant on the line above its statement or on the same line.

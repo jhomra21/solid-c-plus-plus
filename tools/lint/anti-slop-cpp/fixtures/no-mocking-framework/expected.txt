@@ -1,0 +1,7 @@
+input.cpp:1:1  anti-slop-cpp(no-mocking-framework): Mocking frameworks are banned. Use a hand-written fake behind the interface, or an end-to-end test.
+input.cpp:2:1  anti-slop-cpp(no-mocking-framework): Mocking frameworks are banned. Use a hand-written fake behind the interface, or an end-to-end test.
+input.cpp:7:3  anti-slop-cpp(no-mocking-framework): Mocking macro `MOCK_METHOD` is banned. Use a hand-written fake behind the interface, or an end-to-end test.
+input.cpp:8:3  anti-slop-cpp(no-mocking-framework): Mocking macro `MOCK_CONST_METHOD0` is banned. Use a hand-written fake behind the interface, or an end-to-end test.
+input.cpp:9:3  anti-slop-cpp(no-mocking-framework): Mocking macro `MOCK_METHOD2` is banned. Use a hand-written fake behind the interface, or an end-to-end test.
+input.cpp:14:3  anti-slop-cpp(no-mocking-framework): Mocking macro `EXPECT_CALL` is banned. Use a hand-written fake behind the interface, or an end-to-end test.
+input.cpp:15:3  anti-slop-cpp(no-mocking-framework): Mocking macro `ON_CALL` is banned. Use a hand-written fake behind the interface, or an end-to-end test.

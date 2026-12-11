@@ -1,0 +1,12 @@
+input.cpp:15:1  anti-slop-cpp(complexity): function `eleven` has a complexity of 11. Maximum allowed is 10.
+input.cpp:43:1  anti-slop-cpp(complexity): function `else_if_chain_eleven` has a complexity of 11. Maximum allowed is 10.
+input.cpp:57:1  anti-slop-cpp(complexity): function `switch_fifteen_cases_plus_nine` has a complexity of 11. Maximum allowed is 10.
+input.cpp:120:1  anti-slop-cpp(complexity): function `all_constructs` has a complexity of 14. Maximum allowed is 10.
+input.cpp:146:12  anti-slop-cpp(complexity): function `f` has a complexity of 11. Maximum allowed is 10.
+input.cpp:163:15  anti-slop-cpp(complexity): function `<lambda>` has a complexity of 11. Maximum allowed is 10.
+input.cpp:227:1  anti-slop-cpp(complexity): function `templated` has a complexity of 11. Maximum allowed is 10.
+methods.cpp:2:3  anti-slop-cpp(complexity): function `Widget` has a complexity of 11. Maximum allowed is 10.
+methods.cpp:14:3  anti-slop-cpp(complexity): function `~Widget` has a complexity of 11. Maximum allowed is 10.
+methods.cpp:27:3  anti-slop-cpp(complexity): function `get` has a complexity of 11. Maximum allowed is 10.
+methods.cpp:42:3  anti-slop-cpp(complexity): function `operator==` has a complexity of 11. Maximum allowed is 10.
+methods.cpp:74:1  anti-slop-cpp(complexity): function `Widget::outside` has a complexity of 11. Maximum allowed is 10.

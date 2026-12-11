@@ -14,7 +14,7 @@ The current plan is [plans/native-engine-plan.md](plans/native-engine-plan.md).
 
 ## Checks
 
-After any JS or TS change, run `bun run lint` and report its result. It must exit 0 before you commit. See D-24 in the decisions file.
+After any JS, TS or C++ change, run `bun run lint` (Oxlint for JS and TS; anti-slop-cpp, clang-format and clang-tidy for C++) and report its result. It must exit 0 before you commit. `bun run typecheck` and `bun run test:lint-rules` must also pass. See D-24 in the decisions file and [tools/lint/README.md](tools/lint/README.md).
 
 ## Reference Codebases
 

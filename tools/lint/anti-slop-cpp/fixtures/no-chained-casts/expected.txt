@@ -1,0 +1,6 @@
+input.cpp:2:14  anti-slop-cpp(no-chained-casts): This cast chain discards type evidence. Cast once from the original type, or parse the value at its boundary.
+input.cpp:3:14  anti-slop-cpp(no-chained-casts): This cast chain discards type evidence. Cast once from the original type, or parse the value at its boundary.
+input.cpp:4:14  anti-slop-cpp(no-chained-casts): This cast chain discards type evidence. Cast once from the original type, or parse the value at its boundary.
+input.cpp:5:14  anti-slop-cpp(no-chained-casts): This cast chain discards type evidence. Cast once from the original type, or parse the value at its boundary.
+input.cpp:6:14  anti-slop-cpp(no-chained-casts): This cast chain discards type evidence. Cast once from the original type, or parse the value at its boundary.
+input.cpp:13:14  anti-slop-cpp(no-chained-casts): This cast chain discards type evidence. Cast once from the original type, or parse the value at its boundary.

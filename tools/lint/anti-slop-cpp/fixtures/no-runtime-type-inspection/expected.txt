@@ -1,0 +1,7 @@
+input.cpp:2:20  anti-slop-cpp(no-runtime-type-inspection): `typeid` inspects types at runtime. Dispatch on a domain value or a virtual function instead.
+input.cpp:3:20  anti-slop-cpp(no-runtime-type-inspection): `typeid` inspects types at runtime. Dispatch on a domain value or a virtual function instead.
+input.cpp:4:14  anti-slop-cpp(no-runtime-type-inspection): `dynamic_cast` inspects types at runtime. Dispatch on a domain value or a virtual function instead.
+input.cpp:5:14  anti-slop-cpp(no-runtime-type-inspection): `dynamic_cast` inspects types at runtime. Dispatch on a domain value or a virtual function instead.
+input.cpp:6:15  anti-slop-cpp(no-runtime-type-inspection): `typeid` inspects types at runtime. Dispatch on a domain value or a virtual function instead.
+input.cpp:6:28  anti-slop-cpp(no-runtime-type-inspection): `typeid` inspects types at runtime. Dispatch on a domain value or a virtual function instead.
+input.cpp:14:10  anti-slop-cpp(no-runtime-type-inspection): `dynamic_cast` inspects types at runtime. Dispatch on a domain value or a virtual function instead.

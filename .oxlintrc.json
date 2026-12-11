@@ -13,7 +13,8 @@
     ".pi/**",
     ".roo/**",
     ".windsurf/**",
-    "tools/oxlint/anti-slop/**"
+    "tools/oxlint/anti-slop/**",
+    "tools/lint/anti-slop-cpp/fixtures/**"
   ],
   "jsPlugins": [
     {
