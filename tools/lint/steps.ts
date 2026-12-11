@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+import { msvcEnvironment } from "../build/msvc.ts";
 import { LLVM_BIN_ENV, requireLlvmTool } from "./llvm.ts";
 
+import type { Environment } from "../build/msvc.ts";
 import type { LlvmTool } from "./llvm.ts";
 
 export type StepOutcome = { readonly ok: boolean; readonly detail: string };
@@ -16,8 +18,8 @@ const CLI = "tools/lint/anti-slop-cpp/cli.ts";
 /** Keeps command lines under the Windows limit. */
 const FILES_PER_COMMAND = 60;
 
-async function exitCodeOf(command: readonly string[]): Promise<number> {
-  const child = Bun.spawn([...command], { stdout: "inherit", stderr: "inherit" });
+async function exitCodeOf(command: readonly string[], environment?: Environment): Promise<number> {
+  const child = Bun.spawn([...command], { stdout: "inherit", stderr: "inherit", env: environment });
 
   return child.exited;
 }
@@ -26,11 +28,11 @@ function outcomeOf(code: number): StepOutcome {
   return { ok: code === 0, detail: code === 0 ? "passed" : `exit ${code}` };
 }
 
-async function runInChunks(prefix: readonly string[], files: readonly string[]): Promise<StepOutcome> {
+async function runInChunks(prefix: readonly string[], files: readonly string[], environment?: Environment): Promise<StepOutcome> {
   let worst = 0;
 
   for (let index = 0; index < files.length; index += FILES_PER_COMMAND) {
-    const code = await exitCodeOf([...prefix, ...files.slice(index, index + FILES_PER_COMMAND)]);
+    const code = await exitCodeOf([...prefix, ...files.slice(index, index + FILES_PER_COMMAND)], environment);
 
     if (code !== 0) worst = code;
   }
@@ -75,6 +77,11 @@ function compileDbDirectory(): string {
   return configured === undefined || configured === "" ? DEFAULT_COMPILE_DB_DIR : configured;
 }
 
+/** The compile database holds cl-style commands on Windows, so clang-tidy needs INCLUDE and LIB from vcvars64 to find the standard headers. */
+async function tidyEnvironment(): Promise<Environment | undefined> {
+  return process.platform === "win32" ? msvcEnvironment() : undefined;
+}
+
 export function clangTidyStep(files: readonly string[]): Step {
   return {
     name: "clang-tidy",
@@ -91,7 +98,7 @@ export function clangTidyStep(files: readonly string[]): Step {
 
       const path = await requireLlvmTool("clang-tidy");
 
-      return runInChunks([path, "-p", directory, "--quiet"], files);
+      return runInChunks([path, "-p", directory, "--quiet"], files, await tidyEnvironment());
     },
   };
 }

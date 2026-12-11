@@ -93,7 +93,7 @@ Supersedes D-13. The first version runs JS, layout and painting on the main thre
 ## Tooling
 
 **D-24. Oxlint with anti-slop and a complexity limit for all JS and TS.** (2026-12-11)
-`bun run lint` runs Oxlint 1.97.0 with `--deny-warnings`, the vendored anti-slop plugin (`tools/oxlint/anti-slop/`, all generic rules at error plus `oxc/no-accumulating-spread`), and `eslint/complexity` at error with `max` 10 and `variant` "modified" (a `switch` adds 1 regardless of its cases, so op-code dispatch isn't penalized). Oxlint and `@oxlint/plugins` are pinned to the same exact version. Bun has no built-in linter, so Oxlint is run through Bun. Do not suppress rules, lower severity, or add unsafe casts to pass lint. Linting for C++ (for example clang-tidy and clang-format) is not decided yet.
+`bun run lint` runs Oxlint 1.97.0 with `--deny-warnings`, the vendored anti-slop plugin (`tools/oxlint/anti-slop/`, all generic rules at error plus `oxc/no-accumulating-spread`), and `eslint/complexity` at error with `max` 10 and `variant` "modified" (a `switch` adds 1 regardless of its cases, so op-code dispatch isn't penalized). Oxlint and `@oxlint/plugins` are pinned to the same exact version. Bun has no built-in linter, so Oxlint is run through Bun. Do not suppress rules, lower severity, or add unsafe casts to pass lint. C++ linting was decided later, in D-25.
 
 **D-25. C++ is linted with the same intent as JS and TS, under one command.** (2026-12-11)
 `bun run lint` runs Oxlint for JS and TS, then anti-slop-cpp, clang-format and clang-tidy for C++. It runs every step even after a failure and exits non-zero if any step fails. LLVM is pinned at 23.1.7: installed with winget on Windows, and from Homebrew on macOS.
@@ -103,3 +103,17 @@ Supersedes D-13. The first version runs JS, layout and painting on the main thre
 - **Naming:** functions, methods and variables in snake_case, mirroring Rune's builder syntax (`el().key("knob").on_press(...)`). Types are CamelCase, constants `kName`, and private members end with `_`.
 - **Compile database:** clang-tidy needs `build/compile_commands.json`, so lint fails on real C++ until a CMake build exists.
 - **Rejected:** cppcheck (overlaps clang-tidy), Semgrep (Python and weaker C++ support), lizard as a dependency (it was used once to cross-check the complexity counter), and clang-tidy's experimental custom checks (they can't see comments or blank lines).
+
+## Phase 0
+
+**D-26. Phase 0 runs as five milestones, each linted, verified and committed before the next.** (2026-12-11)
+M0 skeleton (CMake presets, `deps.lock.json`, CI lint workflow, `.gitattributes` for LF line endings), M1 window (Cocoa and Win32 windows drawn by Dawn: a rounded rectangle and a line of text), M2 tree (change buffer, C++ tree, Yoga, minimal Rune-style builder, headless PNG and tree dump), M3 JS (`scx-js`, V8, JavaScriptCore on macOS, `@scx/solid` on Solid 2), M4 measure (stress test, stall test, WASM in Chrome, `plans/spike-report.md`). The V8 versus JavaScriptCore comparison runs on macOS only, because Windows has no system JavaScriptCore; Windows uses V8.
+
+**D-27. Windows toolchain: Visual Studio Build Tools 2026, CMake, Ninja.** (2026-12-11)
+VS Build Tools 18.13.0 (MSVC with the C++ workload and Windows SDK), CMake 4.4.4 and Ninja 1.13.2, installed with winget, alongside LLVM 23.1.7 (D-25). Rejected: Build Tools 2022.
+
+**D-28. V8 is built by GitHub Actions and published to this repository's Releases.** (2026-12-11)
+A workflow builds a pinned `v8_monolith` for macOS arm64 and Windows x64 with GN, as the plan describes, and the CMake build downloads it by SHA-256. Rejected for the spike: local V8 builds on each machine (hours and 30 to 50 GB each), and community prebuilt binaries (untrusted).
+
+**D-29. V8 build settings for the spike.** (2026-12-11)
+V8 16.0.141.13 (the version Chrome Stable 160 ships), built as a static `v8_monolith` with pointer compression on, i18n off and Temporal off (it needs a Rust toolchain). It links against the platform C++ library (`use_custom_libcxx=false`: MSVC's STL on Windows, Apple's libc++ on macOS), so the engine needs no Chromium toolchain. Consequence: the V8 sandbox is off, because V8 requires Chromium's hardened libc++ for it. The app runs only its own bundled JS, so the sandbox's protection against hostile scripts matters less than for a browser; revisit before running untrusted code. Embedders must define `V8_COMPRESS_POINTERS` and `V8_COMPRESS_POINTERS_IN_SHARED_CAGE`.

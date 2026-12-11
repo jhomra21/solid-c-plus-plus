@@ -1,0 +1,153 @@
+# Builds a pinned V8 monolith for macOS arm64 and Windows x64 and publishes it to this repository's Releases (D-28).
+# How to run it and what to do with the result: tools/build/README.md.
+name: v8
+
+on:
+  workflow_dispatch:
+    inputs:
+      v8_tag:
+        description: V8 tag. The default is the V8 that Chrome Stable 160.0.8195.19 ships (chromiumdash fetch_version, v8_version).
+        required: true
+        default: 16.0.141.13
+
+permissions:
+  contents: read
+
+env:
+  V8_TAG: ${{ inputs.v8_tag }}
+
+jobs:
+  build:
+    name: v8 ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, label: macos-arm64, target_os: mac, target_cpu: arm64, lib: out/release/obj/libv8_monolith.a }
+          - { os: windows-latest, label: windows-x64, target_os: win, target_cpu: x64, lib: out/release/obj/v8_monolith.lib }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Validate the tag
+        run: |
+          [[ "$V8_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "bad V8 tag: $V8_TAG"; exit 1; }
+
+      # V8 plus its dependencies is tens of gigabytes. Windows runners keep the workspace on D: (small), so the build
+      # lives on C:. The check fails early instead of running out of disk hours in.
+      - name: Choose the build directory and check disk space
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then root="/c/v8build"; else root="$HOME/v8build"; fi
+          mkdir -p "$root"
+          echo "BUILD_ROOT=$root" >> "$GITHUB_ENV"
+          free_gb="$(df -BG --output=avail "$root" 2>/dev/null | tail -1 | tr -dc 0-9 || true)"
+          if [ -z "$free_gb" ]; then free_gb="$(df -g "$root" | awk 'NR==2 {print $4}')"; fi
+          echo "free space at $root: ${free_gb} GB"
+          [ "$free_gb" -ge 60 ] || { echo "need at least 60 GB"; exit 1; }
+
+      - name: Get depot_tools
+        run: |
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$BUILD_ROOT/depot_tools"
+          echo "$BUILD_ROOT/depot_tools" >> "$GITHUB_PATH"
+
+      # DEPOT_TOOLS_WIN_TOOLCHAIN=0 uses the Visual Studio and Windows SDK installed on the runner instead of Google's packaged toolchain.
+      - name: Fetch V8 at the tag
+        env:
+          DEPOT_TOOLS_WIN_TOOLCHAIN: 0
+          DEPOT_TOOLS_UPDATE: 0
+        run: |
+          cd "$BUILD_ROOT"
+          gclient config --name v8 --unmanaged "https://chromium.googlesource.com/v8/v8.git@$V8_TAG"
+          gclient sync --no-history --nohooks -j 8
+          gclient runhooks
+
+      - name: Generate the build
+        env:
+          DEPOT_TOOLS_WIN_TOOLCHAIN: 0
+          TARGET_OS: ${{ matrix.target_os }}
+          TARGET_CPU: ${{ matrix.target_cpu }}
+        run: |
+          cd "$BUILD_ROOT/v8"
+          # v8_enable_sandbox=false: V8's BUILD.gn asserts "!v8_enable_sandbox || use_safe_libcxx", and use_safe_libcxx
+          # requires use_custom_libcxx, which is off so the library links with MSVC's STL and Apple's libc++.
+          # v8_enable_temporal_support=false: Temporal needs a Rust toolchain that this build does not fetch.
+          cat > args.gn.in <<EOF
+          is_debug = false
+          is_component_build = false
+          v8_monolithic = true
+          v8_use_external_startup_data = false
+          v8_enable_pointer_compression = true
+          v8_enable_sandbox = false
+          v8_enable_i18n_support = false
+          v8_enable_temporal_support = false
+          use_custom_libcxx = false
+          treat_warnings_as_errors = false
+          symbol_level = 0
+          target_os = "$TARGET_OS"
+          target_cpu = "$TARGET_CPU"
+          EOF
+          sed 's/^ *//' args.gn.in > args.gn.tmp
+          mkdir -p out/release
+          cp args.gn.tmp out/release/args.gn
+          gn gen out/release
+          gn args out/release --list --short | grep -E "^(is_debug|v8_enable_pointer_compression|v8_enable_sandbox|use_custom_libcxx|v8_monolithic) "
+
+      - name: Build v8_monolith
+        env:
+          DEPOT_TOOLS_WIN_TOOLCHAIN: 0
+        run: |
+          cd "$BUILD_ROOT/v8"
+          autoninja -C out/release v8_monolith
+
+      - name: Package
+        env:
+          OS_LABEL: ${{ matrix.label }}
+          LIB_PATH: ${{ matrix.lib }}
+        run: |
+          cd "$BUILD_ROOT/v8"
+          name="v8-$V8_TAG-$OS_LABEL"
+          stage="$BUILD_ROOT/stage/$name"
+          mkdir -p "$stage/lib"
+          cp -R include "$stage/include"
+          cp "$LIB_PATH" "$stage/lib/"
+          cp out/release/args.gn "$stage/args.gn"
+          cd "$stage"
+          find include lib args.gn -type f | sort | xargs sha256sum > SHA256SUMS 2>/dev/null || find include lib args.gn -type f | sort | xargs shasum -a 256 > SHA256SUMS
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          tar -czf "$GITHUB_WORKSPACE/dist/$name.tar.gz" -C "$stage" .
+          cd "$GITHUB_WORKSPACE/dist"
+          (sha256sum "$name.tar.gz" 2>/dev/null || shasum -a 256 "$name.tar.gz") | tee "$name.tar.gz.sha256"
+          ls -l
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v8-${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      # gh release create fails when the release exists, so a published binary is never replaced under a pinned hash.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          {
+            echo "| file | SHA-256 |"
+            echo "| --- | --- |"
+            for f in dist/*.tar.gz; do echo "| $(basename "$f") | $(sha256sum "$f" | cut -d' ' -f1) |"; done
+          } | tee -a "$GITHUB_STEP_SUMMARY" > notes.md
+          gh release create "v8-$V8_TAG" dist/* --title "V8 $V8_TAG" --notes-file notes.md

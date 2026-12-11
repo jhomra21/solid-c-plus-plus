@@ -12,5 +12,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["tools/lint/**/*.ts"]
+  "include": ["tools/lint/**/*.ts", "tools/build/**/*.ts"]
 }

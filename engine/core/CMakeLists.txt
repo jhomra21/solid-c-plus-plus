@@ -1,0 +1,5 @@
+add_library(scx-core STATIC src/version.cc)
+add_library(scx::core ALIAS scx-core)
+target_include_directories(scx-core PUBLIC include)
+target_compile_features(scx-core PUBLIC cxx_std_23)
+scx_target_defaults(scx-core)

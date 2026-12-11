@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "dependencies": {
+    "yoga": {
+      "version": "v3.2.1",
+      "url": "https://github.com/facebook/yoga/archive/refs/tags/v3.2.1.tar.gz",
+      "sha256": "86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55"
+    },
+    "v8": {
+      "status": "pending-ci",
+      "version": "16.0.141.13",
+      "note": "Built by .github/workflows/v8.yml (D-28). After a release exists, fill in url and sha256 per platform and drop status. See tools/build/README.md."
+    }
+  }
+}

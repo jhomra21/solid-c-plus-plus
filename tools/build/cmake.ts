@@ -1,0 +1,78 @@
+import { copyFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { findCmake, hostEnvironment, requireNinja } from "./toolchain.ts";
+
+import type { Environment } from "./msvc.ts";
+
+const COMMANDS = ["configure", "build", "smoke"] as const;
+
+type Command = (typeof COMMANDS)[number];
+
+function isCommand(value: string | undefined): value is Command {
+  return COMMANDS.some((command) => command === value);
+}
+
+export function defaultPreset(platform: string): string {
+  return platform === "win32" ? "win-debug" : "mac-debug";
+}
+
+export function presetIsForHost(preset: string, platform: string): boolean {
+  return platform === "win32" ? preset.startsWith("win-") : preset.startsWith("mac-");
+}
+
+async function run(command: readonly string[], environment: Environment): Promise<number> {
+  const child = Bun.spawn([...command], { stdout: "inherit", stderr: "inherit", env: environment });
+
+  return child.exited;
+}
+
+/** clang-tidy reads build/compile_commands.json by default (D-25). */
+function publishCompileDatabase(preset: string): void {
+  const source = join("build", preset, "compile_commands.json");
+
+  if (!existsSync(source)) throw new Error(`${source} was not produced by configure.`);
+  copyFileSync(source, join("build", "compile_commands.json"));
+}
+
+function smokePath(preset: string): string {
+  return join("build", preset, "bin", process.platform === "win32" ? "scx-smoke.exe" : "scx-smoke");
+}
+
+async function execute(command: Command, preset: string): Promise<number> {
+  const environment = await hostEnvironment();
+
+  if (command === "smoke") return run([smokePath(preset)], environment);
+  const cmake = await findCmake();
+
+  requireNinja(environment);
+
+  if (command === "build") return run([cmake, "--build", join("build", preset)], environment);
+  const code = await run([cmake, "--preset", preset], environment);
+
+  if (code === 0) publishCompileDatabase(preset);
+
+  return code;
+}
+
+async function main(argv: readonly string[]): Promise<number> {
+  const command = argv[0];
+
+  if (!isCommand(command)) throw new Error(`usage: bun tools/build/cmake.ts <${COMMANDS.join("|")}> [preset]`);
+  const preset = argv[1] ?? defaultPreset(process.platform);
+
+  if (!presetIsForHost(preset, process.platform)) throw new Error(`preset ${preset} cannot run on ${process.platform}.`);
+
+  if (command === "build" && !existsSync(join("build", preset, "CMakeCache.txt"))) throw new Error(`build/${preset} is not configured. Run bun run configure ${preset} first.`);
+
+  if (command === "smoke" && !existsSync(smokePath(preset))) throw new Error(`${smokePath(preset)} is missing. Run bun run build ${preset} first.`);
+
+  return execute(command, preset);
+}
+
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "unknown failure");
+  process.exitCode = 1;
+}

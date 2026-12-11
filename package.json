@@ -11,7 +11,11 @@
     "lint:js": "bun tools/lint/run.ts --only js",
     "lint:cpp": "bun tools/lint/run.ts --only cpp",
     "typecheck": "tsc -p .",
-    "test:lint-rules": "bun test tools/lint"
+    "test:lint-rules": "bun test tools/lint",
+    "test:build": "bun test tools/build",
+    "configure": "bun tools/build/cmake.ts configure",
+    "build": "bun tools/build/cmake.ts build",
+    "smoke": "bun tools/build/cmake.ts smoke"
   },
   "devDependencies": {
     "@ast-grep/lang-cpp": "0.0.6",

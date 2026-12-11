@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLVM_VERSION: 23.1.7
+  CMAKE_VERSION: 4.4.4
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2.2.0
+        with:
+          cmake-version: ${{ env.CMAKE_VERSION }}
+
+      # The official macOS archive stops at LLVM 23.1.5 (there is no LLVM-23.1.7-macOS-ARM64), so macOS uses Homebrew,
+      # which D-25 names. Homebrew cannot pin, so the step fails unless it installed exactly the pinned version.
+      - name: Install LLVM (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm ninja
+          prefix="$(brew --prefix llvm)"
+          "$prefix/bin/clang-tidy" --version | grep -F "version $LLVM_VERSION"
+          echo "SCX_LLVM_BIN=$prefix/bin" >> "$GITHUB_ENV"
+
+      # The official win64.msi, checked against its published SHA-256 and unpacked with an administrative install into
+      # a private directory. A normal install could collide with the LLVM that is preinstalled on the runner.
+      - name: Install LLVM (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sha256 = 'cd0b22824b56c238f1049d87d62e849469b1cc8e8101b594e1d96d66d12ddbac'
+          $msi = Join-Path $env:RUNNER_TEMP 'llvm.msi'
+          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/LLVM-$env:LLVM_VERSION-win64.msi" -OutFile $msi
+          if ((Get-FileHash $msi -Algorithm SHA256).Hash.ToLower() -ne $sha256) { throw 'LLVM msi SHA-256 mismatch' }
+          $target = 'C:\llvm'
+          $install = Start-Process msiexec.exe -ArgumentList '/a', $msi, '/qn', "TARGETDIR=$target" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "msiexec failed: $($install.ExitCode)" }
+          $tidy = Get-ChildItem $target -Recurse -Filter clang-tidy.exe | Select-Object -First 1
+          if ($null -eq $tidy) { throw 'clang-tidy.exe not found in the unpacked LLVM' }
+          & $tidy.FullName --version
+          "SCX_LLVM_BIN=$($tidy.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - run: bun install --frozen-lockfile
+      - run: bun run configure
+      - run: bun run build
+      - run: bun run smoke
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test:lint-rules
+      - run: bun run test:build
