@@ -158,3 +158,10 @@ These fill in what the plan's section 2 left open. Plan section 2 "Wire details 
 - **Offscreen rendering:** `Renderer::create_offscreen()` draws headless frames to a BGRA8 texture.
 - **Checked indexing:** `scx::nth` (it throws `std::out_of_range`) is the project's checked indexing, which satisfies clang-tidy's container-access check without turning it off.
 - **Testing:** `scx-ops-replay` replays binary op scripts, which `tools/e2e/ops.ts` writes, so every decoder failure case is tested end to end.
+
+**D-36. V8 build workflow settings added to D-28 and D-29.** (2026-12-11)
+- **PartitionAlloc off:** `use_allocator_shim=false`, `use_partition_alloc_as_malloc=false` and `v8_enable_partition_alloc=false`. V8 therefore never replaces the embedder's `malloc` or `operator new`. With the shim on, it failed to compile against Apple's libc++ (visibility of `operator new`). PartitionAlloc itself failed with clang-cl on Windows (a `static_assert` on the page metadata size).
+- **Pinned depot_tools:** a single depot_tools commit, bootstrapped once with self-update off.
+- **Windows shell:** the Windows steps run in `cmd.exe`, as Chromium's and V8's docs require.
+- **Windows SDK:** the workflow installs Windows SDK 10.0.28000.0, which V8 16.0.141.13 hardcodes and the runner image lacks.
+- **First release:** `v8-16.0.141.13` from run 48864235131. macOS arm64 took 21 minutes and Windows x64 2 h 47 min. V8's Windows library is built with Chromium's clang-cl against MSVC's STL.
