@@ -80,6 +80,8 @@ std::optional<Record> read_record(std::span<const std::uint8_t> bytes, std::size
   const auto string_bytes = read_word(bytes, at);
 
   if (!kind || !word_count || !string_bytes) return std::nullopt;
+
+  if (*kind != kKindApply && *kind != kKindFlush) return std::nullopt;
   const std::size_t padded = (static_cast<std::size_t>(*string_bytes) + 3U) & ~std::size_t{3};
 
   if (at + (static_cast<std::size_t>(*word_count) * 4) + padded > bytes.size()) return std::nullopt;
