@@ -5,6 +5,7 @@
 | `bun run configure [preset]` | `cmake --preset`, then copies `compile_commands.json` to `build/` for clang-tidy |
 | `bun run build [preset]` | `cmake --build build/<preset>` |
 | `bun run smoke [preset]` | runs `build/<preset>/bin/scx-smoke` |
+| `bun run test:e2e` | runs `scx-hello-window` and checks its screenshot and pixel probes; writes `artifacts/e2e/hello-window/` (Windows) |
 | `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, ...) |
 
 The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`. The plan's `headless`, `wasm-release` and `spike-jsc` presets arrive in M2, M4 and M3.
@@ -14,6 +15,21 @@ On Windows the wrapper finds Visual Studio with `vswhere`, runs `vcvars64.bat` o
 ## Dependencies
 
 `deps.lock.json` pins each dependency by version, URL and SHA-256. `scx_dependency(<name>)` in `cmake/Deps.cmake` downloads it, checks the hash and fails with a message on a mismatch. A new entry needs the hash of the file as published: download it once, run `sha256sum`, and review it before you commit.
+
+### Pins added in M1 (Windows)
+
+| Entry | Version | What it is |
+| --- | --- | --- |
+| `dawn_windows_x64` | nightly `v20261210.185708` (Dawn `012d339b`) | The prebuilt Release static library from the google/dawn GitHub release. Nightlies are unsigned and best-effort, and GitHub could remove the asset; the SHA-256 would then fail loudly. Every Windows configuration links it, so the CRT is forced to `/MD` (`MultiThreadedDLL`). |
+| `freetype` | 2.15.0 | Built from source, with zlib, bzip2, PNG, HarfBuzz and Brotli off. |
+| `harfbuzz` | 15.2.0 | Built from source as one unit. |
+| `stb` | commit `6b5799ba` | Only `stb_image_write.h`. |
+
+Not pinned: the three D3D shader-compiler DLLs Dawn loads at run time (`dxcompiler.dll`, `dxil.dll`, `d3dcompiler_47.dll`). The build copies them from the Windows SDK `Redist/D3D/x64`; set `SCX_D3D_REDIST_DIR` to use another folder. The MSVC and SDK versions are not pinned either.
+
+Third-party code stays out of lint: `third_party/` and `build/` are skipped by the lint file list and by clang-tidy's header filter. The bundled font is Inter 4.1 under the SIL OFL 1.1 (`assets/fonts/Inter-OFL.txt`).
+
+`SCX_GPU_ADAPTER=warp` makes `scx-hello-window` use the D3D12 software adapter. CI caches `build/win-debug/scx-downloads` keyed on the hash of `deps.lock.json`.
 
 ## V8 (D-28)
 

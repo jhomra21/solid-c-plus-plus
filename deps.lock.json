@@ -10,6 +10,28 @@
       "status": "pending-ci",
       "version": "16.0.141.13",
       "note": "Built by .github/workflows/v8.yml (D-28). After a release exists, fill in url and sha256 per platform and drop status. See tools/build/README.md."
+    },
+    "dawn_windows_x64": {
+      "version": "v20261210.185708",
+      "url": "https://github.com/google/dawn/releases/download/v20261210.185708/Dawn-012d339b80be5c3eed5222a915f866ab0c15958f-windows-latest-Release.tar.gz",
+      "sha256": "69c3a0942d8dbdea5db66c5bb3bc0631eff2d24b73b0b7147a0253f357776dbc",
+      "note": "Dawn nightly release v20261210.185708, built from Dawn commit 012d339b80be5c3eed5222a915f866ab0c15958f. Static webgpu_dawn.lib (D3D12 and D3D11 backends), MSVC /MD, _ITERATOR_DEBUG_LEVEL=0. Published by GitHub Actions without a signature. Use it for every Windows config: the Debug artifact is /MDd and 1.4 GB."
+    },
+    "freetype": {
+      "version": "2.15.0",
+      "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz",
+      "sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5"
+    },
+    "harfbuzz": {
+      "version": "15.2.0",
+      "url": "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz",
+      "sha256": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
+    },
+    "stb": {
+      "version": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+      "url": "https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz",
+      "sha256": "87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9",
+      "note": "Only stb_image_write.h is used (public domain or MIT)."
     }
   }
 }

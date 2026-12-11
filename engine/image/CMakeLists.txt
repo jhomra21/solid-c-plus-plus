@@ -1,0 +1,6 @@
+add_library(scx-image STATIC src/png.cc)
+add_library(scx::image ALIAS scx-image)
+target_include_directories(scx-image PUBLIC include)
+target_link_libraries(scx-image PUBLIC scx::core PRIVATE scx::stb_image_write)
+target_compile_features(scx-image PUBLIC cxx_std_23)
+scx_target_defaults(scx-image)

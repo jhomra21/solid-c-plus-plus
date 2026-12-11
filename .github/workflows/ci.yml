@@ -66,9 +66,34 @@ jobs:
           "SCX_LLVM_BIN=$($tidy.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - run: bun install --frozen-lockfile
+
+      # The Dawn archive is 110 MB. The key is the hash of deps.lock.json, so a changed pin downloads again.
+      # configure still checks the SHA-256 of whatever is restored.
+      - name: Cache dependency downloads (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/win-debug/scx-downloads
+          key: deps-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
+
       - run: bun run configure
       - run: bun run build
       - run: bun run smoke
+
+      # The hello-window E2E needs a window and Dawn, which only the Windows build has so far. The runner has no
+      # GPU, so the app falls back to the D3D12 WARP software adapter; the test logs which adapter it used.
+      - name: E2E (Windows)
+        if: runner.os == 'Windows'
+        run: bun run test:e2e
+
+      - name: Upload E2E screenshots (Windows)
+        if: runner.os == 'Windows' && always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots
+          path: artifacts/e2e
+          if-no-files-found: ignore
+
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test:lint-rules

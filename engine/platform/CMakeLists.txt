@@ -1,0 +1,6 @@
+add_library(scx-platform STATIC src/run_loop.cc)
+add_library(scx::platform ALIAS scx-platform)
+target_include_directories(scx-platform PUBLIC include)
+target_link_libraries(scx-platform PUBLIC scx::core)
+target_compile_features(scx-platform PUBLIC cxx_std_23)
+scx_target_defaults(scx-platform)

@@ -10,6 +10,9 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 if(MSVC)
   add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus)
+  # Dawn publishes its static library only built with /MD (and a 1.4 GB /MDd one), so every Windows
+  # configuration uses the release CRT. Debug builds still have full debug info.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
 endif()
 
 # Warnings become errors for our own targets only, never for third-party code.
@@ -24,5 +27,16 @@ endfunction()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 include(Deps)
 
+add_subdirectory(third_party)
 add_subdirectory(engine/core)
+add_subdirectory(engine/image)
+add_subdirectory(engine/platform)
+add_subdirectory(engine/text)
 add_subdirectory(examples/smoke)
+
+# Dawn, the Win32 layer and the window example. The macOS worker adds its Dawn pin and Cocoa layer here.
+if(WIN32)
+  add_subdirectory(engine/gpu)
+  add_subdirectory(engine/platform-win)
+  add_subdirectory(examples/hello-window)
+endif()

@@ -117,3 +117,16 @@ A workflow builds a pinned `v8_monolith` for macOS arm64 and Windows x64 with GN
 
 **D-29. V8 build settings for the spike.** (2026-12-11)
 V8 16.0.141.13 (the version Chrome Stable 160 ships), built as a static `v8_monolith` with pointer compression on, i18n off and Temporal off (it needs a Rust toolchain). It links against the platform C++ library (`use_custom_libcxx=false`: MSVC's STL on Windows, Apple's libc++ on macOS), so the engine needs no Chromium toolchain. Consequence: the V8 sandbox is off, because V8 requires Chromium's hardened libc++ for it. The app runs only its own bundled JS, so the sandbox's protection against hostile scripts matters less than for a browser; revisit before running untrusted code. Embedders must define `V8_COMPRESS_POINTERS` and `V8_COMPRESS_POINTERS_IN_SHARED_CAGE`.
+
+## Milestone M1
+
+**D-30. Dawn comes from its official nightly GitHub release, as a prebuilt static library per platform.** (2026-12-11)
+Each platform has its own `deps.lock.json` entry (for example `dawn_windows_x64`) pointing at the same release, `v20261210.185708`, built from Dawn commit `012d339b80be`, with a SHA-256. We use the Release library for every configuration, so Windows builds use the `/MD` CRT even in Debug (the Debug library is `/MDd` and 1.4 GB). These binaries are published by Dawn's GitHub Actions without a signature; the hash catches any change. Rejected: building Dawn from source, because its dependency fetch (gclient DEPS) cannot be hash-pinned. The D3D shader compiler DLLs (`dxcompiler.dll`, `dxil.dll`, `d3dcompiler_47.dll`) are copied from the Windows SDK and are not hash-pinned.
+
+**D-31. M1 rendering conventions.** (2026-12-11)
+- **Adapter:** the hardware adapter is preferred. The renderer falls back to the D3D12 WARP software adapter when there is none, and `SCX_GPU_ADAPTER=warp` forces it. Dawn's adapter-LUID extension is used because `forceFallbackAdapter` finds nothing on D3D.
+- **Blending:** done in sRGB-encoded space on an 8-bit UNORM target, so `scx::Color` values reach the screen unchanged.
+- **Screenshots:** read back the presented swap-chain texture.
+- **Frame loop:** handles events, then draws one frame, paced by vsync (Fifo present).
+- **Platform types:** the interface passes window handles as opaque `NativeWindow*` and `NativeInstance*`, so no OS headers leak into it.
+- **PNG output:** a new `scx-image` library holds the PNG writer.
