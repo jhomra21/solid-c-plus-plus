@@ -9,12 +9,17 @@ on:
         description: V8 tag. The default is the V8 that Chrome Stable 160.0.8195.19 ships (chromiumdash fetch_version, v8_version).
         required: true
         default: 16.0.141.13
+      build:
+        description: Build number of this V8 tag, part of the release name. Raise it when the build settings change.
+        required: true
+        default: "2"
 
 permissions:
   contents: read
 
 env:
   V8_TAG: ${{ inputs.v8_tag }}
+  V8_BUILD: ${{ inputs.build }}
   # depot_tools main on 2026-12-11.
   DEPOT_TOOLS_COMMIT: 4befea0c69ec9a234b99a252c5839bd326ecfeee
   # Use the runner's Visual Studio and Windows SDK instead of Google's packaged toolchain.
@@ -40,6 +45,7 @@ jobs:
       - name: Validate the tag
         run: |
           [[ "$V8_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "bad V8 tag: $V8_TAG"; exit 1; }
+          [[ "$V8_BUILD" =~ ^[0-9]+$ ]] || { echo "bad build number: $V8_BUILD"; exit 1; }
 
       # V8 plus its dependencies and a release monolith build needs about 15 to 20 GB. On Windows the build goes on
       # whichever of C: and D: has more free space. The check fails early instead of running out of disk hours in.
@@ -126,6 +132,24 @@ jobs:
           gclient sync --no-history --nohooks -j 8
           gclient runhooks
 
+      # Our Windows build links the DLL CRT (/MD, D-30). Chromium's default_crt config gives a non-component build the
+      # static CRT (/MT), and no GN argument changes that, so the desktop branch is switched to dynamic_crt. The step
+      # fails unless exactly one line changed.
+      - name: Use the DLL CRT (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cd "$BUILD_ROOT/v8"
+          python - <<'PY'
+          import pathlib, sys
+          path = pathlib.Path("build/config/win/BUILD.gn")
+          old = '# Desktop Windows: static CRT.\n      configs = [ ":static_crt" ]'
+          new = '# Desktop Windows: DLL CRT for scx (D-30).\n      configs = [ ":dynamic_crt" ]'
+          text = path.read_text()
+          if text.count(old) != 1:
+              sys.exit(f"expected one static_crt default in {path}, found {text.count(old)}")
+          path.write_text(text.replace(old, new))
+          print("default_crt now uses dynamic_crt")
+          PY
       - name: Write args.gn
         env:
           TARGET_OS: ${{ matrix.target_os }}
@@ -186,13 +210,22 @@ jobs:
           cd "$BUILD_ROOT/v8"
           autoninja -C out/release v8_monolith
 
+      # The library's linker directives name its CRT. Fail if any object still asks for the static one.
+      - name: Check the CRT (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          lib="$BUILD_ROOT/v8/out/release/obj/v8_monolith.lib"
+          dynamic=$(grep -a -o "RuntimeLibrary=MD_DynamicRelease" "$lib" | wc -l)
+          static=$(grep -a -o "RuntimeLibrary=MT_StaticRelease" "$lib" | wc -l)
+          echo "MD_DynamicRelease: $dynamic, MT_StaticRelease: $static"
+          [ "$dynamic" -gt 0 ] && [ "$static" -eq 0 ]
       - name: Package
         env:
           OS_LABEL: ${{ matrix.label }}
           LIB_PATH: ${{ matrix.lib }}
         run: |
           cd "$BUILD_ROOT/v8"
-          name="v8-$V8_TAG-$OS_LABEL"
+          name="v8-$V8_TAG-b$V8_BUILD-$OS_LABEL"
           stage="$BUILD_ROOT/stage/$name"
           mkdir -p "$stage/lib"
           cp -R include "$stage/include"
@@ -235,4 +268,4 @@ jobs:
             echo "| --- | --- |"
             for f in dist/*.tar.gz; do echo "| $(basename "$f") | $(sha256sum "$f" | cut -d' ' -f1) |"; done
           } | tee -a "$GITHUB_STEP_SUMMARY" > notes.md
-          gh release create "v8-$V8_TAG" dist/* --title "V8 $V8_TAG" --notes-file notes.md
+          gh release create "v8-$V8_TAG-b$V8_BUILD" dist/* --title "V8 $V8_TAG (build $V8_BUILD)" --notes-file notes.md
