@@ -93,6 +93,23 @@ jobs:
           "$BUILD_ROOT/depot_tools/ensure_bootstrap"
           PATH="$BUILD_ROOT/depot_tools:$PATH" gclient --version
 
+      # V8's build/vs_toolchain.py and setup_toolchain.py hardcode Windows SDK 10.0.28000.0. The runner image has 10.0.26100.
+      - name: Install the Windows SDK that V8 requires
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sdk = '10.0.28000.0'
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10"
+          Get-ChildItem "$kits\Include" | Select-Object -ExpandProperty Name
+          if (-not (Test-Path "$kits\Include\$sdk\um")) {
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+            Write-Host "Visual Studio: $vs"
+            $p = Start-Process -Wait -PassThru "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe" -ArgumentList @('modify', '--installPath', "`"$vs`"", '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.28000', '--quiet', '--norestart', '--nocache')
+            Write-Host "installer exit code $($p.ExitCode)"
+          }
+          Get-ChildItem "$kits\Include" | Select-Object -ExpandProperty Name
+          if (-not (Test-Path "$kits\Include\$sdk\um")) { throw "Windows SDK $sdk is not installed" }
+
       - name: Fetch V8 at the tag (Windows)
         if: runner.os == 'Windows'
         shell: cmd
