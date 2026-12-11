@@ -1,7 +1,7 @@
 #include "scx/tree/schema_info.h"
 
-#include <algorithm>
 #include <array>
+#include <cstddef>
 
 #include "scx/core/nth.h"
 
@@ -21,6 +21,17 @@ constexpr PropTable build_prop_table() {
 
 constexpr PropTable kPropsById = build_prop_table();
 
+/** The first entry `match` accepts, or nullptr. A plain loop reads the same under MSVC's STL and
+ * libc++, whose array iterators differ (a class and a raw pointer). */
+template <typename Info, std::size_t Count, typename Match>
+const Info* find_info(const std::array<Info, Count>& table, Match match) {
+  for (const Info& info : table) {
+    if (match(info)) return &info;
+  }
+
+  return nullptr;
+}
+
 }  // namespace
 
 const PropInfo* find_prop(std::uint32_t id) {
@@ -28,26 +39,19 @@ const PropInfo* find_prop(std::uint32_t id) {
 }
 
 const PropInfo* find_prop(std::string_view name) {
-  const auto found =
-      std::ranges::find_if(kPropInfos, [&](const PropInfo& info) { return info.name == name; });
-
-  return found == kPropInfos.end() ? nullptr : &*found;
+  return find_info(kPropInfos, [&](const PropInfo& info) { return info.name == name; });
 }
 
 const OpInfo* find_op(std::uint32_t opcode) {
-  const auto found = std::ranges::find_if(kOpInfos, [&](const OpInfo& info) {
+  return find_info(kOpInfos, [&](const OpInfo& info) {
     return static_cast<std::uint32_t>(info.opcode) == opcode;
   });
-
-  return found == kOpInfos.end() ? nullptr : &*found;
 }
 
 const CommandInfo* find_command(std::uint32_t id) {
-  const auto found = std::ranges::find_if(kCommandInfos, [&](const CommandInfo& info) {
+  return find_info(kCommandInfos, [&](const CommandInfo& info) {
     return static_cast<std::uint32_t>(info.command) == id;
   });
-
-  return found == kCommandInfos.end() ? nullptr : &*found;
 }
 
 const PropInfo& prop_info(PropId id) { return *nth(kPropsById, static_cast<std::size_t>(id)); }
