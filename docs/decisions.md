@@ -165,3 +165,6 @@ These fill in what the plan's section 2 left open. Plan section 2 "Wire details 
 - **Windows shell:** the Windows steps run in `cmd.exe`, as Chromium's and V8's docs require.
 - **Windows SDK:** the workflow installs Windows SDK 10.0.28000.0, which V8 16.0.141.13 hardcodes and the runner image lacks.
 - **First release:** `v8-16.0.141.13` from run 48864235131. macOS arm64 took 21 minutes and Windows x64 2 h 47 min. V8's Windows library is built with Chromium's clang-cl against MSVC's STL.
+
+**D-37. The repository is public, under the MIT license.** (2026-12-11)
+`jhomra21/solid-c-plus-plus` is public, like Rune. As a result, anyone can download the V8 release (D-28) anonymously, just like Dawn and the other pinned dependencies, and GitHub Actions minutes are free. Third-party code keeps its own license: Inter is under the SIL OFL 1.1 (`assets/fonts/Inter-OFL.txt`), and Dawn, V8, FreeType, HarfBuzz, Yoga and stb keep theirs. Rejected: staying private and adding token-based downloads to `scx_dependency` and CI, and a separate public repository just for the V8 archives.
