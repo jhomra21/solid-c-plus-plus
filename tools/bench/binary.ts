@@ -34,7 +34,7 @@ export function binaryReport(exe: string, modules: readonly ModuleInfo[], ship: 
   const shippedBytes = files.reduce((sum, file) => sum + file.bytes, 0);
   const pdb = resolve(exe).replace(/\.exe$/iu, ".pdb");
 
-  if (existsSync(pdb)) files.push(entry(pdb, "debug info, separate, not shipped, not counted"));
+  if (pdb !== resolve(exe) && existsSync(pdb)) files.push(entry(pdb, "debug info, separate, not shipped, not counted"));
 
   return { files, shippedBytes, note: `Counted: ${basename(exe)} plus every module loaded from outside ${systemRoots.join(", ")} plus --ship files, from ${dirname(resolve(exe))}. Debug info is external (.pdb) so the exe is already "stripped"; the .pdb is listed, not counted. GPU driver user-mode DLLs live under the OS folder and are not counted.` };
 }

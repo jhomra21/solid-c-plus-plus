@@ -69,6 +69,7 @@ class JscRuntime final : public js::Runtime {
   js::Result<void> enqueue_microtask(const js::Object& function) override;
   js::Result<void> drain_microtasks() override;
   void collect_garbage() override;
+  bool inspectable() const override;
   js::Result<std::string> display_string(const js::Value& value) override;
 
   /** Called by JavaScriptCore for a host function; `index` is its place in functions_. */

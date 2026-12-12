@@ -204,6 +204,9 @@ class Runtime {
   /** Runs a full garbage collection now. Handles the host holds must survive it. */
   virtual void collect_garbage() = 0;
 
+  /** Whether a debugger front end may attach to this runtime (JavaScriptCore: Web Inspector). */
+  virtual bool inspectable() const = 0;
+
   /** The text a console would print for a value. */
   virtual Result<std::string> display_string(const Value& value) = 0;
 };

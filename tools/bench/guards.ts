@@ -14,7 +14,7 @@ export function debugBuildProblem(options: BenchOptions): string | null {
 
   if (DEBUG_PATH.test(exe)) return `${exe} is under a debug or asan folder`;
 
-  if (existsSync(exe.replace(/\.exe$/iu, ".ilk"))) return `${exe} has an .ilk file next to it: an incremental MSVC debug link`;
+  if (exe.endsWith(".exe") && existsSync(exe.replace(/\.exe$/iu, ".ilk"))) return `${exe} has an .ilk file next to it: an incremental MSVC debug link`;
 
   return null;
 }

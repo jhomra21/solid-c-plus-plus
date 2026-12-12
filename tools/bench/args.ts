@@ -17,6 +17,7 @@ const USAGE = `usage: bun run bench -- --label <name> --exe <path> [--args <app 
   --pixel-text <RRGGBB>   the label's colour (required with --pixel-bg)
   --pixel-region <a,b,c,d> label region in points from the client centre: left,top,right,bottom (default -50,-29,50,-9)
   --pixel-runs <n>        pixel-sampled launches (default 20)
+  --title-bar <points>    macOS: height of the window's title bar, 0 for none (default 32, scx's titled window)
   --no-presentmon         skip launch time and present counts
   --allow-debug           do not refuse a debug build
   --commit <sha>          the project's commit (default: git rev-parse HEAD at the exe, with -dirty)
@@ -71,6 +72,7 @@ function parseFlags(own: readonly string[]) {
       "pixel-text": { type: "string" },
       "pixel-region": { type: "string" },
       "pixel-runs": { type: "string" },
+      "title-bar": { type: "string" },
     },
   }).values;
 }
@@ -145,5 +147,6 @@ export function parseOptions(argv: readonly string[]): BenchOptions {
     skipPresentMon: values["no-presentmon"] ?? false,
     pixelRuns: positive(values["pixel-runs"], 20, "pixel-runs"),
     pixel: pixelOf(values),
+    titleBar: positive(values["title-bar"], 32, "title-bar"),
   };
 }

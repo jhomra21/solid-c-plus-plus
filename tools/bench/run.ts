@@ -29,6 +29,8 @@ function configFor(options: BenchOptions, mode: RunnerConfig["mode"]): RunnerCon
   return {
     mode,
     exe: resolve(options.exe),
+    args: options.args,
+    titleBar: options.titleBar,
     argumentString: options.args.map((argument) => (/[\s"]/u.test(argument) ? `"${argument.replaceAll('"', '\\"')}"` : argument)).join(" "),
     env: options.env,
     unsetEnv: inheritedToRemove(options),
@@ -320,6 +322,7 @@ function assemble(setup: Setup, measured: Measured): ResultSet {
 
   return {
     schema: 1,
+    platform: platform.name,
     label: options.label,
     createdAt: new Date().toISOString(),
     project: { name: project.name, commit: project.commit, profile: options.profile },

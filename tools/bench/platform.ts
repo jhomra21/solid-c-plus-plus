@@ -2,7 +2,7 @@ import type { LaunchResult, MachineInfo, PixelResult, PresentMonStatus, PresentS
 
 export type Captured<T> = { readonly run: T; readonly presents: readonly PresentSample[] };
 
-/** What a backend must provide. Only Windows exists; a macOS backend would implement the same shape. */
+/** What a backend must provide. Windows (win32/) and macOS (darwin/) implement it. */
 export type Platform = {
   readonly name: string;
   /** Folders whose files ship with the operating system and so are not counted in a binary's size. */
@@ -20,5 +20,7 @@ export type Platform = {
 export async function loadPlatform(): Promise<Platform> {
   if (process.platform === "win32") return (await import("./win32/index.ts")).win32;
 
-  throw new Error(`bench has no backend for ${process.platform} yet; macOS is planned (D-38) and must implement Platform.`);
+  if (process.platform === "darwin") return (await import("./darwin/index.ts")).darwin;
+
+  throw new Error(`bench has no backend for ${process.platform}`);
 }

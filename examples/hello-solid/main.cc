@@ -4,12 +4,15 @@
 #include <span>
 
 #include "options.h"
+#include "scx/core/startup_trace.h"
 #include "scx/platform/run_loop.h"
 #include "solid_app.h"
 
 namespace {
 
 int run_windowed(scx::hello_solid::Options options) {
+  scx::startup::mark("main");
+
   auto font = scx::text::FontEngine::load(options.font);
 
   if (!font) {
@@ -26,6 +29,8 @@ int run_windowed(scx::hello_solid::Options options) {
 
     return 1;
   }
+
+  scx::startup::mark("window_created");
 
   auto renderer =
       scx::gpu::Renderer::create((*window)->native_handle(), (*window)->metrics().pixels);
@@ -45,6 +50,7 @@ int run_windowed(scx::hello_solid::Options options) {
     return 1;
   }
 
+  scx::startup::mark("js_app_ready");
   scx::platform::run(**window, app);
 
   return app.exit_code();

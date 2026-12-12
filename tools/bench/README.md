@@ -1,6 +1,6 @@
 # Benchmark harness (D-38)
 
-Measures an executable from the outside: memory, launch time, binary size and idle CPU. Nothing is compiled into the app, so scx and Rune are measured by the same code. Windows only for now; the Windows-specific code is under `win32/` behind the `Platform` type in `platform.ts`, so a macOS backend is one more folder.
+Measures an executable from the outside: memory, launch time, binary size and idle CPU. Nothing is compiled into the app, so scx and Rune are measured by the same code. Windows (`win32/`) and macOS (`darwin/`, below) sit behind the `Platform` type in `platform.ts`.
 
 ## How this harness can be wrong
 
@@ -84,3 +84,20 @@ App arguments go after `--args` (`... --args --scene on`). Results go to `artifa
 - macOS: not in scope; implement `Platform` in a new folder.
 - The scx Solid-on-V8 variant and the pixel/layout comparison belong to the ported scene (D-38).
 - Clock locking, process affinity and `SetPriorityClass` are not changed, to keep both apps on equal, default terms.
+
+## macOS backend (`darwin/`, M3b)
+
+The same harness, the same result files, the same `bench:compare`; only the measuring is different. Launch time is the pixel-sampled launch (PresentMon is Windows only, so `--no-presentmon` is implied and the PresentMon rows read `unknown`). Written before the code, as the rule asks:
+
+| # | Failure | Guard |
+| --- | --- | --- |
+| M1 | **Memory means something else.** macOS has no private working set. | `phys_footprint` from `proc_pid_rusage` (flavor `RUSAGE_INFO_V4`, read through `bun:ffi`): the figure Activity Monitor calls "Memory" and `footprint(1)` prints. The report's rows are renamed for macOS ("Memory footprint", "Peak footprint", the latter `ri_lifetime_max_phys_footprint`, which includes the startup spike). Compare it only with itself. Rune's D-39 note reads 26 MB with `footprint`; the harness read 25.4 MB on the same binary. GPU memory is not read (unified memory; the row says unknown). |
+| M2 | **CPU time in the wrong unit.** `ri_user_time` and `ri_system_time` are Mach absolute-time ticks, not nanoseconds, on Apple silicon. | Converted with `mach_timebase_info` read at start (125/3 on this Mac). Idle CPU is the difference between two reads `--idle` seconds apart. |
+| M3 | **The screen cannot be read.** Sampling pixels needs the Screen Recording permission, and without it the capture returns the wallpaper or nothing. | `scx-bench-mac` captures the app's own window by window id (`CGWindowListCreateImage`, found with `dlsym` because the SDK marks it obsolete from macOS 15 but it still answers). With no permission the label never shows and the run is reported as "never showed", not filled in. To grant it: System Settings > Privacy & Security > Screen & System Audio Recording > add the terminal (or T3 Code / the app that runs `bun`), then restart it. On this Mac `CGPreflightScreenCaptureAccess()` returned true. |
+| M4 | **The window's client size is not knowable from outside.** The window's bounds include the title bar and nothing says how tall it is: scx's titled window has 32 points, Rune's hello has none (bounds 420 x 400). | `--title-bar <points>` states it (default 32). The guard compares the resulting client size with `--expect-logical`, so a wrong bar fails the size guard instead of sampling the wrong region. Both apps were checked at 420 x 400 points on this Mac. |
+| M5 | **The window shows before the app draws**, or shows another window's pixels. | Captures are of the window itself (`kCGWindowListOptionIncludingWindow`), so a window above it does not matter. A sample counts only if the client's bottom-left corner equals the background (within 6 per channel) and at least 25 pixels in the label region are within 40 of the label colour. Samples before the window is on screen are counted as "occluded" and skipped (the warning folds them into one line). Flash counting (a region 90% pure white or black) is as on Windows. |
+| M6 | **The sampler's cost and resolution.** A capture takes a few ms. | Every sample's time is kept; the report prints the median and largest gap between samples. When the first on-screen sample already matches there is no gap to report (printed as "n/a"), and the app's first frame is earlier than the sample by up to one capture plus one display refresh (8.3 ms at 120 Hz). Differences under about 15 ms are not claims. |
+| M7 | **Idle CPU of a machine that is not idle.** | Before each steady run the harness waits (up to 30 s) until `top`'s total CPU is under `--quiet-max`, and stores the load it saw. Runs started on a busy machine print a warning. |
+| M8 | **A shared library is counted or missed.** | `otool -L` of the exe lists the libraries; those outside `/System/` and `/usr/lib/` count as shipped. Our apps link the system frameworks only, so the shipped size is the exe plus `--ship` files. Rune's `hello-perf` is a perf build with symbols; the stripped size is in the M3b comparison, not in this table. |
+
+Build the helper with `bun run configure mac-release && bun run build mac-release` (target `scx-bench-mac`); `SCX_BENCH_MAC` overrides its path. `bun run bench:js-frames` is not a harness measurement: it runs a Solid example headless with `--bench-updates N` and prints the percentiles of the JS part of each frame (see the comment in `js-frames.ts` for how it can mislead).

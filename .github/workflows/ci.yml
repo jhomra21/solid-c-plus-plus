@@ -92,6 +92,17 @@ jobs:
           "$exe" --code "1+1" | tee v8-start.txt
           grep -F '"ok":true' v8-start.txt
 
+      # macOS also builds the JavaScriptCore backend (M3b, D-26): the same executables with SCX_JS_BACKEND=jsc in their own
+      # build folder, so the E2E cases that run on both engines find both. Configuring a preset overwrites the compile
+      # database that clang-tidy reads, so the default preset is configured again afterwards.
+      - name: JavaScriptCore build and start (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          bun run configure mac-debug-jsc
+          bun run build mac-debug-jsc
+          build/mac-debug-jsc/bin/scx-js-run --info --code "1+1" | tee jsc-start.txt
+          grep -F '"backend":"jsc"' jsc-start.txt
+          bun run configure
       # The hello-window E2E needs a window and Dawn. The Windows runner has no GPU, so the app falls back to the
       # D3D12 WARP software adapter. The macOS arm64 runner is a virtual machine with a paravirtualized Metal
       # device (actions/runner-images#14836: Metal work runs on macos-15 and macos-26 arm64, and GitHub

@@ -341,7 +341,7 @@ class Harness {
   static void do_second_runtime();
   void do_dispose_probe();
   void run_probe_step(const Step& step);
-  static void do_info();
+  void do_info() const;
   void do_gc();
   void do_gc_probe();
   void do_call_bulk(const Step& step);
@@ -580,10 +580,11 @@ void Harness::run_probe_step(const Step& step) {
   }
 }
 
-void Harness::do_info() {
+void Harness::do_info() const {
   line("info", true,
-       std::format(R"("backend":"{}","version":"{}","restartable":{})", scx::js::backend::name(),
-                   escape(scx::js::backend::version()), scx::js::backend::can_restart()));
+       std::format(R"("backend":"{}","version":"{}","restartable":{},"inspectable":{})",
+                   scx::js::backend::name(), escape(scx::js::backend::version()),
+                   scx::js::backend::can_restart(), runtime_->inspectable()));
 }
 
 void Harness::do_gc() {

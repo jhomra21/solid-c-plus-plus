@@ -22,6 +22,8 @@ export type BenchOptions = {
   readonly projectName: string;
   readonly pixelRuns: number;
   readonly pixel: PixelSettings | null;
+  /** macOS: points between the window's top edge and its client area (0 for a window with no title bar). */
+  readonly titleBar: number;
 };
 
 /** Colors are 0xRRGGBB. The region is in points relative to the window's client centre: left, top, right, bottom. */
@@ -33,6 +35,8 @@ export type RunnerConfig = {
   readonly pixelText: number;
   readonly pixelRegion: readonly [number, number, number, number];
   readonly exe: string;
+  readonly titleBar: number;
+  readonly args: readonly string[];
   readonly argumentString: string;
   readonly env: Readonly<Record<string, string>>;
   readonly unsetEnv: readonly string[];
@@ -132,6 +136,7 @@ export type FileEntry = { readonly path: string; readonly bytes: number; readonl
 
 export type ResultSet = {
   readonly schema: 1;
+  readonly platform?: string;
   readonly label: string;
   readonly createdAt: string;
   readonly project: { readonly name: string; readonly commit: string; readonly profile: string };

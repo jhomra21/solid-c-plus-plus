@@ -682,6 +682,8 @@ js::Result<void> JscRuntime::drain_microtasks() {
 
 void JscRuntime::collect_garbage() { JSGarbageCollect(context_); }
 
+bool JscRuntime::inspectable() const { return JSGlobalContextIsInspectable(context_); }
+
 js::Result<std::string> JscRuntime::display_string(const js::Value& value) {
   switch (value.kind()) {
     case js::Value::Kind::kUndefined:

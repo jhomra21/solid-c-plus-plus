@@ -221,6 +221,11 @@ void SolidApp::on_frame(platform::Window& window) {
 
   ++frames_drawn_;
 
+  if (frames_drawn_ == 1) {
+    startup::mark("first_frame_done");
+    startup::report();
+  }
+
   if (options_.update_after_frames != 0 && frames_drawn_ == options_.update_after_frames) {
     app_->call(kUpdateFunction);
   }

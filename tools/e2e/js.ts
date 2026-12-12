@@ -53,6 +53,7 @@ export type JsLine = {
   readonly backend?: string;
   readonly version?: string;
   readonly restartable?: boolean;
+  readonly inspectable?: boolean;
   readonly restarted?: boolean;
   readonly releaseBefore?: number;
   readonly releaseAfter?: number;

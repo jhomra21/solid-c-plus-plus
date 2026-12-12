@@ -20,6 +20,7 @@
     "bench": "bun tools/bench/run.ts",
     "bench:startup": "bun tools/bench/startup.ts",
     "bench:compare": "bun tools/bench/compare.ts",
+    "bench:js-frames": "bun tools/bench/js-frames.ts",
     "bench:typecheck": "tsc -p tools/bench",
     "schema": "bun tools/schema/generate.ts",
     "schema:check": "bun tools/schema/generate.ts --check"

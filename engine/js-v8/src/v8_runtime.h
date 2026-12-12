@@ -64,6 +64,7 @@ class V8Runtime final : public js::Runtime {
   js::Result<void> enqueue_microtask(const js::Object& function) override;
   js::Result<void> drain_microtasks() override;
   void collect_garbage() override;
+  bool inspectable() const override { return false; }
   js::Result<std::string> display_string(const js::Value& value) override;
 
   /** Called by V8 for a host function; the callback data is its index in functions_. */

@@ -36,6 +36,16 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("scx-
     }, TIMEOUT_MS);
   });
 
+  describe("debugger access", () => {
+    test("a runtime is inspectable only when asked, and only JavaScriptCore has an attachable inspector here", async () => {
+      const off = await go("inspectable-off", ["--info", "--code", "1"]);
+      const on = await go("inspectable-on", ["--inspectable", "--info", "--code", "1"]);
+
+      expect(stepOf(off, "info").inspectable).toBe(false);
+      expect(stepOf(on, "info").inspectable).toBe(!v8);
+    }, TIMEOUT_MS);
+  });
+
   describe("js runtime failure list", () => {
     test("[platform-lifecycle] the engine cannot be disposed while a runtime lives, a second runtime is fine, and shutdown behaves as the engine allows", async () => {
       const live = await go("platform-lifecycle", ["--shutdown-platform", "--second-runtime"]);

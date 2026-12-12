@@ -47,10 +47,12 @@ export type Row = readonly [metric: string, value: string];
 
 /** One row per metric: median, then the range in brackets. Shared by the single-run report and the comparison. */
 export function metricRows(result: ResultSet): Row[] {
+  const mac = result.platform === "darwin";
+
   return [
-    [`Private working set, MB, read ${result.settings.settleSeconds} s after start`, cell(result.memoryPrivateWorkingSetMb, 1)],
-    ["Private bytes, MB", cell(result.memoryPrivateBytesMb, 1)],
-    ["Peak working set since start, MB (includes shared pages)", cell(result.peakWorkingSetMb, 1)],
+    [mac ? `Memory footprint (phys_footprint), MB, read ${result.settings.settleSeconds} s after start` : `Private working set, MB, read ${result.settings.settleSeconds} s after start`, cell(result.memoryPrivateWorkingSetMb, 1)],
+    [mac ? "Resident-equivalent (same value on macOS)" : "Private bytes, MB", cell(result.memoryPrivateBytesMb, 1)],
+    [mac ? "Peak footprint since start, MB (ri_lifetime_max_phys_footprint)" : "Peak working set since start, MB (includes shared pages)", cell(result.peakWorkingSetMb, 1)],
     ["GPU dedicated memory of the process, MB", cell(result.gpuDedicatedMb, 1)],
     [`Working set change over the idle window, MB`, cell(result.memoryGrowthMb, 1)],
     ["Launch to label visible on screen, ms (pixel sampling; median, range)", pixelCell(result)],
