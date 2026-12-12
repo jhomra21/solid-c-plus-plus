@@ -82,8 +82,40 @@ AdapterInfo read_adapter_info(WGPUAdapter adapter) {
   return info;
 }
 
+std::string_view environment(const char* name) {
+  const char* value = std::getenv(name);
+
+  return value == nullptr ? std::string_view() : std::string_view(value);
+}
+
+std::expected<WGPUBackendType, std::string> backend_type(Backend backend) {
+  if (backend == Backend::kDefault) {
+    const std::string_view named = environment("SCX_GPU_BACKEND");
+
+    if (named.empty()) return WGPUBackendType_Undefined;
+
+    if (named == "d3d12") return WGPUBackendType_D3D12;
+
+    if (named == "d3d11") return WGPUBackendType_D3D11;
+
+    return std::unexpected("SCX_GPU_BACKEND must be d3d12 or d3d11, not \"" + std::string(named) +
+                           "\"");
+  }
+
+  return backend == Backend::kD3D11 ? WGPUBackendType_D3D11 : WGPUBackendType_D3D12;
+}
+
+bool fxc_requested(ShaderCompiler compiler) {
+  if (compiler == ShaderCompiler::kDefault) {
+    return environment("SCX_D3D_COMPILER") != "dxc";
+  }
+
+  return compiler == ShaderCompiler::kFxc;
+}
+
 /** Asks for one adapter. `fallback` selects the operating system software adapter. */
-std::expected<AdapterHandle, std::string> request_adapter(const GpuDevice& gpu, bool fallback) {
+std::expected<AdapterHandle, std::string> request_adapter(const GpuDevice& gpu, bool fallback,
+                                                          WGPUBackendType backend) {
   WGPURequestAdapterOptions options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
   AdapterLuidChain software;
 
@@ -93,6 +125,8 @@ std::expected<AdapterHandle, std::string> request_adapter(const GpuDevice& gpu, 
   if (fallback && !select_software_adapter(options, software)) {
     return std::unexpected("this platform has no software GPU adapter");
   }
+
+  if (backend != WGPUBackendType_Undefined) options.backendType = backend;
 
   AdapterRequest request;
 
@@ -132,11 +166,11 @@ bool warp_requested() {
   return value != nullptr && std::strcmp(value, "warp") == 0;
 }
 
-std::expected<void, std::string> choose_adapter(GpuDevice& gpu) {
+std::expected<void, std::string> choose_adapter(GpuDevice& gpu, WGPUBackendType backend) {
   std::string failure;
 
   if (!warp_requested()) {
-    auto hardware = request_adapter(gpu, false);
+    auto hardware = request_adapter(gpu, false, backend);
 
     if (hardware) {
       gpu.adapter = std::move(*hardware);
@@ -147,7 +181,7 @@ std::expected<void, std::string> choose_adapter(GpuDevice& gpu) {
     failure = hardware.error();
   }
 
-  auto software = request_adapter(gpu, true);
+  auto software = request_adapter(gpu, true, backend);
 
   if (!software)
     return std::unexpected(failure.empty() ? software.error() : failure + "; " + software.error());
@@ -156,8 +190,18 @@ std::expected<void, std::string> choose_adapter(GpuDevice& gpu) {
   return {};
 }
 
-std::expected<void, std::string> request_device(GpuDevice& gpu) {
+std::expected<void, std::string> request_device(GpuDevice& gpu, bool fxc) {
+  // Dawn's use_dxc toggle picks the D3D12 HLSL compiler. Off, it compiles with d3dcompiler_47.dll,
+  // so dxcompiler.dll and dxil.dll need not be installed next to the program (d3dcompiler_47.dll
+  // must be, because Dawn does not search System32 for it).
+  static constexpr const char* kDisabled[] = {"use_dxc"};
+  WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+
+  toggles.disabledToggleCount = fxc ? 1 : 0;
+  toggles.disabledToggles = kDisabled;
+
   const WGPUDeviceDescriptor descriptor{
+      .nextInChain = &toggles.chain,
       .label = view_of("scx device"),
       .deviceLostCallbackInfo =
           {
@@ -311,8 +355,12 @@ void configure_surface(const GpuDevice& gpu, PixelSize size) {
   wgpuSurfaceConfigure(gpu.surface.get(), &config);
 }
 
-std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window) {
+std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window,
+                                                    GpuOptions options) {
   GpuDevice gpu;
+  const auto backend = backend_type(options.backend);
+
+  if (!backend) return std::unexpected(backend.error());
   const WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
 
   gpu.instance.reset(wgpuCreateInstance(&descriptor));
@@ -325,10 +373,11 @@ std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle
     if (!gpu.surface) return std::unexpected("cannot create a surface for the window");
   }
 
-  if (auto chosen = choose_adapter(gpu); !chosen) return std::unexpected(chosen.error());
+  if (auto chosen = choose_adapter(gpu, *backend); !chosen) return std::unexpected(chosen.error());
   gpu.info = read_adapter_info(gpu.adapter.get());
 
-  if (auto made = request_device(gpu); !made) return std::unexpected(made.error());
+  if (auto made = request_device(gpu, fxc_requested(options.compiler)); !made)
+    return std::unexpected(made.error());
 
   if (!gpu.surface) return gpu;
 

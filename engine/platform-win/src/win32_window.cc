@@ -1,6 +1,8 @@
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <unordered_map>
 
@@ -12,6 +14,9 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"scx.window";
 constexpr float kBaseDpi = 96.0F;
+
+/** Posted by wake() to break the message wait. The window procedure ignores it. */
+constexpr UINT kWakeMessage = WM_APP;
 
 std::wstring widen(const std::string& utf8) {
   if (utf8.empty()) return {};
@@ -65,6 +70,10 @@ class Win32Window final : public Window {
   bool is_open() const override { return hwnd_ != nullptr; }
   void request_close() override;
   std::vector<Event> poll_events() override;
+  std::vector<Event> wait_events(std::optional<std::chrono::milliseconds> timeout) override;
+
+ protected:
+  void wake() override;
 
  private:
   Win32Window() = default;
@@ -195,6 +204,24 @@ std::vector<Event> Win32Window::poll_events() {
   return events;
 }
 
+std::vector<Event> Win32Window::wait_events(std::optional<std::chrono::milliseconds> timeout) {
+  const DWORD limit = timeout ? static_cast<DWORD>(std::clamp<std::int64_t>(
+                                    timeout->count(), 0, std::numeric_limits<LONG>::max()))
+                              : INFINITE;
+
+  // MWMO_INPUTAVAILABLE returns for input that was already in the queue before this call, so a
+  // message that arrived between two polls is never slept through.
+  MsgWaitForMultipleObjectsEx(0, nullptr, limit, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+
+  return poll_events();
+}
+
+void Win32Window::wake() {
+  // PostMessageW is safe from any thread. The handle is cleared only on the loop's thread, and a
+  // post to a window that just closed fails harmlessly.
+  if (hwnd_ != nullptr) PostMessageW(hwnd_, kWakeMessage, 0, 0);
+}
+
 void Win32Window::push(EventKind kind) { pending_.push_back({.kind = kind, .metrics = metrics()}); }
 
 LRESULT Win32Window::handle_message(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -222,9 +249,27 @@ LRESULT Win32Window::handle_message(HWND hwnd, UINT message, WPARAM wparam, LPAR
                    static_cast<int>(std::lround((bounds.right - bounds.left) * ratio)),
                    static_cast<int>(std::lround((bounds.bottom - bounds.top) * ratio)),
                    SWP_NOZORDER | SWP_NOACTIVATE);
+      // The scale changed even if the pixel size did not, so WM_SIZE may not have fired.
+      push(EventKind::kResized);
 
       return 0;
     }
+    case WM_PAINT: {
+      // Validate the update region, or Windows sends WM_PAINT again for ever.
+      PAINTSTRUCT paint{};
+
+      BeginPaint(hwnd, &paint);
+      EndPaint(hwnd, &paint);
+      push(EventKind::kExposed);
+
+      return 0;
+    }
+    case WM_DISPLAYCHANGE:
+      push(EventKind::kExposed);
+
+      return 0;
+    case kWakeMessage:
+      return 0;
     case WM_ERASEBKGND:
       return 1;
     default:

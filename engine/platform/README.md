@@ -2,7 +2,23 @@
 
 The window interface. No OS types appear in these headers. A platform library (`scx-win` on Windows, `scx-mac` on macOS) implements `create_window`.
 
-- `window.h`: `WindowSpec` (title, logical size), `WindowMetrics` (logical size, scale, device pixels), `Event` / `EventKind` (`kCloseRequested`, `kResized`), `NativeHandle` (opaque window and instance pointers for the GPU), abstract `Window` (`metrics`, `native_handle`, `is_open`, `request_close`, `poll_events`), `create_window(spec)`.
-- `run_loop.h`: `FrameHandler` (`on_event`, `on_frame`) and `run(window, handler)`: events, then one frame, until the window closes. Everything runs on the calling thread. Presenting (vsync) paces the loop.
+- `window.h`: `WindowSpec` (title, logical size), `WindowMetrics` (logical size, scale, device pixels), `Event` / `EventKind` (`kCloseRequested`, `kResized`, `kExposed`), `NativeHandle` (opaque window and instance pointers for the GPU), abstract `Window` (`metrics`, `native_handle`, `is_open`, `request_close`, `poll_events`, `wait_events`, `invalidate`, `take_invalidation`), `create_window(spec)`.
+- `run_loop.h`: `FrameHandler` (`on_event`, `on_frame`, optional `deadline` and `on_deadline`) and `run(window, handler)`. Everything runs on the calling thread.
 
 A close request is only a request: the handler calls `Window::request_close()` when it is ready.
+
+## Draw on demand
+
+The loop draws a frame only when something asked for one, and otherwise blocks in the operating system (Win32: `MsgWaitForMultipleObjectsEx`; Cocoa: `nextEventMatchingMask:untilDate:`), so an idle window uses no CPU and presents nothing. A frame is asked for by: the first turn, a resize, an expose (`WM_PAINT`, display change, restore from minimized, occlusion change), or `Window::invalidate()`, which the app calls when its tree changed (`Document::set_change_listener`) and after each frame of a `--frames N` run.
+
+Ways this can fail, written before the code:
+
+1. **A missed invalidation**: the window stays stale. Every source above feeds the same flag; the first turn invalidates; the E2E test `rune-hello draws on demand` toggles the tree and checks that a frame follows.
+2. **A frame never drawn after a tree change**: the change listener fires from `Document::apply` for any batch with more ops than commits; the same test checks the last drawn frame shows the new state.
+3. **An invalidation storm** (a busy loop): the flag is cleared before the frame, each wake draws at most one frame, `WM_PAINT` is validated so Windows does not resend it, and a handler that invalidates from `on_frame` is a frame limiter by design (`--frames N`) and nothing else. The idle test counts frames over 1.5 s.
+4. **`WM_PAINT` not validated**: Windows would resend it forever. `BeginPaint`/`EndPaint` run on every `WM_PAINT`.
+5. **`--frames N` hangs**: the handler invalidates after each frame and closes after the N-th; the test runs `--frames 5` and expects exit 0 and exactly 5 frames.
+6. **A stray wake** (`WM_APP` posted by `invalidate()` from another thread) is consumed and ignored by the window procedure; it only ends the wait.
+7. **A minimized window** (zero size): the renderer pauses on a zero size and the restore sends `kResized`/`kExposed`, which draws again. Not covered by an automated test yet: there is no window-control harness, so a resize, a minimize and a restore are checked by hand only.
+
+The macOS loop mirrors the Win32 one and has not been built or run here.

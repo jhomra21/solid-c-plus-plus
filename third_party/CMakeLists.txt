@@ -87,10 +87,16 @@ if(WIN32)
   endif()
 endif()
 
+# The shader compiler Dawn's D3D12 backend uses by default is FXC (d3dcompiler_47.dll), so only that DLL ships.
+# Configure with -DSCX_D3D_DXC=ON to also copy dxcompiler.dll and dxil.dll (for SCX_D3D_COMPILER=dxc, +15.8 MB).
+option(SCX_D3D_DXC "Ship dxcompiler.dll and dxil.dll next to the executables" OFF)
+
 # Copies the D3D shader compiler DLLs next to a target's executable.
 function(scx_copy_d3d_runtime target)
+  set(dlls "${SCX_D3D_REDIST_DIR}/d3dcompiler_47.dll")
+  if(SCX_D3D_DXC)
+    list(APPEND dlls "${SCX_D3D_REDIST_DIR}/dxcompiler.dll" "${SCX_D3D_REDIST_DIR}/dxil.dll")
+  endif()
   add_custom_command(TARGET ${target} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${SCX_D3D_REDIST_DIR}/dxcompiler.dll" "${SCX_D3D_REDIST_DIR}/dxil.dll"
-      "${SCX_D3D_REDIST_DIR}/d3dcompiler_47.dll" "$<TARGET_FILE_DIR:${target}>")
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${dlls} "$<TARGET_FILE_DIR:${target}>")
 endfunction()

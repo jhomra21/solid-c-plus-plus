@@ -1,4 +1,4 @@
-import type { LaunchResult, MachineInfo, PresentMonStatus, PresentSample, ProbeResult, RunnerConfig, SteadyResult } from "./types.ts";
+import type { LaunchResult, MachineInfo, PixelResult, PresentMonStatus, PresentSample, ProbeResult, RunnerConfig, SteadyResult } from "./types.ts";
 
 export type Captured<T> = { readonly run: T; readonly presents: readonly PresentSample[] };
 
@@ -10,6 +10,8 @@ export type Platform = {
   machine(): Promise<MachineInfo>;
   steady(config: RunnerConfig): Promise<SteadyResult>;
   probe(config: RunnerConfig): Promise<ProbeResult>;
+  /** Starts the app and samples the screen from outside until the label shows (README, P1 to P8). */
+  pixelLaunch(config: RunnerConfig): Promise<PixelResult>;
   presentMon(): Promise<PresentMonStatus>;
   captureLaunch(path: string, config: RunnerConfig, csv: string): Promise<Captured<LaunchResult>>;
   capturePresents(path: string, config: RunnerConfig, csv: string): Promise<Captured<SteadyResult>>;

@@ -13,6 +13,10 @@ const USAGE = `usage: bun run bench -- --label <name> --exe <path> [--args <app 
   --probe-env K=V         extra environment for one unmeasured run that only reads the adapter's name
   --adapter-note <text>   free text stored with the adapter line
   --quiet-max <percent>   wait for the machine's total CPU to fall under this before each run (default 15)
+  --pixel-bg <RRGGBB>     turns on the pixel-sampled launch: the page's background colour
+  --pixel-text <RRGGBB>   the label's colour (required with --pixel-bg)
+  --pixel-region <a,b,c,d> label region in points from the client centre: left,top,right,bottom (default -50,-29,50,-9)
+  --pixel-runs <n>        pixel-sampled launches (default 20)
   --no-presentmon         skip launch time and present counts
   --allow-debug           do not refuse a debug build
   --commit <sha>          the project's commit (default: git rev-parse HEAD at the exe, with -dirty)
@@ -63,6 +67,10 @@ function parseFlags(own: readonly string[]) {
       commit: { type: "string" },
       name: { type: "string" },
       out: { type: "string" },
+      "pixel-bg": { type: "string" },
+      "pixel-text": { type: "string" },
+      "pixel-region": { type: "string" },
+      "pixel-runs": { type: "string" },
     },
   }).values;
 }
@@ -90,6 +98,33 @@ function textsOf(values: Flags, label: string) {
   };
 }
 
+function colorOf(text: string, name: string): number {
+  if (!/^[0-9a-f]{6}$/iu.test(text)) throw new Error(`--${name} expects RRGGBB, got ${text}`);
+
+  return Number.parseInt(text, 16);
+}
+
+function regionOf(text: string): [number, number, number, number] {
+  const [left, top, right, bottom, ...extra] = text.split(",").map(Number);
+
+  if (left === undefined || top === undefined || right === undefined || bottom === undefined || extra.length > 0 || ![left, top, right, bottom].every(Number.isFinite) || right <= left || bottom <= top) {
+    throw new Error("--pixel-region expects left,top,right,bottom with right > left and bottom > top");
+  }
+
+  return [left, top, right, bottom];
+}
+
+function pixelOf(values: Flags): BenchOptions["pixel"] {
+  const bg = values["pixel-bg"];
+  const text = values["pixel-text"];
+
+  if (bg === undefined && text === undefined) return null;
+
+  if (bg === undefined || text === undefined) throw new Error("--pixel-bg and --pixel-text go together");
+
+  return { bg: colorOf(bg, "pixel-bg"), text: colorOf(text, "pixel-text"), region: regionOf(values["pixel-region"] ?? "-50,-29,50,-9") };
+}
+
 export function parseOptions(argv: readonly string[]): BenchOptions {
   const marker = argv.indexOf("--args");
   const own = (marker < 0 ? argv : argv.slice(0, marker)).filter((token) => token !== "--");
@@ -108,5 +143,7 @@ export function parseOptions(argv: readonly string[]): BenchOptions {
     ship: values.ship ?? [],
     allowDebug: values["allow-debug"] ?? false,
     skipPresentMon: values["no-presentmon"] ?? false,
+    pixelRuns: positive(values["pixel-runs"], 20, "pixel-runs"),
+    pixel: pixelOf(values),
   };
 }

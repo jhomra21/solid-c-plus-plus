@@ -12,6 +12,7 @@ import type { Platform } from "./platform.ts";
 import type { BenchOptions, GuardReport, MachineInfo, MetricValue, PresentMonStatus, PresentSample, ResultSet, RunnerConfig, SteadyResult } from "./types.ts";
 
 const LAUNCH_SECONDS = 6;
+const PIXEL_TIMEOUT_SECONDS = 15;
 const QUIET_WAIT_SECONDS = 30;
 const DEBUG_RUNTIME = /(ucrtbased|vcruntime\d+d|msvcp\d+d)\.dll$/iu;
 const INHERITED_PREFIXES = ["RUNE_", "WGPU_", "HELLO_FLOOR_", "SCX_"];
@@ -36,6 +37,9 @@ function configFor(options: BenchOptions, mode: RunnerConfig["mode"]): RunnerCon
     seconds: LAUNCH_SECONDS,
     quietMaxPercent: mode === "steady" ? options.quietMaxPercent : 0,
     quietWaitSeconds: mode === "steady" ? QUIET_WAIT_SECONDS : 0,
+    pixelBg: options.pixel?.bg ?? 0,
+    pixelText: options.pixel?.text ?? 0,
+    pixelRegion: options.pixel?.region ?? [0, 0, 1, 1],
   };
 }
 
@@ -62,6 +66,36 @@ async function readAdapter(platform: Platform, options: BenchOptions): Promise<s
   const lines = probe.output.split(/\r?\n/u).filter((line) => /adapter|GPU "/iu.test(line));
 
   return [options.adapterNote, ...lines.slice(0, 2).map((line) => line.trim())].filter((part) => part !== "").join(" | ");
+}
+
+type PixelOutcome = { readonly warm: number[]; cold: number | null; readonly notes: string[]; readonly medianGaps: number[]; maxGap: number };
+
+/** Launch by pixels: from process creation to the first sample that shows the label, in ms. A run with no hit is counted and reported, never filled in. */
+async function pixelPhase(platform: Platform, options: BenchOptions): Promise<PixelOutcome | null> {
+  if (options.pixel === null) return null;
+  const outcome: PixelOutcome = { warm: [], cold: null, notes: [], medianGaps: [], maxGap: 0 };
+
+  for (let run = 1; run <= options.pixelRuns; run += 1) {
+    const { sample, t0Qpc, qpcFrequency } = await platform.pixelLaunch({ ...configFor(options, "pixels"), seconds: PIXEL_TIMEOUT_SECONDS });
+
+    if (sample.hitQpc === 0) {
+      outcome.notes.push(`run ${run}: the label never showed (${sample.samples} samples, ${sample.occluded} occluded, last match ${sample.lastMatched} px, background ${sample.lastBgOk ? "ok" : "wrong"})`);
+      continue;
+    }
+
+    const ms = ((sample.hitQpc - t0Qpc) / qpcFrequency) * 1000;
+
+    log(`pixel launch ${run}/${options.pixelRuns}: ${round(ms, 1)} ms (${sample.samples} samples, gap median ${sample.gapMedianMs} ms, max ${sample.gapMaxMs} ms)`);
+    outcome.medianGaps.push(sample.gapMedianMs);
+    outcome.maxGap = Math.max(outcome.maxGap, sample.gapMaxMs);
+
+    if (outcome.cold === null) outcome.cold = ms;
+    else outcome.warm.push(ms);
+
+    if (sample.occluded > 0) outcome.notes.push(`run ${run}: ${sample.occluded} samples saw another window over the label`);
+  }
+
+  return outcome;
 }
 
 type LaunchOutcome = { readonly warm: number[]; readonly presentCall: number[]; cold: number | null; readonly notes: string[]; withoutDisplayTime: number };
@@ -150,8 +184,8 @@ function alive(runs: readonly SteadyResult[]): SteadyResult[] {
   return runs.filter((run) => !run.exited && run.first !== undefined && run.idle !== undefined);
 }
 
-function collect(runs: readonly SteadyResult[]): Record<"ws" | "bytes" | "gpu" | "growth" | "cpu", number[]> {
-  const columns: Record<"ws" | "bytes" | "gpu" | "growth" | "cpu", number[]> = { ws: [], bytes: [], gpu: [], growth: [], cpu: [] };
+function collect(runs: readonly SteadyResult[]): Record<"ws" | "bytes" | "gpu" | "growth" | "cpu" | "peak", number[]> {
+  const columns: Record<"ws" | "bytes" | "gpu" | "growth" | "cpu" | "peak", number[]> = { ws: [], bytes: [], gpu: [], growth: [], cpu: [], peak: [] };
 
   for (const run of alive(runs)) {
     const { first, last, idle, qpcFrequency } = run;
@@ -159,6 +193,7 @@ function collect(runs: readonly SteadyResult[]): Record<"ws" | "bytes" | "gpu" |
     if (first === undefined || last === undefined || idle === undefined || qpcFrequency === undefined) continue;
     columns.ws.push(megabytes(first.wsPrivateBytes));
     columns.bytes.push(megabytes(first.privateBytes));
+    columns.peak.push(megabytes(first.peakWorkingSetBytes));
     columns.growth.push(megabytes(last.wsPrivateBytes - first.wsPrivateBytes));
     columns.cpu.push(idle.cpuMs / ((idle.qpcEnd - idle.qpcStart) / qpcFrequency));
 
@@ -177,7 +212,7 @@ type Setup = {
   readonly presentMon: PresentMonStatus;
 };
 
-type Measured = { readonly launch: LaunchOutcome; readonly runs: SteadyResult[]; readonly presents: MetricValue };
+type Measured = { readonly launch: LaunchOutcome; readonly runs: SteadyResult[]; readonly presents: MetricValue; readonly pixels: PixelOutcome | null };
 
 function runGuards(runs: readonly SteadyResult[], options: BenchOptions, platform: Platform): GuardReport {
   const good = alive(runs);
@@ -238,8 +273,9 @@ async function measure(setup: Setup): Promise<Measured> {
   const launch = await launchPhase(platform, presentMon, options);
   const runs = await steadyPhase(platform, options);
   const presents = await idlePresents(platform, presentMon, options);
+  const pixels = await pixelPhase(platform, options);
 
-  return { launch, runs, presents };
+  return { launch, runs, presents, pixels };
 }
 
 function collectWarnings(setup: Setup, measured: Measured, checked: GuardReport, columns: ReturnType<typeof collect>): string[] {
@@ -250,12 +286,26 @@ function collectWarnings(setup: Setup, measured: Measured, checked: GuardReport,
 
   const blind = launch.withoutDisplayTime > 0 ? [`warning: PresentMon gave no display time for ${launch.withoutDisplayTime} launch samples (the present never resolved before the capture ended); for those the value is the first present call, an earlier bound than "on screen"`] : [];
 
-  return [...checked.warnings, ...lost, ...blind, ...growthWarning(columns.growth, columns.ws), ...(project.warning === null ? [] : [project.warning])];
+  const pixelNotes = (measured.pixels?.notes ?? []).map((note) => `warning: pixel launch ${note}`);
+  const coarse = measured.pixels !== null && measured.pixels.maxGap > 20 ? ["warning: the pixel sampler's largest gap between samples was over 20 ms, so some launch times are up to that much late (README P1)"] : [];
+
+  return [...checked.warnings, ...pixelNotes, ...coarse, ...lost, ...blind, ...growthWarning(columns.growth, columns.ws), ...(project.warning === null ? [] : [project.warning])];
+}
+
+function pixelFields(pixels: PixelOutcome | null): Pick<ResultSet, "launchPixelMs" | "launchPixelColdMs" | "pixelResolutionMs"> {
+  if (pixels === null) return { launchPixelMs: metric([], "not run (no --pixel-bg)"), launchPixelColdMs: null, pixelResolutionMs: null };
+  const gaps = summarize(pixels.medianGaps);
+
+  return {
+    launchPixelMs: metric(pixels.warm, pixels.notes[0] ?? "no hits"),
+    launchPixelColdMs: pixels.cold,
+    pixelResolutionMs: gaps === null ? null : { gapMedian: round(gaps.median, 2), gapMax: round(pixels.maxGap, 1) },
+  };
 }
 
 function assemble(setup: Setup, measured: Measured): ResultSet {
   const { options, platform, machine, project, adapter, presentMon } = setup;
-  const { launch, runs, presents } = measured;
+  const { launch, runs, presents, pixels } = measured;
   const columns = collect(runs);
   const checked = runGuards(runs, options, platform);
   const first = alive(runs)[0];
@@ -280,6 +330,8 @@ function assemble(setup: Setup, measured: Measured): ResultSet {
     launchMs: metric(launch.warm, launch.notes[0] ?? "no runs"),
     launchFirstPresentCallMs: metric(launch.presentCall, launch.notes[0] ?? "no runs"),
     launchColdMs: launch.cold,
+    peakWorkingSetMb: metric(columns.peak, "app exited before the read"),
+    ...pixelFields(pixels),
     idleCpuMsPerSecond: metric(columns.cpu, "app exited before the idle window"),
     idlePresents: presents,
     binary: binaryReport(options.exe, first?.modules ?? [], options.ship, platform.systemRoots),

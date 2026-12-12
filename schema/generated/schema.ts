@@ -89,6 +89,8 @@ export const Prop = {
   radius: 33,
   textColor: 34,
   fontSize: 35,
+  fontWeight: 37,
+  lineHeight: 38,
   key: 36,
 } as const;
 
@@ -128,6 +130,8 @@ export const PROPS: readonly PropInfo[] = [
   { name: "radius", id: 33, kind: "f32", layout: false, min: 0, max: null, defaultValue: 0, enumName: null, group: null },
   { name: "textColor", id: 34, kind: "color", layout: false, min: null, max: null, defaultValue: 255, enumName: null, group: null },
   { name: "fontSize", id: 35, kind: "f32", layout: true, min: 1, max: 1024, defaultValue: 14, enumName: null, group: null },
+  { name: "fontWeight", id: 37, kind: "f32", layout: true, min: 1, max: 1000, defaultValue: 400, enumName: null, group: null },
+  { name: "lineHeight", id: 38, kind: "f32", layout: true, min: 0, max: null, defaultValue: 0, enumName: null, group: null },
   { name: "key", id: 36, kind: "str", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null },
 ];
 

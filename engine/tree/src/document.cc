@@ -83,6 +83,8 @@ ApplyResult Document::apply() {
 
   if (result.status == ApplyStatus::kPending) return result;
   chunks_.clear();
+
+  if (change_listener_ && result.stats.ops > result.stats.commits) change_listener_();
   const std::size_t tail = used - result.consumed_words;
 
   if (tail == 0) {

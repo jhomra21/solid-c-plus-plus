@@ -44,6 +44,10 @@ class Element {
   Element child(Element value) &&;
   /** For text elements: the font size in logical points, and the text color. */
   Element font_size(float value) &&;
+  /** CSS weight, 100 to 900: 400 regular, 600 semibold. */
+  Element font_weight(float value) &&;
+  /** The height of the line in points; the glyphs sit in the middle of it. */
+  Element line_height(float value) &&;
   Element color(const Color& value) &&;
 
   /** Writes the element and everything under it, and inserts it last into `parent`. */

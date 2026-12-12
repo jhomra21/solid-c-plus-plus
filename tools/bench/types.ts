@@ -20,10 +20,18 @@ export type BenchOptions = {
   readonly adapterNote: string;
   readonly projectCommit: string;
   readonly projectName: string;
+  readonly pixelRuns: number;
+  readonly pixel: PixelSettings | null;
 };
 
+/** Colors are 0xRRGGBB. The region is in points relative to the window's client centre: left, top, right, bottom. */
+export type PixelSettings = { readonly bg: number; readonly text: number; readonly region: readonly [number, number, number, number] };
+
 export type RunnerConfig = {
-  readonly mode: "steady" | "launch" | "probe";
+  readonly mode: "steady" | "launch" | "probe" | "pixels";
+  readonly pixelBg: number;
+  readonly pixelText: number;
+  readonly pixelRegion: readonly [number, number, number, number];
   readonly exe: string;
   readonly argumentString: string;
   readonly env: Readonly<Record<string, string>>;
@@ -37,6 +45,7 @@ export type RunnerConfig = {
 
 export type MemoryReading = {
   readonly wsPrivateBytes: number;
+  readonly peakWorkingSetBytes: number;
   readonly privateBytes: number;
   readonly threads: number;
   readonly handles: number;
@@ -70,6 +79,29 @@ export type LaunchResult = {
   readonly t0Qpc: number;
   readonly qpcFrequency: number;
   readonly exited: boolean;
+};
+
+export type PixelSample = {
+  readonly hitQpc: number;
+  readonly firstVisibleQpc: number;
+  readonly samples: number;
+  readonly occluded: number;
+  readonly gapMedianMs: number;
+  readonly gapMaxMs: number;
+  readonly clientW: number;
+  readonly clientH: number;
+  readonly dpi: number;
+  readonly lastMatched: number;
+  readonly lastBgOk: boolean;
+};
+
+export type PixelResult = {
+  readonly mode: "pixels";
+  readonly pid: number;
+  readonly t0Qpc: number;
+  readonly qpcFrequency: number;
+  readonly exited: boolean;
+  readonly sample: PixelSample;
 };
 
 export type ProbeResult = { readonly mode: "probe"; readonly pid: number; readonly output: string };
@@ -113,6 +145,10 @@ export type ResultSet = {
   readonly launchMs: MetricValue;
   readonly launchFirstPresentCallMs: MetricValue;
   readonly launchColdMs: number | null;
+  readonly peakWorkingSetMb: MetricValue;
+  readonly launchPixelMs: MetricValue;
+  readonly launchPixelColdMs: number | null;
+  readonly pixelResolutionMs: { readonly gapMedian: number; readonly gapMax: number } | null;
   readonly idleCpuMsPerSecond: MetricValue;
   readonly idlePresents: MetricValue;
   readonly binary: { readonly files: readonly FileEntry[]; readonly shippedBytes: number; readonly note: string };

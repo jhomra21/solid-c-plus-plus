@@ -56,7 +56,8 @@ bool select_software_adapter(WGPURequestAdapterOptions& options, AdapterLuidChai
 SurfaceHandle create_native_surface(WGPUInstance instance, const platform::NativeHandle& window);
 
 /** With no window the device has no surface and renders offscreen in BGRA8Unorm. */
-std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window);
+std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window,
+                                                    GpuOptions options);
 
 /** Configures the surface for a size. A zero size unconfigures it. Does nothing without a surface.
  */

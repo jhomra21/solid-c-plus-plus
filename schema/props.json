@@ -306,6 +306,24 @@
       "default": 14
     },
     {
+      "name": "font_weight",
+      "id": 37,
+      "kind": "f32",
+      "min": 1,
+      "max": 1000,
+      "layout": true,
+      "doc": "Font weight, 100 to 900. The text engine picks the nearest face it has loaded. Default 400.",
+      "default": 400
+    },
+    {
+      "name": "line_height",
+      "id": 38,
+      "kind": "f32",
+      "min": 0,
+      "layout": true,
+      "doc": "Height of a line of text in points. Unset means the font's ascent plus descent."
+    },
+    {
       "name": "key",
       "id": 36,
       "kind": "str",

@@ -1,8 +1,11 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +34,8 @@ enum class EventKind : std::uint8_t {
   kCloseRequested,
   /** The client area or the scale changed. Reconfigure the surface from metrics(). */
   kResized,
+  /** The OS says the window's pixels may be stale (uncovered, restored). The loop draws a frame. */
+  kExposed,
 };
 
 struct Event {
@@ -62,6 +67,19 @@ class Window {
   Window& operator=(Window&&) = delete;
   virtual ~Window() = default;
 
+  /**
+   * Asks the run loop for one frame. Calls before that frame coalesce into one, so a burst of tree
+   * changes costs one frame, and a call from inside on_event or on_frame asks for the next one.
+   * Safe from any thread: a timer or worker thread may call it, and the loop wakes.
+   */
+  void invalidate() {
+    invalidated_.store(true);
+    wake();
+  }
+
+  /** True once per invalidation: reads the request and clears it. */
+  bool take_invalidation() { return invalidated_.exchange(false); }
+
   virtual WindowMetrics metrics() const = 0;
   virtual NativeHandle native_handle() const = 0;
   /** True from creation until request_close() has run. */
@@ -70,6 +88,19 @@ class Window {
   virtual void request_close() = 0;
   /** Handles pending OS messages without blocking and returns the events they produced. */
   virtual std::vector<Event> poll_events() = 0;
+  /**
+   * Sleeps in the OS message wait until a message arrives, wake() is called or `timeout` passes
+   * (no timeout: as long as it takes), handles what arrived and returns its events. The thread
+   * uses no CPU while it waits.
+   */
+  virtual std::vector<Event> wait_events(std::optional<std::chrono::milliseconds> timeout) = 0;
+
+ protected:
+  /** Makes a wait_events() in progress, or the next one, return. Posts to the OS queue. */
+  virtual void wake() = 0;
+
+ private:
+  std::atomic<bool> invalidated_{false};
 };
 
 /** Implemented by the platform layer (scx-win, scx-mac). */

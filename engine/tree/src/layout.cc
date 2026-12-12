@@ -196,6 +196,7 @@ void apply_style(YGNodeRef node, const PropStore& props) {
 struct TextCache {
   std::string text;
   float font_size = 0;
+  std::uint32_t weight = 0;
   bool valid = false;
   text::TextExtent extent;
 };
@@ -263,22 +264,31 @@ Layout::Impl::Entry& Layout::Impl::entry(std::uint32_t index) {
 YGSize Layout::Impl::measure(Entry& target) const {
   const Node& element = *tree->node(target.index);
   const float size = element.props.f32(PropId::kFontSize);
-  std::string content = text_content(*tree, element);
+  const auto weight = static_cast<std::uint32_t>(element.props.f32(PropId::kFontWeight));
 
-  if (!target.cache.valid || target.cache.font_size != size || target.cache.text != content) {
-    auto extent = font->measure(content, size);
+  const float line_height =
+      element.props.has(PropId::kLineHeight) ? element.props.f32(PropId::kLineHeight) : 0.0F;
+
+  std::string content = text_content(*tree, element);
+  const TextCache& cache = target.cache;
+
+  if (!cache.valid || cache.font_size != size || cache.weight != weight || cache.text != content) {
+    auto extent = font->measure(content, size, weight);
 
     target.cache = {
         .text = std::move(content),
         .font_size = size,
+        .weight = weight,
         .valid = true,
         .extent = extent ? *extent : text::TextExtent{},
     };
   }
 
+  const text::TextExtent& extent = target.cache.extent;
+
   return {
-      .width = target.cache.extent.width,
-      .height = target.cache.extent.ascent + target.cache.extent.descent,
+      .width = extent.width,
+      .height = line_height > 0.0F ? line_height : extent.ascent + extent.descent,
   };
 }
 

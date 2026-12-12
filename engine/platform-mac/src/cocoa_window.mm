@@ -59,6 +59,7 @@
 
 @interface ScxWindowDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic, copy) void (^onCloseRequest)();
+@property(nonatomic, copy) void (^onExpose)();
 @end
 
 @implementation ScxWindowDelegate
@@ -68,6 +69,19 @@
   if (self.onCloseRequest != nil) self.onCloseRequest();
 
   return NO;
+}
+
+// A window that was hidden or minimized has stale pixels; the loop sleeps until it is told.
+- (void)windowDidChangeOcclusionState:(NSNotification*)notification {
+  NSWindow* const window = notification.object;
+
+  if ((window.occlusionState & NSWindowOcclusionStateVisible) != 0 && self.onExpose != nil) {
+    self.onExpose();
+  }
+}
+
+- (void)windowDidDeminiaturize:(NSNotification*)notification {
+  if (self.onExpose != nil) self.onExpose();
 }
 
 @end
@@ -105,6 +119,10 @@ class CocoaWindow final : public Window {
   bool is_open() const override { return window_ != nil; }
   void request_close() override;
   std::vector<Event> poll_events() override;
+  std::vector<Event> wait_events(std::optional<std::chrono::milliseconds> timeout) override;
+
+ protected:
+  void wake() override;
 
  private:
   CocoaWindow() = default;
@@ -151,6 +169,9 @@ void CocoaWindow::attach(const WindowSpec& spec) {
   delegate_.onCloseRequest = ^{
     events_.push_close_request();
   };
+  delegate_.onExpose = ^{
+    events_.push_exposed();
+  };
   view_.onGeometryChange = ^{
     events_.note_geometry(geometry());
   };
@@ -188,6 +209,7 @@ void CocoaWindow::request_close() {
   // Callbacks capture this object; drop them before the window can call back into a dead one.
   view_.onGeometryChange = nil;
   delegate_.onCloseRequest = nil;
+  delegate_.onExpose = nil;
   window_.delegate = nil;
   [window_ close];
   window_ = nil;
@@ -211,6 +233,40 @@ std::vector<Event> CocoaWindow::poll_events() {
   }
 
   return events_.take();
+}
+
+std::vector<Event> CocoaWindow::wait_events(std::optional<std::chrono::milliseconds> timeout) {
+  @autoreleasepool {
+    NSDate* const until =
+        timeout
+            ? [NSDate dateWithTimeIntervalSinceNow:static_cast<double>(timeout->count()) / 1000.0]
+            : [NSDate distantFuture];
+
+    // Blocks in the run loop, using no CPU, until an event, wake() or the timeout.
+    NSEvent* const event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                              untilDate:until
+                                                 inMode:NSDefaultRunLoopMode
+                                                dequeue:YES];
+
+    if (event != nil) [NSApp sendEvent:event];
+  }
+
+  return poll_events();
+}
+
+void CocoaWindow::wake() {
+  // postEvent: may be called from any thread. The event has no target and is dropped by sendEvent.
+  NSEvent* const marker = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                             location:NSZeroPoint
+                                        modifierFlags:0
+                                            timestamp:0
+                                         windowNumber:0
+                                              context:nil
+                                              subtype:0
+                                                data1:0
+                                                data2:0];
+
+  [NSApp postEvent:marker atStart:NO];
 }
 
 }  // namespace

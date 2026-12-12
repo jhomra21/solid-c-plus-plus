@@ -20,6 +20,7 @@ constexpr Rect kPanelRect{.x = 220, .y = 170, .width = 360, .height = 160};
 constexpr float kPanelRadius = 16;
 constexpr float kTextSize = 24;
 constexpr float kTextInset = 24;
+constexpr std::uint32_t kTextWeight = 400;
 constexpr std::string_view kLabel = "Hello from scx";
 
 std::string rgba_json(const gpu::Image& image, std::uint32_t x, std::uint32_t y) {
@@ -83,7 +84,7 @@ void HelloApp::fail(platform::Window& window, const std::string& message) {
 void HelloApp::on_event(platform::Window& window, const platform::Event& event) {
   if (event.kind == platform::EventKind::kCloseRequested) {
     window.request_close();
-  } else {
+  } else if (event.kind == platform::EventKind::kResized) {
     renderer_->resize(event.metrics.pixels);
   }
 }
@@ -104,7 +105,7 @@ gpu::Scene HelloApp::build_scene(const platform::WindowMetrics& metrics) {
   scene.rects.push_back(scaled_panel(scale));
 
   if (!layout_ || layout_scale_ != scale) {
-    auto shaped = font_.shape(kLabel, kTextSize * scale);
+    auto shaped = font_.shape(kLabel, kTextSize * scale, kTextWeight);
 
     if (!shaped) {
       std::cerr << "scx-hello-window: " << shaped.error() << '\n';
@@ -179,7 +180,14 @@ void HelloApp::on_frame(platform::Window& window) {
     }
   }
 
-  if (last) window.request_close();
+  if (options_.frames == 0) return;
+
+  // A run limited to N frames keeps asking for the next one, since the loop draws on demand.
+  if (last) {
+    window.request_close();
+  } else {
+    window.invalidate();
+  }
 }
 
 }  // namespace scx::hello

@@ -29,6 +29,8 @@ class EventQueue {
   /** Queues kResized when the device size or the scale differs from the last one seen. */
   void note_geometry(const WindowGeometry& geometry);
   void push_close_request();
+  /** Queues kExposed: the window came back from minimized or occluded, so its pixels are stale. */
+  void push_exposed();
   std::vector<Event> take();
 
  private:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 #include "scx/text/font_engine.h"
@@ -49,6 +50,15 @@ class Document final : public ChunkSink {
   /** The writer's COMMIT followed by apply(). A writer that overflowed drops its batch instead. */
   ApplyResult commit();
 
+  /**
+   * Called after each applied batch that changed something, on the thread that applied it. The
+   * owner of the window invalidates it here, so a tree change always gets a frame. A batch that
+   * holds only a COMMIT, or none that ran, does not call it.
+   */
+  void set_change_listener(std::function<void()> listener) {
+    change_listener_ = std::move(listener);
+  }
+
   /** Lays the tree out for a root of this logical size if anything changed. */
   void update_layout(text::FontEngine& font, float width, float height);
 
@@ -63,6 +73,7 @@ class Document final : public ChunkSink {
   Layout layout_;
   std::vector<Chunk> chunks_;
   Rejection chunk_error_;
+  std::function<void()> change_listener_;
 };
 
 }  // namespace scx::tree

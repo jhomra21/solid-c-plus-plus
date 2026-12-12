@@ -201,3 +201,17 @@ These fill in what the plan's section 2 left open. Plan section 2 "Wire details 
   | Shipped size (MB) | 39.65 (1 file) | 30.3 (4 files) |
   | Launch to first frame (ms) | 234 GPU-first | 346 |
 - **Mac:** Rune's `hello` uses 26 MB phys_footprint, and its stripped binary is 34.4 MiB.
+
+**D-40. Rendering and the first port of a Rune app.** (2026-12-11)
+- **Draw on demand:** the platform loop blocks in the OS wait (`MsgWaitForMultipleObjectsEx` on Win32) and draws only after a resize, an expose, a tree change or `invalidate()`. An idle window costs no CPU and presents nothing, the same as Rune.
+- **Backend and shader compiler:** `Renderer::create` takes `GpuOptions { backend, compiler }`, also set through `SCX_GPU_BACKEND=d3d11|d3d12` and `SCX_D3D_COMPILER=fxc|dxc`. FXC (`d3dcompiler_47.dll`) is the default D3D12 shader compiler, so `dxcompiler.dll` and `dxil.dll` are no longer shipped. DXC is available as an opt-in build (`-DSCX_D3D_DXC=ON`).
+- **Schema:** new `font_weight` and `line_height` props. `FontEngine` loads several faces and picks one by weight. Inter SemiBold is byte-identical to Rune's copy, under the same OFL.
+- **`examples/rune-hello`:** the port of Rune's `hello`.
+  - **Window size:** the live window is 420x400 points, because winit clamps Rune's window up to `DEFAULT_MIN_SIZE`. `--snap` captures are 320x200 for both apps.
+  - **Visual match:** layout and colors match Rune's captures, rects within 0.25 pt and fills within 2 per channel. Text pixels differ, because FreeType and skrifa/zeno rasterize differently.
+- **Benchmark results (RTX 5070 Ti, 420x400 points):** `artifacts/bench/compare-rune-hello.md` has the full table.
+  - **D3D11 beats Rune** on private working set (31.8 against 56.5 MB), GPU memory (16.6 against 31.8 MB) and peak working set (76.5 against 117.5 MB).
+  - **D3D12 loses on memory** (67 MB working set, 42.3 MB GPU memory).
+  - **Both backends win on shipped size** (16.87 MB in 3 files, against 39.65 MB).
+  - **Idle is a tie:** zero CPU and zero presents for both.
+  - **Launch time is lost by a lot:** Rune's default draws its first frame with its CPU renderer and shows the label about 23 ms after start. scx needs 179 ms on D3D11 and 273 ms on D3D12.

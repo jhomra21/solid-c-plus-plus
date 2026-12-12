@@ -91,7 +91,11 @@ TreeApp::TreeApp(Options options, std::unique_ptr<gpu::Renderer> renderer, text:
       document_(options_.op_words),
       frames_(&document_, &font_, renderer_.get()) {}
 
-bool TreeApp::ready(std::string& error) { return build_document(document_, error); }
+bool TreeApp::ready(platform::Window& window, std::string& error) {
+  document_.set_change_listener([&window] { window.invalidate(); });
+
+  return build_document(document_, error);
+}
 
 int TreeApp::exit_code() const {
   if (exit_code_ != 0) return exit_code_;
@@ -106,7 +110,7 @@ int TreeApp::exit_code() const {
 void TreeApp::on_event(platform::Window& window, const platform::Event& event) {
   if (event.kind == platform::EventKind::kCloseRequested) {
     window.request_close();
-  } else {
+  } else if (event.kind == platform::EventKind::kResized) {
     renderer_->resize(event.metrics.pixels);
   }
 }
@@ -131,7 +135,14 @@ void TreeApp::on_frame(platform::Window& window) {
 
   ++frames_drawn_;
 
-  if (options_.frames != 0 && frames_drawn_ >= options_.frames) window.request_close();
+  // A run limited to N frames keeps asking for the next one, since the loop draws on demand.
+  if (options_.frames == 0) return;
+
+  if (frames_drawn_ >= options_.frames) {
+    window.request_close();
+  } else {
+    window.invalidate();
+  }
 }
 
 }  // namespace scx::hello_tree

@@ -25,12 +25,30 @@ Written before the code, as the rule asks. Each line says what goes wrong and th
 
 What the harness cannot see is listed in each result's guards and in the report that accompanies it.
 
+## How the pixel-sampled launch can be wrong
+
+Written before the code. This method exists because PresentMon cannot see a frame that is not presented through DXGI (failure 13): it watches the screen from outside instead, so it works for any app. It measures "the label's pixels are on the screen", which is what a person sees.
+
+| # | Failure | Guard |
+| --- | --- | --- |
+| P1 | **Polling resolution.** The loop sees the screen only when it asks. A frame that appears just after a sample is seen one sample late, so every result is late by up to one loop period. | The loop runs back to back (no sleep) and stores every sample's QPC time. The result stores the median and the largest gap between samples, and the report prints them beside the launch time as its resolution. A run whose largest gap is over 20 ms is flagged. |
+| P2 | **DWM composition delay.** The desktop copy is the composed image, so a frame appears there one DWM composition (up to one refresh interval, 8.3 ms at 120 Hz, 16.7 ms at 60 Hz) after the app's present, and this is not the same quantity as PresentMon's display time. | Stated, not removed: both apps are measured the same way, so the offset is common to both. The machine's refresh rate is not read; the bias is at most one refresh interval and is added to the stated resolution. |
+| P3 | **The window is not visible yet**, or not on top: a hidden, minimized, or covered window shows other pixels. | Each sample first finds the app's largest visible window by pid, then asks `WindowFromPoint` for the region's centre. If another window is there the sample is counted as occluded and skipped. A run that never gets a visible sample reports nothing, and the count of occluded samples is stored. |
+| P4 | **The match is a false positive**: a white or black window before the first paint, the title bar, a cursor, or the taskbar. | A sample matches only if the window's corner pixel equals the app's background colour (within 6 per channel) AND at least 25 pixels in the label region are within 40 per channel of the label colour. A white initial window fails the first test; a blank background fails the second. Colours and region are set on the command line, so the result is only as good as they are. |
+| P5 | **The cursor is over the label region.** `CopyFromScreen` is asked not to draw the cursor, but a window under the cursor can still receive hover styling. | The cursor is not drawn in the capture. Hover cannot fire without a mouse move; runs where the cursor sits inside the window are not detected, so keep the mouse off the window while a run is going. |
+| P6 | **The first launch differs** (cold file cache, shader caches). | Run 1 is reported as cold, the rest as warm, as for PresentMon. |
+| P7 | **The sampler slows the app**: one process taking screenshots in a tight loop uses a core and the GPU's copy engine. | The cost is the same for both apps. The loop is a single thread; it is stated here, not removed. |
+| P8 | **The app is DPI-scaled differently from the sampler.** | The sampler is per-monitor DPI aware (as the memory runner is), reads the window's DPI, and scales the region in points to pixels. |
+
+Resolution, stated: the loop period reported in each result (typically 2 to 4 ms for a 140x35 point region), plus up to one DWM refresh interval. Differences between apps smaller than about 10 ms are inside that and are not claims.
 ## What is measured, and how
 
 | Metric | Method |
 | --- | --- |
 | Private working set | `Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate` for the pid, read through CIM `--settle` seconds (default 8) after `Process.Start`: the same call, counter and delay as `examples/hello-floor/measure.ps1` in Rune. MB are 1 MiB, as there. Private bytes are stored beside it. |
 | GPU dedicated memory | `GPU Process Memory` counter, `DedicatedUsage` for `pid_<pid>_*`, same moment. |
+| Launch time (pixel sampling) | An external loop copies the screen region where the label is drawn and stops at the first sample that shows the label (P1 to P8). Needs `--pixel-bg RRGGBB --pixel-text RRGGBB` (and optionally `--pixel-region dx0,dy0,dx1,dy1`, points relative to the client centre). The only launch method that sees Rune's default CPU-first path. |
+| Peak working set | `Win32_PerfRawData_PerfProc_Process.WorkingSetPeak` at the same read as the working set: the highest working set since process start, so it includes startup spikes and shared pages. It is not private; compare it only with itself. |
 | Launch time | PresentMon (below); see failure 13 for its limit. From a QPC timestamp taken immediately before `Process.Start` to the display time of the first presented frame. Run 1 is reported as cold, runs 2..N as warm: median, p90 (nearest rank) and range. |
 | Idle CPU | CPU time (user plus kernel) between the memory read and `--idle` seconds later (default 10), with no input, divided by the elapsed time. |
 | Presents in the idle window | PresentMon, one separate run, rows with the app's pid between the two CPU readings. |

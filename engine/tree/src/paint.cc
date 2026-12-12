@@ -1,5 +1,6 @@
 #include "scx/tree/paint.h"
 
+#include <cmath>
 #include <string>
 
 namespace scx::tree {
@@ -45,12 +46,22 @@ class Painter {
 
   void paint_text(const Node& node, const Rect& box) {
     const std::string content = text_content(*tree_, node);
-    auto shaped = font_->shape(content, node.props.f32(PropId::kFontSize) * scale_);
+    const auto weight = static_cast<std::uint32_t>(node.props.f32(PropId::kFontWeight));
+    auto shaped = font_->shape(content, node.props.f32(PropId::kFontSize) * scale_, weight);
 
     if (!shaped) return;
     const Color color = unpack_rgba8(node.props.u32(PropId::kTextColor));
-    const float origin_x = box.x * scale_;
-    const float baseline = (box.y * scale_) + shaped->ascent;
+
+    // The glyph bitmaps carry no sub-pixel offset, so the pen starts on a whole pixel, and the
+    // line's extra height (line_height above the font's own) is split above and below the glyphs.
+    const float natural = shaped->ascent + shaped->descent;
+
+    const float line = node.props.has(PropId::kLineHeight)
+                           ? node.props.f32(PropId::kLineHeight) * scale_
+                           : natural;
+
+    const float origin_x = std::round(box.x * scale_);
+    const float baseline = std::round((box.y * scale_) + ((line - natural) / 2) + shaped->ascent);
 
     for (const text::GlyphQuad& glyph : shaped->glyphs) {
       Rect rect = glyph.rect;

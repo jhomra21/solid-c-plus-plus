@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { LaunchResult, MachineInfo, ProbeResult, RunnerConfig, SteadyResult } from "../types.ts";
+import type { LaunchResult, MachineInfo, PixelResult, ProbeResult, RunnerConfig, SteadyResult } from "../types.ts";
 
 const MARKER = "BENCH-JSON ";
 const SCRIPT_DIR = import.meta.dir;
@@ -57,6 +57,11 @@ export async function runSteady(config: RunnerConfig): Promise<SteadyResult> {
 export async function runLaunch(config: RunnerConfig): Promise<LaunchResult> {
   // SAFETY: runner.ps1 is part of this directory and prints exactly this shape for mode "launch".
   return JSON.parse(await runRunner({ ...config, mode: "launch" })) as LaunchResult;
+}
+
+export async function runPixels(config: RunnerConfig): Promise<PixelResult> {
+  // SAFETY: runner.ps1 is part of this directory and prints exactly this shape for mode "pixels".
+  return JSON.parse(await runRunner({ ...config, mode: "pixels" })) as PixelResult;
 }
 
 export async function runProbe(config: RunnerConfig): Promise<ProbeResult> {

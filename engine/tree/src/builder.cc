@@ -85,6 +85,14 @@ Element Element::font_size(float value) && {
   return std::move(*this).with_f32(PropId::kFontSize, value);
 }
 
+Element Element::font_weight(float value) && {
+  return std::move(*this).with_f32(PropId::kFontWeight, value);
+}
+
+Element Element::line_height(float value) && {
+  return std::move(*this).with_f32(PropId::kLineHeight, value);
+}
+
 Element Element::color(const Color& value) && {
   return std::move(*this).with_bits(PropId::kTextColor, pack_rgba8(value));
 }

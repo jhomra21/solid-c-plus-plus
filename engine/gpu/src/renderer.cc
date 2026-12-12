@@ -372,8 +372,8 @@ Renderer::Renderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Renderer::~Renderer() = default;
 
 std::expected<std::unique_ptr<Renderer::Impl>, std::string> Renderer::make_impl(
-    const platform::NativeHandle* window) {
-  auto gpu = create_device(window);
+    const platform::NativeHandle* window, GpuOptions options) {
+  auto gpu = create_device(window, options);
 
   if (!gpu) return std::unexpected(gpu.error());
   auto impl = std::make_unique<Renderer::Impl>();
@@ -388,8 +388,8 @@ std::expected<std::unique_ptr<Renderer::Impl>, std::string> Renderer::make_impl(
 }
 
 std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(
-    const platform::NativeHandle& window, PixelSize size) {
-  auto impl = make_impl(&window);
+    const platform::NativeHandle& window, PixelSize size, GpuOptions options) {
+  auto impl = make_impl(&window, options);
 
   if (!impl) return std::unexpected(impl.error());
   configure_surface((*impl)->gpu, size);
@@ -398,8 +398,9 @@ std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(
   return std::unique_ptr<Renderer>(new Renderer(std::move(*impl)));
 }
 
-std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create_offscreen() {
-  auto impl = make_impl(nullptr);
+std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create_offscreen(
+    GpuOptions options) {
+  auto impl = make_impl(nullptr, options);
 
   if (!impl) return std::unexpected(impl.error());
 

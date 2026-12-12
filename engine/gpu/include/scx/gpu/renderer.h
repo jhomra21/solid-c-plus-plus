@@ -52,6 +52,26 @@ struct Scene {
   std::vector<DrawRun> runs;
 };
 
+/** Which Dawn backend to use. kDefault lets Dawn pick (D3D12 on Windows, Metal on macOS). */
+enum class Backend : std::uint8_t { kDefault, kD3D12, kD3D11 };
+
+/**
+ * Which HLSL compiler Dawn's D3D12 backend uses. kDefault is FXC (d3dcompiler_47.dll, 4.7 MB):
+ * it spares the program dxcompiler.dll and dxil.dll (15.8 MB). The D3D11 backend always uses FXC.
+ */
+enum class ShaderCompiler : std::uint8_t { kDefault, kFxc, kDxc };
+
+/**
+ * Device choices that are normally made by the environment. A field left at kDefault reads
+ * SCX_GPU_BACKEND (d3d12 or d3d11) or SCX_D3D_COMPILER (fxc or dxc) instead, so a built executable
+ * can be switched without a rebuild. A backend the platform lacks makes `create` fail with a
+ * message.
+ */
+struct GpuOptions {
+  Backend backend = Backend::kDefault;
+  ShaderCompiler compiler = ShaderCompiler::kDefault;
+};
+
 /** Which adapter Dawn gave us. */
 struct AdapterInfo {
   std::string description;
@@ -80,13 +100,14 @@ class Renderer {
    * Setting SCX_GPU_ADAPTER=warp skips the hardware adapter.
    */
   static std::expected<std::unique_ptr<Renderer>, std::string> create(
-      const platform::NativeHandle& window, PixelSize size);
+      const platform::NativeHandle& window, PixelSize size, GpuOptions options = {});
 
   /**
    * The same device, adapter selection and pipelines with no window: frames are drawn to an
    * offscreen texture of `Scene::viewport` size, and `render(scene, true)` reads it back.
    */
-  static std::expected<std::unique_ptr<Renderer>, std::string> create_offscreen();
+  static std::expected<std::unique_ptr<Renderer>, std::string> create_offscreen(
+      GpuOptions options = {});
 
   Renderer(const Renderer&) = delete;
   Renderer& operator=(const Renderer&) = delete;
@@ -121,7 +142,7 @@ class Renderer {
   explicit Renderer(std::unique_ptr<Impl> impl);
 
   static std::expected<std::unique_ptr<Impl>, std::string> make_impl(
-      const platform::NativeHandle* window);
+      const platform::NativeHandle* window, GpuOptions options);
 
   std::unique_ptr<Impl> impl_;
 };

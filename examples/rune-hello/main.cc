@@ -1,0 +1,87 @@
+#include <cstdio>
+#include <exception>
+#include <iostream>
+#include <span>
+
+#include "app.h"
+#include "options.h"
+#include "scx/platform/run_loop.h"
+
+namespace {
+
+int run_windowed(scx::rune_hello::Options options) {
+  auto font = scx::rune_hello::load_font(options);
+
+  if (!font) {
+    std::cerr << "scx-rune-hello: " << font.error() << '\n';
+
+    return 1;
+  }
+
+  const scx::rune_hello::LogicalSize size = options.logical_size();
+
+  auto window = scx::platform::create_window(
+      {.title = options.title, .width = size.width, .height = size.height});
+
+  if (!window) {
+    std::cerr << "scx-rune-hello: " << window.error() << '\n';
+
+    return 1;
+  }
+
+  auto renderer =
+      scx::gpu::Renderer::create((*window)->native_handle(), (*window)->metrics().pixels);
+
+  if (!renderer) {
+    std::cerr << "scx-rune-hello: " << renderer.error() << '\n';
+
+    return 1;
+  }
+
+  const scx::gpu::AdapterInfo& adapter = (*renderer)->adapter();
+
+  std::cerr << "scx-rune-hello: adapter " << adapter.description << " (" << adapter.kind << ", "
+            << adapter.backend << ")\n";
+  scx::rune_hello::RuneHelloApp app(std::move(options), std::move(*renderer), std::move(*font));
+  std::string error;
+
+  if (!app.ready(**window, error)) {
+    std::cerr << "scx-rune-hello: " << error << '\n';
+
+    return 1;
+  }
+
+  scx::platform::run(**window, app);
+
+  return app.exit_code();
+}
+
+int run(std::span<const char* const> args) {
+  auto options = scx::rune_hello::parse_options(args);
+
+  if (!options) {
+    std::cerr << "scx-rune-hello: " << options.error() << '\n';
+
+    return 2;
+  }
+
+  if (options->headless()) return scx::rune_hello::run_headless(*options);
+
+  return run_windowed(std::move(*options));
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    // SAFETY: argv is an array of argc C strings; it is only viewed, never written.
+    const std::span<const char* const> args(argv + 1, static_cast<std::size_t>(argc - 1));
+
+    return run(args);
+  } catch (const std::exception& error) {
+    std::fputs(error.what(), stderr);
+    std::fputs("\n", stderr);
+
+    return 1;
+  }
+}

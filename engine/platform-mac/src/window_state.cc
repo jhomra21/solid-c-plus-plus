@@ -42,6 +42,10 @@ void EventQueue::push_close_request() {
   pending_.push_back({.kind = EventKind::kCloseRequested, .metrics = last_});
 }
 
+void EventQueue::push_exposed() {
+  pending_.push_back({.kind = EventKind::kExposed, .metrics = last_});
+}
+
 std::vector<Event> EventQueue::take() { return std::exchange(pending_, {}); }
 
 }  // namespace scx::platform

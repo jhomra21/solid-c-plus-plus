@@ -39,7 +39,7 @@ int run_windowed(scx::hello_tree::Options options) {
   scx::hello_tree::TreeApp app(std::move(options), std::move(*renderer), std::move(*font));
   std::string error;
 
-  if (!app.ready(error)) {
+  if (!app.ready(**window, error)) {
     std::cerr << "scx-hello-tree: " << error << '\n';
 
     return 1;
