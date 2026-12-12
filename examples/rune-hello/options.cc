@@ -34,6 +34,8 @@ std::expected<void, std::string> apply_path(Options& options, std::string_view f
                                             std::string_view value) {
   if (flag == "--snap") {
     options.snap = std::filesystem::path(value);
+  } else if (flag == "--window-snap") {
+    options.window_snap = std::filesystem::path(value);
   } else if (flag == "--tree") {
     options.tree = std::filesystem::path(value);
   } else if (flag == "--font-dir") {
@@ -97,7 +99,14 @@ std::expected<void, std::string> apply(Options& options, std::string_view flag,
                                        std::string_view value) {
   if (flag == "--scene") return apply_scene(options, value);
 
-  if (is_one_of(flag, {"--snap", "--tree", "--font-dir", "--title"})) {
+  if (flag == "--show") {
+    if (value != "early" && value != "late") return std::unexpected("--show expects early or late");
+    options.show_early = value == "early";
+
+    return {};
+  }
+
+  if (is_one_of(flag, {"--snap", "--window-snap", "--tree", "--font-dir", "--title"})) {
     return apply_path(options, flag, value);
   }
 

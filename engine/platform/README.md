@@ -2,8 +2,10 @@
 
 The window interface. No OS types appear in these headers. A platform library (`scx-win` on Windows, `scx-mac` on macOS) implements `create_window`.
 
-- `window.h`: `WindowSpec` (title, logical size), `WindowMetrics` (logical size, scale, device pixels), `Event` / `EventKind` (`kCloseRequested`, `kResized`, `kExposed`), `NativeHandle` (opaque window and instance pointers for the GPU), abstract `Window` (`metrics`, `native_handle`, `is_open`, `request_close`, `poll_events`, `wait_events`, `invalidate`, `take_invalidation`), `create_window(spec)`.
+- `window.h`: `WindowSpec` (title, logical size, `visible`), `WindowMetrics` (logical size, scale, device pixels), `Event` / `EventKind` (`kCloseRequested`, `kResized`, `kExposed`), `NativeHandle` (opaque window and instance pointers for the GPU), abstract `Window` (`metrics`, `native_handle`, `show`, `is_open`, `request_close`, `poll_events`, `wait_events`, `invalidate`, `take_invalidation`), `create_window(spec)`.
 - `run_loop.h`: `FrameHandler` (`on_event`, `on_frame`, optional `deadline` and `on_deadline`) and `run(window, handler)`. Everything runs on the calling thread.
+
+`visible = false` creates the window hidden; `show()` makes it appear (D-41). On Windows the hidden window is shown *cloaked* (`DWMWA_CLOAK`), which is on the desktop but invisible, so the slow part of showing a window runs while the GPU starts; `show()` uncloaks it with the OS fade-in turned off for that one show. Without this a window is white until its first present, and a window shown after its first frame fades in over about 110 ms: both measured here, and the first fails the no-white-flash rule. macOS orders the window front in `show()` (not run here).
 
 A close request is only a request: the handler calls `Window::request_close()` when it is ready.
 

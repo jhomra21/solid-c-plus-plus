@@ -6,10 +6,13 @@ A port of Rune's `examples/hello` (commit 9370c30d): a column with a title and a
 scx-rune-hello [--scene off|on] [--size WxH] [--scale S]
                [--snap out.png] [--tree out.json]      offscreen, no window
                [--frames N] [--exit-after-ms N] [--toggle-after-ms N] [--log-frames]
+               [--window-snap out.png] [--show early|late]
                [--font-dir DIR] [--title TEXT]
 ```
 
-`SCX_GPU_BACKEND=d3d11|d3d12` picks the Dawn backend (D3D12 by default); `SCX_GPU_ADAPTER=warp` picks WARP.
+`SCX_GPU_BACKEND=d3d11|d3d12` picks the Dawn backend (Direct3D 11 by default on Windows, D-41); `SCX_GPU_ADAPTER=warp` picks WARP on that backend.
+
+Launch (D-41): the GPU is set up on a worker thread (`gpu::RendererStart`) while the window is created and the font is loaded. The window is created cloaked and appears only after the first frame has been presented, so there is no white window and no fade-in (`--show early` opens it at creation instead, for comparison: it shows a white window for about 130 ms). `SCX_TRACE_STARTUP=1` prints one JSON line of startup marks to stderr (`bun run bench:startup`); `--window-snap out.png` writes the first presented frame and exits; `SCX_GPU_STARTUP=sync`, `SCX_SHADER_CACHE=off` and `SCX_GPU_ENUMERATE=1` turn the worker, the shader cache and the LUID adapter choice off, to measure each. See `engine/gpu/README.md`.
 
 ## The scene, and where each number comes from
 

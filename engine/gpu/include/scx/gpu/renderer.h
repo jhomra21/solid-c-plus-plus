@@ -52,7 +52,7 @@ struct Scene {
   std::vector<DrawRun> runs;
 };
 
-/** Which Dawn backend to use. kDefault lets Dawn pick (D3D12 on Windows, Metal on macOS). */
+/** Which Dawn backend to use. kDefault is D3D11 on Windows (D-41) and Metal on macOS. */
 enum class Backend : std::uint8_t { kDefault, kD3D12, kD3D11 };
 
 /**
@@ -70,14 +70,23 @@ enum class ShaderCompiler : std::uint8_t { kDefault, kFxc, kDxc };
 struct GpuOptions {
   Backend backend = Backend::kDefault;
   ShaderCompiler compiler = ShaderCompiler::kDefault;
+  /**
+   * RendererStart runs the setup on a worker thread. SCX_GPU_STARTUP=sync runs it inline instead,
+   * for measuring and for tests.
+   */
+  bool background = true;
 };
 
 /** Which adapter Dawn gave us. */
 struct AdapterInfo {
   std::string description;
   std::string backend;
-  /** "discrete", "integrated", "software" (the D3D12 WARP adapter) or "unknown". */
+  /** "discrete", "integrated", "software" (the WARP adapter) or "unknown". */
   std::string kind;
+  /** The driver's version string as Dawn reports it, or empty. */
+  std::string driver;
+  std::uint32_t vendor_id = 0;
+  std::uint32_t device_id = 0;
 };
 
 /** Tightly packed RGBA8, row 0 at the top, no row padding. */
@@ -141,10 +150,42 @@ class Renderer {
 
   explicit Renderer(std::unique_ptr<Impl> impl);
 
-  static std::expected<std::unique_ptr<Impl>, std::string> make_impl(
-      const platform::NativeHandle* window, GpuOptions options);
+  static std::expected<std::unique_ptr<Impl>, std::string> make_impl(GpuOptions options);
+
+  friend class RendererStart;
 
   std::unique_ptr<Impl> impl_;
+};
+
+/**
+ * The GPU half of Renderer::create, started early. The constructor starts the instance, adapter,
+ * device, shader and pipeline work on a worker thread, so the program can create its window, load
+ * its font and build its tree meanwhile (a GPU driver takes about 100 ms to load). finish() joins
+ * the worker, creates the window's surface on the calling thread and returns the renderer.
+ *
+ * Threading (D-23): the worker runs only the device and pipeline creation, on data it owns
+ * (GpuOptions by value and constant shader text). It never sees a Scene, a Document, a tree or JS
+ * state, and the renderer reaches the caller only after the join, so painting still happens on one
+ * thread and reads only the engine's own data. Destroying a RendererStart that was not finished
+ * joins the worker and drops its result.
+ */
+class RendererStart {
+ public:
+  explicit RendererStart(GpuOptions options = {});
+  RendererStart(const RendererStart&) = delete;
+  RendererStart& operator=(const RendererStart&) = delete;
+  RendererStart(RendererStart&&) = delete;
+  RendererStart& operator=(RendererStart&&) = delete;
+  ~RendererStart();
+
+  /** Waits for the worker, then attaches the window. Call it once, on the window's thread. */
+  std::expected<std::unique_ptr<Renderer>, std::string> finish(const platform::NativeHandle& window,
+                                                               PixelSize size);
+
+ private:
+  struct State;
+
+  std::unique_ptr<State> state_;
 };
 
 }  // namespace scx::gpu

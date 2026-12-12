@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "scx/core/startup_trace.h"
 #include "scx/tree/paint.h"
 
 namespace scx::headless {
@@ -16,11 +17,15 @@ PixelSize device_size(float width, float height, float scale) {
 }
 
 std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const FrameSpec& spec) {
+  startup::mark("frame_begin");
   document_->update_layout(*font_, spec.width, spec.height);
+  startup::mark("layout_done");
 
   const gpu::Scene scene =
       tree::paint(document_->tree(), *font_, device_size(spec.width, spec.height, spec.scale),
                   spec.scale, spec.clear);
+
+  startup::mark("paint_done");
 
   const text::AtlasView atlas = font_->atlas();
 

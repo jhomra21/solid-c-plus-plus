@@ -5,12 +5,18 @@
 
 #include "app.h"
 #include "options.h"
+#include "scx/core/startup_trace.h"
 #include "scx/platform/run_loop.h"
 
 namespace {
 
 int run_windowed(scx::rune_hello::Options options) {
+  scx::startup::mark("main");
+  // The GPU driver takes about 100 ms to load: start it before anything else, join it before
+  // painting.
+  scx::gpu::RendererStart gpu_start;
   auto font = scx::rune_hello::load_font(options);
+  scx::startup::mark("font_loaded");
 
   if (!font) {
     std::cerr << "scx-rune-hello: " << font.error() << '\n';
@@ -20,8 +26,12 @@ int run_windowed(scx::rune_hello::Options options) {
 
   const scx::rune_hello::LogicalSize size = options.logical_size();
 
-  auto window = scx::platform::create_window(
-      {.title = options.title, .width = size.width, .height = size.height});
+  auto window = scx::platform::create_window({
+      .title = options.title,
+      .width = size.width,
+      .height = size.height,
+      .visible = options.show_early,
+  });
 
   if (!window) {
     std::cerr << "scx-rune-hello: " << window.error() << '\n';
@@ -29,8 +39,9 @@ int run_windowed(scx::rune_hello::Options options) {
     return 1;
   }
 
-  auto renderer =
-      scx::gpu::Renderer::create((*window)->native_handle(), (*window)->metrics().pixels);
+  scx::startup::mark("window_created");
+
+  auto renderer = gpu_start.finish((*window)->native_handle(), (*window)->metrics().pixels);
 
   if (!renderer) {
     std::cerr << "scx-rune-hello: " << renderer.error() << '\n';
@@ -38,6 +49,7 @@ int run_windowed(scx::rune_hello::Options options) {
     return 1;
   }
 
+  scx::startup::mark("renderer_created");
   const scx::gpu::AdapterInfo& adapter = (*renderer)->adapter();
 
   std::cerr << "scx-rune-hello: adapter " << adapter.description << " (" << adapter.kind << ", "
@@ -51,6 +63,7 @@ int run_windowed(scx::rune_hello::Options options) {
     return 1;
   }
 
+  scx::startup::mark("scene_built");
   scx::platform::run(**window, app);
 
   return app.exit_code();

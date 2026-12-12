@@ -18,6 +18,11 @@ struct WindowSpec {
   std::string title = "scx";
   float width = 800;
   float height = 500;
+  /**
+   * False creates the window hidden, so nothing shows until show(): an app that has no content yet
+   * calls show() after its first frame is presented, and no blank client area is ever on screen.
+   */
+  bool visible = true;
 };
 
 /** The size of a window's client area, in both units, with the scale between them. */
@@ -82,6 +87,8 @@ class Window {
 
   virtual WindowMetrics metrics() const = 0;
   virtual NativeHandle native_handle() const = 0;
+  /** Makes a window created with visible = false appear. Does nothing if it is already shown. */
+  virtual void show() = 0;
   /** True from creation until request_close() has run. */
   virtual bool is_open() const = 0;
   /** Destroys the OS window. Safe to call twice. */

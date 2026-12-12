@@ -1,3 +1,4 @@
+#include <dwmapi.h>
 #include <windows.h>
 
 #include <algorithm>
@@ -6,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "scx/core/startup_trace.h"
 #include "scx/platform/window.h"
 
 namespace scx::platform {
@@ -67,6 +69,7 @@ class Win32Window final : public Window {
 
   WindowMetrics metrics() const override;
   NativeHandle native_handle() const override;
+  void show() override;
   bool is_open() const override { return hwnd_ != nullptr; }
   void request_close() override;
   std::vector<Event> poll_events() override;
@@ -86,6 +89,8 @@ class Win32Window final : public Window {
   HINSTANCE instance_ = nullptr;
   std::vector<Event> pending_;
   UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
+  /** True from creation as a hidden window until show(). */
+  bool cloaked_ = false;
 };
 
 bool register_class(HINSTANCE instance, WNDPROC procedure) {
@@ -147,10 +152,46 @@ std::expected<std::unique_ptr<Win32Window>, std::string> Win32Window::create(
 
   SetWindowPos(window->hwnd_, nullptr, 0, 0, corrected.cx, corrected.cy,
                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-  ShowWindow(window->hwnd_, SW_SHOW);
-  UpdateWindow(window->hwnd_);
+
+  const BOOL transitions = FALSE;
+  const BOOL cloak = TRUE;
+
+  if (spec.visible) {
+    ShowWindow(window->hwnd_, SW_SHOW);
+    UpdateWindow(window->hwnd_);
+  } else {
+    // On the desktop but invisible until show() (see there): the OS work of showing a window is
+    // done now, while the program has other things to wait for.
+    window->cloaked_ = true;
+    DwmSetWindowAttribute(window->hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    DwmSetWindowAttribute(window->hwnd_, DWMWA_TRANSITIONS_FORCEDISABLED, &cloak, sizeof(cloak));
+    ShowWindow(window->hwnd_, SW_SHOWNA);
+    DwmSetWindowAttribute(window->hwnd_, DWMWA_TRANSITIONS_FORCEDISABLED, &transitions,
+                          sizeof(transitions));
+  }
+
+  startup::mark("window_prepared");
 
   return window;
+}
+
+void Win32Window::show() {
+  if (hwnd_ == nullptr || !cloaked_) return;
+  cloaked_ = false;
+  // Windows fades a newly shown window in over about 110 ms, and shows a white client area until
+  // the first present. Neither helps a window that opens on a finished frame: it was shown cloaked
+  // (on the desktop but invisible, so the slow part of showing happened while the GPU started), and
+  // uncloaking it with the fade off makes the finished frame appear at once.
+  const BOOL no_transitions = TRUE;
+  const BOOL transitions = FALSE;
+  const BOOL cloak = FALSE;
+
+  DwmSetWindowAttribute(hwnd_, DWMWA_TRANSITIONS_FORCEDISABLED, &no_transitions,
+                        sizeof(no_transitions));
+  DwmSetWindowAttribute(hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
+  ShowWindow(hwnd_, SW_SHOW);
+  DwmSetWindowAttribute(hwnd_, DWMWA_TRANSITIONS_FORCEDISABLED, &transitions, sizeof(transitions));
+  startup::mark("window_shown");
 }
 
 WindowMetrics Win32Window::metrics() const {

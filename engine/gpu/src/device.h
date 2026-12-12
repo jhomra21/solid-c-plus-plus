@@ -8,6 +8,7 @@
 
 #include "handles.h"
 #include "scx/gpu/renderer.h"
+#include "shader_cache.h"
 
 namespace scx::gpu {
 
@@ -25,6 +26,8 @@ class ErrorLog {
 /** Dawn's instance, adapter, device and window surface. Members are declared in release order. */
 struct GpuDevice {
   std::unique_ptr<ErrorLog> errors = std::make_unique<ErrorLog>();
+  /** Dawn's cache callbacks point at it, so it is released after the device. May be null. */
+  std::unique_ptr<ShaderCache> cache;
   InstanceHandle instance;
   SurfaceHandle surface;
   AdapterHandle adapter;
@@ -52,12 +55,27 @@ struct AdapterLuidChain {
  */
 bool select_software_adapter(WGPURequestAdapterOptions& options, AdapterLuidChain& storage);
 
+/**
+ * Defined per platform: points the options at the one hardware GPU the operating system prefers for
+ * a high-performance app, found without loading any GPU driver. Dawn then examines only that
+ * adapter, not every GPU in the machine. False when the platform cannot say (macOS, or no
+ * hardware adapter): the caller then lets Dawn enumerate.
+ */
+bool select_hardware_adapter(WGPURequestAdapterOptions& options, AdapterLuidChain& storage);
+
 /** Defined per platform: wraps the window's native handle in a Dawn surface. */
 SurfaceHandle create_native_surface(WGPUInstance instance, const platform::NativeHandle& window);
 
-/** With no window the device has no surface and renders offscreen in BGRA8Unorm. */
-std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window,
-                                                    GpuOptions options);
+/**
+ * Instance, adapter and device, with no surface: it can run on any thread, and a window need not
+ * exist yet. The format is BGRA8Unorm until attach_surface chooses one.
+ */
+std::expected<GpuDevice, std::string> create_device(GpuOptions options);
+
+/** Creates the window's surface and picks its format. Call it on the thread that owns the window.
+ */
+std::expected<void, std::string> attach_surface(GpuDevice& gpu,
+                                                const platform::NativeHandle& window);
 
 /** Configures the surface for a size. A zero size unconfigures it. Does nothing without a surface.
  */

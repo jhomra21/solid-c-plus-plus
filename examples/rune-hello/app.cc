@@ -8,6 +8,7 @@
 #include <iostream>
 
 #include "scene.h"
+#include "scx/core/startup_trace.h"
 #include "scx/image/png.h"
 #include "scx/tree/dump.h"
 
@@ -168,6 +169,7 @@ void RuneHelloApp::on_frame(platform::Window& window) {
       .height = metrics.logical_height,
       .scale = metrics.scale,
       .clear = kBackground,
+      .capture = options_.window_snap.has_value() && frames_drawn_ == 0,
   });
 
   if (!drawn) {
@@ -178,7 +180,22 @@ void RuneHelloApp::on_frame(platform::Window& window) {
     return;
   }
 
+  if (drawn->has_value() && options_.window_snap) {
+    if (auto saved = image::write_png(*options_.window_snap, (*drawn)->size, (*drawn)->rgba);
+        !saved) {
+      std::cerr << "scx-rune-hello: " << saved.error() << '\n';
+      exit_code_ = 1;
+    }
+
+    window.request_close();
+  }
+
   ++frames_drawn_;
+
+  // The window opens only now: its first visible pixels are this finished frame, never a blank.
+  window.show();
+  startup::mark("first_frame_done");
+  startup::report();
   log_frame(metrics);
 
   if (options_.frames == 0) return;

@@ -2,10 +2,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <string_view>
+#include <thread>
 
 #include "device.h"
 #include "pipelines.h"
+#include "scx/core/startup_trace.h"
 
 namespace scx::gpu {
 
@@ -342,6 +347,7 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   attachment.clearValue = {.r = scene.clear.r, .g = scene.clear.g, .b = scene.clear.b, .a = 1.0};
   WGPURenderPassDescriptor pass_descriptor = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 
+  startup::mark("frame_acquired");
   pass_descriptor.colorAttachmentCount = 1;
   pass_descriptor.colorAttachments = &attachment;
   const RenderPassHandle pass(wgpuCommandEncoderBeginRenderPass(encoder.get(), &pass_descriptor));
@@ -357,7 +363,12 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
 
   wgpuQueueSubmit(gpu.queue.get(), 1, &submitted);
 
+  startup::mark("gpu_submitted");
+
   if (gpu.surface) wgpuSurfacePresent(gpu.surface.get());
+  startup::mark("present_returned");
+
+  if (startup::enabled() && gpu.cache) startup::tag("shader_cache", gpu.cache->summary());
 
   if (!capture) return std::optional<Image>{};
   auto image = read_back(readback, size);
@@ -372,8 +383,8 @@ Renderer::Renderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Renderer::~Renderer() = default;
 
 std::expected<std::unique_ptr<Renderer::Impl>, std::string> Renderer::make_impl(
-    const platform::NativeHandle* window, GpuOptions options) {
-  auto gpu = create_device(window, options);
+    GpuOptions options) {
+  auto gpu = create_device(options);
 
   if (!gpu) return std::unexpected(gpu.error());
   auto impl = std::make_unique<Renderer::Impl>();
@@ -389,18 +400,88 @@ std::expected<std::unique_ptr<Renderer::Impl>, std::string> Renderer::make_impl(
 
 std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create(
     const platform::NativeHandle& window, PixelSize size, GpuOptions options) {
-  auto impl = make_impl(&window, options);
+  options.background = false;
 
-  if (!impl) return std::unexpected(impl.error());
-  configure_surface((*impl)->gpu, size);
-  (*impl)->configured = size;
+  return RendererStart(options).finish(window, size);
+}
 
-  return std::unique_ptr<Renderer>(new Renderer(std::move(*impl)));
+struct RendererStart::State {
+  std::thread worker;
+  std::expected<std::unique_ptr<Renderer::Impl>, std::string> result =
+      std::unexpected("the GPU setup did not run");
+  bool finished = false;
+
+  void join() {
+    if (worker.joinable()) worker.join();
+  }
+};
+
+namespace {
+
+bool run_in_background(const GpuOptions& options) {
+  const char* named = std::getenv("SCX_GPU_STARTUP");
+
+  if (named != nullptr && std::string_view(named) == "sync") return false;
+
+  return options.background;
+}
+
+}  // namespace
+
+RendererStart::RendererStart(GpuOptions options) : state_(std::make_unique<State>()) {
+  State* state = state_.get();
+
+  const auto work = [state, options] {
+    try {
+      state->result = Renderer::make_impl(options);
+    } catch (const std::exception& error) {
+      state->result = std::unexpected(std::string("GPU setup failed: ") + error.what());
+    }
+  };
+
+  // The worker writes `result` and nothing else the caller reads before finish() joins it.
+  if (run_in_background(options)) {
+    state->worker = std::thread(work);
+  } else {
+    work();
+  }
+}
+
+RendererStart::~RendererStart() { state_->join(); }
+
+std::expected<std::unique_ptr<Renderer>, std::string> RendererStart::finish(
+    const platform::NativeHandle& window, PixelSize size) {
+  if (state_->finished) return std::unexpected("RendererStart::finish was called twice");
+  state_->finished = true;
+  startup::mark("gpu_join_begin");
+  state_->join();
+  startup::mark("gpu_joined");
+
+  if (!state_->result) return std::unexpected(state_->result.error());
+  std::unique_ptr<Renderer::Impl> impl = std::move(*state_->result);
+
+  if (auto attached = attach_surface(impl->gpu, window); !attached) {
+    return std::unexpected(attached.error());
+  }
+
+  // The pipelines were built before the surface's format was known; D3D and Metal always give
+  // BGRA8Unorm, so this rebuild does not run there.
+  if (impl->pipelines.format != impl->gpu.format) {
+    auto rebuilt = create_pipelines(impl->gpu);
+
+    if (!rebuilt) return std::unexpected(rebuilt.error());
+    impl->pipelines = std::move(*rebuilt);
+  }
+
+  configure_surface(impl->gpu, size);
+  impl->configured = size;
+
+  return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
 }
 
 std::expected<std::unique_ptr<Renderer>, std::string> Renderer::create_offscreen(
     GpuOptions options) {
-  auto impl = make_impl(nullptr, options);
+  auto impl = make_impl(options);
 
   if (!impl) return std::unexpected(impl.error());
 

@@ -8,7 +8,7 @@
 | `bun run schema` | regenerates `engine/tree/include/scx/tree/schema.h` and `schema/generated/schema.ts` from `schema/*.json` (needs clang-format: `PATH` or `SCX_LLVM_BIN`) |
 | `bun run schema:check` | exits 1 when a generated schema file is stale; CI runs it before the build |
 | `bun run test:e2e` | every `tools/e2e/*.test.ts`: `hello-window` (window screenshot and pixel probes, `artifacts/e2e/hello-window/`), `hello-tree` (tree dump, offscreen PNGs at 1x and 2x on hardware and WARP, `artifacts/e2e/hello-tree/`), `ops-replay` (every bad op buffer is refused and leaves the tree unchanged, `artifacts/e2e/ops-replay/`) and `schema` (the stale check). Needs a window and a GPU session; on macOS it runs on Metal and skips the WARP cases |
-| `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, ...) |
+| `bun run test:e2e` also runs `startup` (the shader cache cold, warm, corrupt and unwritable; the GPU worker thread; the D3D11 default and WARP on both backends; `artifacts/e2e/startup/`). `bun run bench:startup -- --exe <path> [--cold-cache]` prints the median of every startup mark over 20 launches (D-41). `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, ...) |
 
 The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`. The plan's `wasm-release` and `spike-jsc` presets arrive in M4 and M3. M2 added no `headless` preset: `scx-hello-tree --snap` and `scx-ops-replay` are built by every preset and need no window.
 

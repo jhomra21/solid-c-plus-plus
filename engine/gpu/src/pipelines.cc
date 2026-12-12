@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "scx/core/startup_trace.h"
 #include "shaders.h"
 
 namespace scx::gpu {
@@ -19,7 +20,11 @@ ShaderModuleHandle make_module(const GpuDevice& gpu, std::string_view wgsl, cons
   descriptor.nextInChain = &source.chain;
   descriptor.label = view_of(label);
 
-  return ShaderModuleHandle(wgpuDeviceCreateShaderModule(gpu.device.get(), &descriptor));
+  ShaderModuleHandle module(wgpuDeviceCreateShaderModule(gpu.device.get(), &descriptor));
+
+  startup::mark(std::string("gpu_module_") + label);
+
+  return module;
 }
 
 /** One instance-stepped vertex buffer of kInstanceStride bytes with the given attributes. */
@@ -139,6 +144,8 @@ BufferHandle make_globals(const GpuDevice& gpu) {
 std::expected<Pipelines, std::string> create_pipelines(const GpuDevice& gpu) {
   Pipelines pipelines;
 
+  pipelines.format = gpu.format;
+
   const std::array<WGPUVertexAttribute, 3> rect_attributes{
       attribute(0, WGPUVertexFormat_Float32x4, 0),
       attribute(1, WGPUVertexFormat_Float32x4, 16),
@@ -153,8 +160,11 @@ std::expected<Pipelines, std::string> create_pipelines(const GpuDevice& gpu) {
 
   pipelines.globals = make_globals(gpu);
   pipelines.sampler = make_sampler(gpu);
+  startup::mark("gpu_pipelines_begin");
   pipelines.rect = make_pipeline(gpu, rect_shader(), "rect pipeline", rect_attributes);
+  startup::mark("gpu_rect_pipeline");
   pipelines.glyph = make_pipeline(gpu, glyph_shader(), "glyph pipeline", glyph_attributes);
+  startup::mark("gpu_glyph_pipeline");
 
   if (!pipelines.rect || !pipelines.glyph || !pipelines.globals || !pipelines.sampler) {
     return std::unexpected("cannot create the render pipelines: " + gpu.errors->first());
@@ -196,6 +206,7 @@ std::expected<void, std::string> upload_atlas(const GpuDevice& gpu, Pipelines& p
 
   wgpuQueueWriteTexture(gpu.queue.get(), &destination, r8_pixels.data(), r8_pixels.size(), &layout,
                         &extent);
+  startup::mark("atlas_uploaded");
 
   return {};
 }

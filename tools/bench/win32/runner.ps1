@@ -187,7 +187,7 @@ public static class P {
   // Samples back to back until the label shows. Region is in points, relative to the client centre.
   public static string Wait(uint pid, int bg, int text, double dx0, double dy0, double dx1, double dy1, long timeoutTicks) {
     long freq = Stopwatch.Frequency, start = Stopwatch.GetTimestamp(), hit = 0, firstVisible = 0, prev = 0;
-    int samples = 0, occluded = 0, cw = 0, ch = 0; uint dpi = 0; var gaps = new List<double>();
+    int samples = 0, occluded = 0, flash = 0, cw = 0, ch = 0; uint dpi = 0; var gaps = new List<double>();
     IntPtr hwnd = IntPtr.Zero; int matched = 0; bool bgOk = false;
     while (Stopwatch.GetTimestamp() - start < timeoutTicks) {
       long now = Stopwatch.GetTimestamp();
@@ -206,7 +206,11 @@ public static class P {
       if (firstVisible == 0) firstVisible = now;
       var region = Grab(rx, ry, rw, rh);
       matched = 0;
-      foreach (int px in region) if (Near(px, text, 40)) matched++;
+      int blankCount = 0;
+      foreach (int px in region) { if (Near(px, text, 40)) matched++; if (Near(px, 0xFFFFFF, 8) || Near(px, 0x000000, 8)) blankCount++; }
+      // A visible window whose label region is almost all pure white or pure black is a flash. The label's own
+      // colour is near white, so "is not the background" cannot be the test: a white window would match it.
+      if (blankCount >= region.Length * 0.9) flash++;
       bgOk = false;
       if (matched >= 25) { var corner = Grab(o.X + 4, o.Y + 4, 1, 1); bgOk = Near(corner[0], bg, 6); }
       samples++;
@@ -217,8 +221,8 @@ public static class P {
     gaps.Sort();
     double med = gaps.Count == 0 ? -1 : gaps[gaps.Count / 2], max = gaps.Count == 0 ? -1 : gaps[gaps.Count - 1];
     return string.Format(System.Globalization.CultureInfo.InvariantCulture,
-      "{{\"hitQpc\":{0},\"firstVisibleQpc\":{1},\"samples\":{2},\"occluded\":{3},\"gapMedianMs\":{4:F3},\"gapMaxMs\":{5:F3},\"clientW\":{6},\"clientH\":{7},\"dpi\":{8},\"lastMatched\":{9},\"lastBgOk\":{10}}}",
-      hit, firstVisible, samples, occluded, med, max, cw, ch, dpi, matched, bgOk ? "true" : "false");
+      "{{\"hitQpc\":{0},\"firstVisibleQpc\":{1},\"samples\":{2},\"occluded\":{3},\"flash\":{11},\"gapMedianMs\":{4:F3},\"gapMaxMs\":{5:F3},\"clientW\":{6},\"clientH\":{7},\"dpi\":{8},\"lastMatched\":{9},\"lastBgOk\":{10}}}",
+      hit, firstVisible, samples, occluded, med, max, cw, ch, dpi, matched, bgOk ? "true" : "false", flash);
   }
 }
 "@

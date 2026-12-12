@@ -42,6 +42,10 @@ struct Options {
   std::uint32_t toggle_after_ms = 0;
   /** Windowed only: print one JSON line to stdout for every frame drawn. */
   bool log_frames = false;
+  /** Windowed only, for tests: write the first frame as presented to this PNG, then exit. */
+  std::optional<std::filesystem::path> window_snap;
+  /** Windowed only: show the window at creation (before its first frame) instead of after it. */
+  bool show_early = false;
 
   bool headless() const { return snap.has_value() || tree.has_value(); }
   /** The logical size: --size, else the snap size offscreen and the window size otherwise. */
@@ -50,7 +54,8 @@ struct Options {
 
 /**
  * Parses --scene off|on, --snap PATH, --tree PATH, --size WxH, --scale S, --font-dir DIR,
- * --title TEXT, --frames N, --exit-after-ms N, --toggle-after-ms N and --log-frames.
+ * --title TEXT, --frames N, --exit-after-ms N, --toggle-after-ms N and --log-frames
+ * --window-snap PATH and --show early|late.
  */
 std::expected<Options, std::string> parse_options(std::span<const char* const> args);
 

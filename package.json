@@ -18,6 +18,7 @@
     "build": "bun tools/build/cmake.ts build",
     "smoke": "bun tools/build/cmake.ts smoke",
     "bench": "bun tools/bench/run.ts",
+    "bench:startup": "bun tools/bench/startup.ts",
     "bench:compare": "bun tools/bench/compare.ts",
     "bench:typecheck": "tsc -p tools/bench",
     "schema": "bun tools/schema/generate.ts",

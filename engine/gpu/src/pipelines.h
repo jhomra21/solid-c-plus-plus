@@ -23,6 +23,8 @@ struct Pipelines {
   TextureViewHandle atlas_view;
   BindGroupHandle glyph_group;
   PixelSize atlas_size;
+  /** The color target format the pipelines were built for. */
+  WGPUTextureFormat format = WGPUTextureFormat_BGRA8Unorm;
 };
 
 std::expected<Pipelines, std::string> create_pipelines(const GpuDevice& gpu);

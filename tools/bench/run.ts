@@ -85,12 +85,17 @@ async function pixelPhase(platform: Platform, options: BenchOptions): Promise<Pi
 
     const ms = ((sample.hitQpc - t0Qpc) / qpcFrequency) * 1000;
 
-    log(`pixel launch ${run}/${options.pixelRuns}: ${round(ms, 1)} ms (${sample.samples} samples, gap median ${sample.gapMedianMs} ms, max ${sample.gapMaxMs} ms)`);
+    log(`pixel launch ${run}/${options.pixelRuns}: ${round(ms, 1)} ms (${sample.samples} samples, ${sample.occluded} occluded, ${sample.flash} flash, gap median ${sample.gapMedianMs} ms, max ${sample.gapMaxMs} ms)`);
     outcome.medianGaps.push(sample.gapMedianMs);
     outcome.maxGap = Math.max(outcome.maxGap, sample.gapMaxMs);
 
     if (outcome.cold === null) outcome.cold = ms;
     else outcome.warm.push(ms);
+
+    if (sample.flash > 0) {
+      outcome.notes.push(`run ${run}: FLASH: ${sample.flash} samples saw the window showing neither the background nor the label`);
+      log(`pixel launch ${run}: FLASH: ${sample.flash} samples saw the window showing neither the background nor the label`);
+    }
 
     if (sample.occluded > 0) outcome.notes.push(`run ${run}: ${sample.occluded} samples saw another window over the label`);
   }

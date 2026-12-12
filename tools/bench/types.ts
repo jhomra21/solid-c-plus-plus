@@ -86,6 +86,8 @@ export type PixelSample = {
   readonly firstVisibleQpc: number;
   readonly samples: number;
   readonly occluded: number;
+  /** Samples that saw the app's window with a label region that was neither background nor label: a white or black flash. */
+  readonly flash: number;
   readonly gapMedianMs: number;
   readonly gapMaxMs: number;
   readonly clientW: number;

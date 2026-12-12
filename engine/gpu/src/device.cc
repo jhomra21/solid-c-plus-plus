@@ -1,13 +1,18 @@
 #include "device.h"
 
+#include <dawn/dawn_version.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include "scx/core/startup_trace.h"
 
 namespace scx::gpu {
 
@@ -75,6 +80,9 @@ AdapterInfo read_adapter_info(WGPUAdapter adapter) {
       info.description += " [" + vendor + "]";
     info.backend = std::string(describe_backend(raw.backendType));
     info.kind = std::string(describe_kind(raw.adapterType));
+    info.driver = to_string(raw.description);
+    info.vendor_id = raw.vendorID;
+    info.device_id = raw.deviceID;
   }
 
   wgpuAdapterInfoFreeMembers(raw);
@@ -88,11 +96,19 @@ std::string_view environment(const char* name) {
   return value == nullptr ? std::string_view() : std::string_view(value);
 }
 
+/** Direct3D 11 on Windows (D-41: half the memory of D3D12 and a faster launch); Dawn picks on
+ * macOS. */
+#ifdef _WIN32
+constexpr WGPUBackendType kDefaultBackend = WGPUBackendType_D3D11;
+#else
+constexpr WGPUBackendType kDefaultBackend = WGPUBackendType_Undefined;
+#endif
+
 std::expected<WGPUBackendType, std::string> backend_type(Backend backend) {
   if (backend == Backend::kDefault) {
     const std::string_view named = environment("SCX_GPU_BACKEND");
 
-    if (named.empty()) return WGPUBackendType_Undefined;
+    if (named.empty()) return kDefaultBackend;
 
     if (named == "d3d12") return WGPUBackendType_D3D12;
 
@@ -115,16 +131,19 @@ bool fxc_requested(ShaderCompiler compiler) {
 
 /** Asks for one adapter. `fallback` selects the operating system software adapter. */
 std::expected<AdapterHandle, std::string> request_adapter(const GpuDevice& gpu, bool fallback,
-                                                          WGPUBackendType backend) {
+                                                          WGPUBackendType backend,
+                                                          bool name_the_gpu) {
   WGPURequestAdapterOptions options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
   AdapterLuidChain software;
 
-  options.compatibleSurface = gpu.surface.get();
   options.powerPreference = WGPUPowerPreference_HighPerformance;
 
   if (fallback && !select_software_adapter(options, software)) {
     return std::unexpected("this platform has no software GPU adapter");
   }
+
+  // Naming the GPU by LUID spares Dawn from loading every installed GPU driver to pick one.
+  if (!fallback && name_the_gpu) select_hardware_adapter(options, software);
 
   if (backend != WGPUBackendType_Undefined) options.backendType = backend;
 
@@ -170,18 +189,22 @@ std::expected<void, std::string> choose_adapter(GpuDevice& gpu, WGPUBackendType 
   std::string failure;
 
   if (!warp_requested()) {
-    auto hardware = request_adapter(gpu, false, backend);
+    // The first try names the OS's preferred GPU; if that fails, Dawn enumerates every GPU.
+    // SCX_GPU_ENUMERATE=1 skips the first try, to measure what it saves.
+    for (const bool name_the_gpu : {environment("SCX_GPU_ENUMERATE") != "1", false}) {
+      auto hardware = request_adapter(gpu, false, backend, name_the_gpu);
 
-    if (hardware) {
-      gpu.adapter = std::move(*hardware);
+      if (hardware) {
+        gpu.adapter = std::move(*hardware);
 
-      return {};
+        return {};
+      }
+
+      failure = hardware.error();
     }
-
-    failure = hardware.error();
   }
 
-  auto software = request_adapter(gpu, true, backend);
+  auto software = request_adapter(gpu, true, backend, false);
 
   if (!software)
     return std::unexpected(failure.empty() ? software.error() : failure + "; " + software.error());
@@ -190,7 +213,42 @@ std::expected<void, std::string> choose_adapter(GpuDevice& gpu, WGPUBackendType 
   return {};
 }
 
+/** Everything that makes a compiled shader valid: it names the cache directory. */
+std::string cache_key_material(const GpuDevice& gpu, bool fxc) {
+  return std::format(
+      "scx shader cache 1\ndawn {} ({:#x})\nbackend {}\ncompiler {}\nvendor {:#x} device {:#x}\n"
+      "adapter {}\ndriver {}\n",
+      SCX_DAWN_PIN, DAWN_VERSION, gpu.info.backend, fxc ? "fxc" : "dxc", gpu.info.vendor_id,
+      gpu.info.device_id, gpu.info.description, gpu.info.driver);
+}
+
 std::expected<void, std::string> request_device(GpuDevice& gpu, bool fxc) {
+  gpu.cache = ShaderCache::open(cache_key_material(gpu, fxc));
+
+  WGPUDawnCacheDeviceDescriptor cache = WGPU_DAWN_CACHE_DEVICE_DESCRIPTOR_INIT;
+  const std::string isolation = gpu.cache ? gpu.cache->directory_name() : std::string();
+
+  if (gpu.cache) {
+    cache.isolationKey = {.data = isolation.data(), .length = isolation.size()};
+    cache.dawnLoadCacheDataCallbackInfo = {
+        .callback = [](std::size_t key_size, const std::uint8_t* key, std::size_t value_size,
+                       std::uint8_t* value, auto* user1, auto* /*user2*/) -> std::size_t {
+          // SAFETY: userdata1 is the ShaderCache owned by the GpuDevice, which outlives the device.
+          return static_cast<ShaderCache*>(user1)->load({key, key_size}, {value, value_size});
+        },
+        .userdata1 = gpu.cache.get(),
+    };
+    cache.dawnStoreCacheDataCallbackInfo = {
+        .callback =
+            [](std::size_t key_size, const std::uint8_t* key, std::size_t value_size,
+               const std::uint8_t* value, auto* user1, auto* /*user2*/) {
+              // SAFETY: userdata1 is the ShaderCache owned by the GpuDevice, which outlives it.
+              static_cast<ShaderCache*>(user1)->store({key, key_size}, {value, value_size});
+            },
+        .userdata1 = gpu.cache.get(),
+    };
+  }
+
   // Dawn's use_dxc toggle picks the D3D12 HLSL compiler. Off, it compiles with d3dcompiler_47.dll,
   // so dxcompiler.dll and dxil.dll need not be installed next to the program (d3dcompiler_47.dll
   // must be, because Dawn does not search System32 for it).
@@ -199,6 +257,8 @@ std::expected<void, std::string> request_device(GpuDevice& gpu, bool fxc) {
 
   toggles.disabledToggleCount = fxc ? 1 : 0;
   toggles.disabledToggles = kDisabled;
+
+  if (gpu.cache) toggles.chain.next = &cache.chain;
 
   const WGPUDeviceDescriptor descriptor{
       .nextInChain = &toggles.chain,
@@ -353,10 +413,10 @@ void configure_surface(const GpuDevice& gpu, PixelSize size) {
   config.alphaMode = gpu.alpha_mode;
   config.presentMode = WGPUPresentMode_Fifo;
   wgpuSurfaceConfigure(gpu.surface.get(), &config);
+  startup::mark("gpu_surface_configured");
 }
 
-std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle* window,
-                                                    GpuOptions options) {
+std::expected<GpuDevice, std::string> create_device(GpuOptions options) {
   GpuDevice gpu;
   const auto backend = backend_type(options.backend);
 
@@ -366,24 +426,29 @@ std::expected<GpuDevice, std::string> create_device(const platform::NativeHandle
   gpu.instance.reset(wgpuCreateInstance(&descriptor));
 
   if (!gpu.instance) return std::unexpected("wgpuCreateInstance failed");
-
-  if (window != nullptr) {
-    gpu.surface = create_native_surface(gpu.instance.get(), *window);
-
-    if (!gpu.surface) return std::unexpected("cannot create a surface for the window");
-  }
+  startup::mark("gpu_instance");
 
   if (auto chosen = choose_adapter(gpu, *backend); !chosen) return std::unexpected(chosen.error());
   gpu.info = read_adapter_info(gpu.adapter.get());
+  startup::mark("gpu_adapter");
+  startup::tag("adapter", gpu.info.description);
+  startup::tag("backend", gpu.info.backend);
 
   if (auto made = request_device(gpu, fxc_requested(options.compiler)); !made)
     return std::unexpected(made.error());
-
-  if (!gpu.surface) return gpu;
-
-  if (auto format = choose_surface_format(gpu); !format) return std::unexpected(format.error());
+  startup::mark("gpu_device");
 
   return gpu;
+}
+
+std::expected<void, std::string> attach_surface(GpuDevice& gpu,
+                                                const platform::NativeHandle& window) {
+  gpu.surface = create_native_surface(gpu.instance.get(), window);
+
+  if (!gpu.surface) return std::unexpected("cannot create a surface for the window");
+  startup::mark("gpu_surface");
+
+  return choose_surface_format(gpu);
 }
 
 }  // namespace scx::gpu

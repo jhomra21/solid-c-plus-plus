@@ -116,6 +116,7 @@ class CocoaWindow final : public Window {
 
   WindowMetrics metrics() const override { return make_metrics(geometry()); }
   NativeHandle native_handle() const override;
+  void show() override;
   bool is_open() const override { return window_ != nil; }
   void request_close() override;
   std::vector<Event> poll_events() override;
@@ -177,6 +178,12 @@ void CocoaWindow::attach(const WindowSpec& spec) {
   };
 
   [window_ center];
+
+  if (spec.visible) show();
+}
+
+void CocoaWindow::show() {
+  if (window_ == nil || window_.visible) return;
   [window_ makeKeyAndOrderFront:nil];
   [NSApp activate];
 }

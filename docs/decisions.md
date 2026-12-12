@@ -219,3 +219,24 @@ These fill in what the plan's section 2 left open. Plan section 2 "Wire details 
 **D-41. Direct3D 11 is the default on Windows, and launch work starts with GPU startup.** (2026-12-11)
 - **Default backend:** D3D11. It drew the same pixels as D3D12 while using half the memory, and it launched faster on the RTX 5070 Ti (D-40). D3D12 stays available through `SCX_GPU_BACKEND=d3d12` and `GpuOptions`. Still to check: an Intel integrated GPU, where Rune's published ladder shows D3D12 as the cheaper API. If our own measurement there agrees, the default may become a per-adapter choice.
 - **Launch time:** we first profile and cut GPU startup. That covers device creation, shader compilation, pipeline creation, the font load and the first present, using cached compiled shaders and a background start where that is safe. Drawing a first frame on the CPU, as Rune does, is decided later from those measurements. Rejected for now: building a CPU rasterizer straight away, and accepting the launch loss.
+
+**D-42. How launch time was cut on Windows.** (2026-12-12)
+- **GPU selection:** the GPU is named by its LUID, falling back to Dawn's own enumeration. Dawn no longer enumerates every GPU, which loaded the second GPU's driver too: on this machine, the AMD integrated GPU's. That cut 30 to 43 ms and about 15 MB of working set. Rune picks its adapter through DXGI in the same way.
+- **Shader cache on disk:** `%LOCALAPPDATA%\scx\cache`.
+  - The key is the Dawn pin, the backend, the compiler, the adapter and the driver.
+  - Each file carries a checksum and is written atomically. If the file is corrupt or the directory is not writable, scx compiles the shaders again.
+  - On a warm start, pipelines take 1.3 ms instead of 12 ms.
+- **Background GPU startup:** a worker thread (`RendererStart`) creates the device and pipelines from data it owns, and is joined before first use. Painting stays on one thread (D-23). `SCX_GPU_STARTUP=sync` runs the same steps inline.
+- **Window reveal:** the window is created cloaked and uncloaked after the first frame, with DWM transitions off. This avoids both the white flash of showing early and the fade-in of a plain late show.
+- **Startup trace:** `SCX_TRACE_STARTUP=1` prints the time each startup step took.
+- **Rejected:** Dawn's `skip_validation` toggle, which made no measurable difference.
+
+Results on the RTX 5070 Ti at 420x400 points, against Rune `hello`:
+
+| | Working set | GPU memory | Launch |
+| --- | --- | --- | --- |
+| scx D3D11 | 16.9 MB | 14.9 MB | 141 ms |
+| scx D3D12 | 47.4 MB | 41.8 MB | 216 ms |
+| Rune | 56.5 MB | 31.8 MB | 23 ms default (CPU first frame), 214 ms GPU-first |
+
+On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close to the floor for a GPU-drawn first frame. Beating Rune's 23 ms needs a CPU-drawn first frame, which is still deferred (D-41).
