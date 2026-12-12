@@ -94,16 +94,17 @@ int run_headless(const Options& options) {
   auto renderer = gpu::Renderer::create_offscreen();
 
   if (!renderer) return fail(renderer.error());
-  auto stress = Stress::create(options, std::move(*renderer));
+  auto parts = Stress::load_scene(options);
 
-  if (!stress) return fail(stress.error());
-  Run run(**stress, options);
+  if (!parts) return fail(parts.error());
+  const auto stress = Stress::create(options, std::move(*renderer), std::move(*parts));
+  Run run(*stress, options);
 
-  if (const int code = draw_planned(options, **stress, run); code != 0) return code;
+  if (const int code = draw_planned(options, *stress, run); code != 0) return code;
 
-  if (options.measures()) write_perf(options, **stress, run, false);
+  if (options.measures()) write_perf(options, *stress, run, false);
 
-  return gpu_status(**stress);
+  return gpu_status(*stress);
 }
 
 StressApp::StressApp(Options options, std::unique_ptr<Stress> stress)
@@ -175,7 +176,14 @@ void StressApp::on_frame(platform::Window& window) {
 }
 
 int run_windowed(const Options& options) {
+  startup::mark("main");
+  // The GPU driver takes about 100 ms to load, so it starts first. The font and the bundle load on
+  // this thread while it does (D-42).
   gpu::RendererStart gpu_start;
+  auto parts = Stress::load_scene(options);
+
+  if (!parts) return fail(parts.error());
+  startup::mark("js_app_ready");
 
   auto window = platform::create_window({
       .title = "scx stress-daw",
@@ -185,16 +193,17 @@ int run_windowed(const Options& options) {
   });
 
   if (!window) return fail(window.error());
+  startup::mark("window_created");
   auto renderer = gpu_start.finish((*window)->native_handle(), (*window)->metrics().pixels);
 
   if (!renderer) return fail(renderer.error());
-  auto stress = Stress::create(options, std::move(*renderer));
-
-  if (!stress) return fail(stress.error());
-  std::cerr << "scx-stress-daw: adapter " << (*stress)->renderer().adapter().description << " ("
-            << (*stress)->renderer().adapter().kind << ", "
-            << (*stress)->renderer().adapter().backend << ")\n";
-  StressApp app(options, std::move(*stress));
+  startup::mark("renderer_created");
+  auto stress = Stress::create(options, std::move(*renderer), std::move(*parts));
+  startup::mark("scene_built");
+  std::cerr << "scx-stress-daw: adapter " << stress->renderer().adapter().description << " ("
+            << stress->renderer().adapter().kind << ", " << stress->renderer().adapter().backend
+            << ")\n";
+  StressApp app(options, std::move(stress));
 
   platform::run(**window, app);
 

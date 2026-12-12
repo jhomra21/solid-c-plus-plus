@@ -175,19 +175,14 @@ int run_headless(const Options& options) {
   return (*app)->error_count() == 0 ? 0 : 1;
 }
 
-SolidApp::SolidApp(Options options, std::unique_ptr<gpu::Renderer> renderer, text::FontEngine font)
-    : options_(std::move(options)), renderer_(std::move(renderer)), font_(std::move(font)) {}
+SolidApp::SolidApp(Options options, std::unique_ptr<gpu::Renderer> renderer, text::FontEngine font,
+                   std::unique_ptr<js_app::JsApp> app)
+    : options_(std::move(options)),
+      renderer_(std::move(renderer)),
+      font_(std::move(font)),
+      app_(std::move(app)) {}
 
-bool SolidApp::ready(platform::Window& window, std::string& error) {
-  auto app = make_app(options_);
-
-  if (!app) {
-    error = app.error();
-
-    return false;
-  }
-
-  app_ = std::move(*app);
+void SolidApp::ready(platform::Window& window) {
   frames_ = std::make_unique<headless::FrameRenderer>(&app_->document(), &font_, renderer_.get());
   // Every applied batch asks the window for a frame, except while a frame is already being made.
   app_->document().set_change_listener([this, &window] {
@@ -201,8 +196,6 @@ bool SolidApp::ready(platform::Window& window, std::string& error) {
 
     app_->document().update_layout(font_, metrics.logical_width, metrics.logical_height);
   });
-
-  return app_->load(error);
 }
 
 int SolidApp::exit_code() const {
@@ -252,6 +245,8 @@ void SolidApp::on_frame(platform::Window& window) {
   ++frames_drawn_;
 
   if (frames_drawn_ == 1) {
+    // The window opens only now: its first visible pixels are this finished frame, never a blank.
+    window.show();
     startup::mark("first_frame_done");
     startup::report();
   }

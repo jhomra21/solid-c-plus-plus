@@ -26,10 +26,12 @@ int run_headless(const Options& options);
 /** The windowed mode: the same document and frame renderer, drawn on demand to a window. */
 class SolidApp final : public platform::FrameHandler {
  public:
-  SolidApp(Options options, std::unique_ptr<gpu::Renderer> renderer, text::FontEngine font);
+  /** Takes the JS app already loaded, so its load overlaps the GPU's start (D-42). */
+  SolidApp(Options options, std::unique_ptr<gpu::Renderer> renderer, text::FontEngine font,
+           std::unique_ptr<js_app::JsApp> app);
 
-  /** Starts the JS app and wires its changes to the window. False, with the reason, on failure. */
-  bool ready(platform::Window& window, std::string& error);
+  /** Wires the app's changes to the window. Call it once the window exists. */
+  void ready(platform::Window& window);
 
   void on_event(platform::Window& window, const platform::Event& event) override;
   void on_frame(platform::Window& window) override;

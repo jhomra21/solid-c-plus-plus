@@ -85,26 +85,58 @@ async function waitForSession(path: string, milliseconds: number): Promise<void>
   await Bun.sleep(1500);
 }
 
-/** Starts PresentMon and waits for its session; a session that does not come up in time is killed and started again, up to three times. */
-async function startMonitor(path: string, args: readonly string[], csv: string): Promise<ReturnType<typeof Bun.spawn>> {
+type Monitor = { readonly child: ReturnType<typeof Bun.spawn>; readonly log: Promise<string> };
+
+/** Starts PresentMon and waits for its session; one that does not come up in time is killed and started again, up to three times. Its stderr is read, so a failure can say what it printed. */
+async function startMonitor(path: string, args: readonly string[], csv: string): Promise<Monitor> {
   let lastError = new Error("PresentMon did not start");
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     rmSync(csv, { force: true });
-    const monitor = Bun.spawn([path, ...args], { stdout: "ignore", stderr: "pipe" });
+    const child = Bun.spawn([path, ...args], { stdout: "ignore", stderr: "pipe" });
+    const log = child.stderr.text();
 
     try {
       await waitForSession(csv, 8000);
 
-      return monitor;
+      return { child, log };
     } catch (error) {
-      monitor.kill();
-      await monitor.exited;
-      lastError = error instanceof Error ? error : lastError;
+      child.kill();
+      await child.exited;
+      const said = (await log).trim() || "nothing";
+
+      lastError = new Error(`${error instanceof Error ? error.message : "PresentMon did not start"}. PresentMon said: ${said}`);
     }
   }
 
   throw lastError;
+}
+
+const PERFORMANCE_LOG_SID = "S-1-5-32-559";
+
+/** Why PresentMon left no CSV: its exit code, what it printed, and what the rights look like. */
+async function noCsvReport(csv: string, monitor: Monitor): Promise<string> {
+  const code = monitor.child.exitCode ?? "still running when the capture ended";
+
+  monitor.child.kill();
+  const said = (await monitor.log).trim() || "nothing";
+
+  return `PresentMon wrote no CSV (${csv}) and recorded no presents. It exited with ${code}. PresentMon said: ${said}. ${await rightsNote()}`;
+}
+
+/** What this token says about Performance Log Users, the group that lets PresentMon read ETW. */
+async function rightsNote(): Promise<string> {
+  const child = Bun.spawn(["whoami", "/groups"], { stdout: "pipe", stderr: "ignore" });
+  const groups = await child.stdout.text();
+
+  await child.exited;
+  const line = groups.split(/\r?\n/u).find((text) => text.includes(PERFORMANCE_LOG_SID));
+
+  if (line === undefined) return `Performance Log Users is not in this session's token. ${FIX}.`;
+
+  if (!line.includes("Enabled group")) return "Performance Log Users is in the token but disabled: sign out and back in, then run again.";
+
+  return "Performance Log Users is enabled in this token, and PresentMon's ETW session did start, so this is not a missing-rights failure as far as the harness can tell. PresentMon recorded no presents from the app, and the cause is not known from here. Sign out and back in, then run again.";
 }
 
 type Captured<T> = { readonly run: T; readonly presents: readonly PresentSample[] };
@@ -122,13 +154,15 @@ async function capture<T>(path: string, seconds: number, csv: string, run: () =>
     const result = await run();
 
     // PresentMon ends itself when its timer runs out. Ending the session from outside loses the presents it has not yet resolved, which for an app that presents once and then idles is all of them.
-    await Promise.race([monitor.exited, Bun.sleep((Math.ceil(seconds) + 20) * 1000)]);
+    await Promise.race([monitor.child.exited, Bun.sleep((Math.ceil(seconds) + 20) * 1000)]);
+
+    if (!existsSync(csv)) throw new Error(await noCsvReport(csv, monitor));
 
     const { pid, frequency } = identity(result);
 
     return { run: result, presents: parsePresents(readFileSync(csv, "utf8"), pid, frequency) };
   } finally {
-    monitor.kill();
+    monitor.child.kill();
   }
 }
 

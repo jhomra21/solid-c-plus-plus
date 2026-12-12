@@ -74,8 +74,7 @@ std::expected<Extents, std::string> read_extents(const tree::Tree& tree) {
 
 }  // namespace
 
-std::expected<std::unique_ptr<Stress>, std::string> Stress::create(
-    const Options& options, std::unique_ptr<gpu::Renderer> renderer) {
+std::expected<SceneParts, std::string> Stress::load_scene(const Options& options) {
   auto font = load_font(options);
 
   if (!font) return std::unexpected(font.error());
@@ -102,8 +101,13 @@ std::expected<std::unique_ptr<Stress>, std::string> Stress::create(
   if ((*app)->error_count() != 0)
     return std::unexpected("the bundle reported errors while it loaded");
 
+  return SceneParts{.font = std::move(*font), .app = std::move(*app)};
+}
+
+std::unique_ptr<Stress> Stress::create(const Options& options,
+                                       std::unique_ptr<gpu::Renderer> renderer, SceneParts parts) {
   return std::unique_ptr<Stress>(
-      new Stress(options, std::move(renderer), std::move(*font), std::move(*app)));
+      new Stress(options, std::move(renderer), std::move(parts.font), std::move(parts.app)));
 }
 
 Stress::Stress(const Options& options, std::unique_ptr<gpu::Renderer> renderer,

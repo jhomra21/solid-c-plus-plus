@@ -12,7 +12,9 @@ namespace {
 
 int run_windowed(scx::hello_solid::Options options) {
   scx::startup::mark("main");
-
+  // The GPU driver takes about 100 ms to load: start it before anything else, join it before
+  // painting (D-42).
+  scx::gpu::RendererStart gpu_start;
   auto font = scx::hello_solid::load_font(options);
 
   if (!font) {
@@ -21,8 +23,26 @@ int run_windowed(scx::hello_solid::Options options) {
     return 1;
   }
 
-  auto window = scx::platform::create_window(
-      {.title = "scx hello solid", .width = options.width, .height = options.height});
+  scx::startup::mark("font_loaded");
+  // V8 starts and the bundle runs here, while the GPU worker is still setting up the device.
+  auto js = scx::hello_solid::make_app(options);
+  std::string load_error;
+
+  if (!js || !(*js)->load(load_error)) {
+    std::cerr << "scx-hello-solid: " << (js ? load_error : js.error()) << '\n';
+
+    return 1;
+  }
+
+  scx::startup::mark("js_app_ready");
+
+  // Created hidden: the window is shown after its first frame is presented (D-42).
+  auto window = scx::platform::create_window({
+      .title = "scx hello solid",
+      .width = options.width,
+      .height = options.height,
+      .visible = false,
+  });
 
   if (!window) {
     std::cerr << "scx-hello-solid: " << window.error() << '\n';
@@ -32,8 +52,7 @@ int run_windowed(scx::hello_solid::Options options) {
 
   scx::startup::mark("window_created");
 
-  auto renderer =
-      scx::gpu::Renderer::create((*window)->native_handle(), (*window)->metrics().pixels);
+  auto renderer = gpu_start.finish((*window)->native_handle(), (*window)->metrics().pixels);
 
   if (!renderer) {
     std::cerr << "scx-hello-solid: " << renderer.error() << '\n';
@@ -41,16 +60,13 @@ int run_windowed(scx::hello_solid::Options options) {
     return 1;
   }
 
-  scx::hello_solid::SolidApp app(std::move(options), std::move(*renderer), std::move(*font));
-  std::string error;
+  scx::startup::mark("renderer_created");
 
-  if (!app.ready(**window, error)) {
-    std::cerr << "scx-hello-solid: " << error << '\n';
+  scx::hello_solid::SolidApp app(std::move(options), std::move(*renderer), std::move(*font),
+                                 std::move(*js));
 
-    return 1;
-  }
-
-  scx::startup::mark("js_app_ready");
+  app.ready(**window);
+  scx::startup::mark("scene_built");
   scx::platform::run(**window, app);
 
   return app.exit_code();

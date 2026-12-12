@@ -29,6 +29,12 @@ struct FrameResult {
   std::optional<gpu::Image> image;
 };
 
+/** The font and the JS app of a scene. They need no GPU, so they load while the GPU starts. */
+struct SceneParts {
+  text::FontEngine font;
+  std::unique_ptr<js_app::JsApp> app;
+};
+
 /** The farthest each moving thing went, to show it never left its content. */
 struct Observed {
   double playhead = 0;
@@ -47,8 +53,11 @@ struct Observed {
  */
 class Stress {
  public:
-  static std::expected<std::unique_ptr<Stress>, std::string> create(
-      const Options& options, std::unique_ptr<gpu::Renderer> renderer);
+  /** Loads the font and the bundle. Call it while the GPU worker runs (D-42). */
+  static std::expected<SceneParts, std::string> load_scene(const Options& options);
+  /** The scene from its parts and a renderer. */
+  static std::unique_ptr<Stress> create(const Options& options,
+                                        std::unique_ptr<gpu::Renderer> renderer, SceneParts parts);
 
   Stress(const Stress&) = delete;
   Stress& operator=(const Stress&) = delete;
