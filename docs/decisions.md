@@ -215,3 +215,7 @@ These fill in what the plan's section 2 left open. Plan section 2 "Wire details 
   - **Both backends win on shipped size** (16.87 MB in 3 files, against 39.65 MB).
   - **Idle is a tie:** zero CPU and zero presents for both.
   - **Launch time is lost by a lot:** Rune's default draws its first frame with its CPU renderer and shows the label about 23 ms after start. scx needs 179 ms on D3D11 and 273 ms on D3D12.
+
+**D-41. Direct3D 11 is the default on Windows, and launch work starts with GPU startup.** (2026-12-11)
+- **Default backend:** D3D11. It drew the same pixels as D3D12 while using half the memory, and it launched faster on the RTX 5070 Ti (D-40). D3D12 stays available through `SCX_GPU_BACKEND=d3d12` and `GpuOptions`. Still to check: an Intel integrated GPU, where Rune's published ladder shows D3D12 as the cheaper API. If our own measurement there agrees, the default may become a per-adapter choice.
+- **Launch time:** we first profile and cut GPU startup. That covers device creation, shader compilation, pipeline creation, the font load and the first present, using cached compiled shaders and a background start where that is safe. Drawing a first frame on the CPU, as Rune does, is decided later from those measurements. Rejected for now: building a CPU rasterizer straight away, and accepting the launch loss.
