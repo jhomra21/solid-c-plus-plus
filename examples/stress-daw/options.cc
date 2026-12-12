@@ -63,7 +63,7 @@ Done set_rescale_after(Options& options, std::string_view value) {
   const auto frame = parse_number<std::uint32_t>(value);
 
   if (!frame) return std::unexpected("--rescale-after expects a frame number");
-  options.rescale_after = *frame;
+  options.rescale_after = frame;
 
   return {};
 }
