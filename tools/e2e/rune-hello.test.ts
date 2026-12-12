@@ -1,6 +1,6 @@
 /**
  * End-to-end test of examples/rune-hello against Rune's own captures of its hello example
- * (artifacts/bench/rune/hello-{default,on}-x{1,2}.png and .tree.json), and of the draw-on-demand loop.
+ * (tools/e2e/fixtures/rune-hello/hello-{default,on}-x{1,2}.png and .tree.json), and of the draw-on-demand loop.
  *
  * Ways this can fail, written before the code (D-18), and the check that catches each:
  *
@@ -31,7 +31,7 @@ import type { Image, Pixel } from "./png.ts";
 
 const TIMEOUT_MS = 60_000;
 const ARTIFACT_DIR = join("artifacts", "e2e", "rune-hello");
-const RUNE_DIR = join("artifacts", "bench", "rune");
+const RUNE_DIR = join("tools", "e2e", "fixtures", "rune-hello");
 const BACKGROUND: Pixel = [18, 19, 20, 255];
 
 const SCENES = [
@@ -277,7 +277,10 @@ describe("rune-hello draws on demand", () => {
   }, TIMEOUT_MS);
 });
 
-describe("rune-hello backends", () => {
+// The backend switch picks between Direct3D 11 and 12, which exist only on Windows (Metal is the only macOS backend).
+const describeOnWindows = process.platform === "win32" ? describe : describe.skip;
+
+describeOnWindows("rune-hello backends", () => {
   async function snapWith(environment: Record<string, string>, name: string): Promise<{ result: Run; image: Image | undefined }> {
     const path = join(ARTIFACT_DIR, name);
 
