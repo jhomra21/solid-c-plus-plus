@@ -89,16 +89,19 @@ class HostBridge {
   bool has_dispatch() const { return dispatch_ != nullptr; }
 
  private:
-  using Method = Result<Value> (HostBridge::*)(std::span<const Value> args);
-
   HostBridge(Runtime& runtime, tree::Document& document, BridgeHooks hooks);
 
   Result<void> define_all();
+  using Method = Result<Value> (HostBridge::*)(std::span<const Value> args);
+  using ConstMethod = Result<Value> (HostBridge::*)(std::span<const Value> args) const;
+
   HostFunction bind(Method method);
+  HostFunction bind(ConstMethod method);
+  static Result<HostBridge*> live(const std::weak_ptr<HostBridge*>& anchor);
   Result<void> check_views() const;
   Result<Value> buffers(std::span<const Value> args);
   Result<Value> flush_chunk(std::span<const Value> args);
-  Result<Value> request_frame(std::span<const Value> args);
+  Result<Value> request_frame(std::span<const Value> args) const;
   Result<Value> measure(std::span<const Value> args);
   Result<Value> on_dispatch(std::span<const Value> args);
   Result<Object> view_of(std::span<std::byte> memory, Object& cache);

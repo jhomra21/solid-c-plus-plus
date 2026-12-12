@@ -87,14 +87,13 @@ class Session {
   HostBridge& bridge() { return *bridge_; }
 
  private:
-  Session(Runtime& runtime, tree::Document& document) : runtime_(&runtime), document_(&document) {}
+  explicit Session(Runtime& runtime) : runtime_(&runtime) {}
 
   void record_error(std::string stage, const Error& error);
   void run_frame_hook();
   bool drain(std::string stage);
 
   Runtime* runtime_;
-  tree::Document* document_;
   std::unique_ptr<HostBridge> bridge_;
   std::vector<Report> reports_;
   std::size_t error_count_ = 0;

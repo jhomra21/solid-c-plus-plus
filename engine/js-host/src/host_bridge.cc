@@ -93,36 +93,55 @@ Result<std::unique_ptr<HostBridge>> HostBridge::install(Runtime& runtime, tree::
   return bridge;
 }
 
+Result<HostBridge*> HostBridge::live(const std::weak_ptr<HostBridge*>& anchor) {
+  const std::shared_ptr<HostBridge*> strong = anchor.lock();
+
+  if (!strong || *strong == nullptr) return fail("the host bridge was destroyed");
+  HostBridge* self = *strong;
+
+  if (self->busy_)
+    return fail("the host bridge is busy: a call arrived while the engine was applying a batch");
+
+  return self;
+}
+
 HostFunction HostBridge::bind(Method method) {
   return [weak = std::weak_ptr<HostBridge*>(anchor_),
           method](std::span<const Value> args) -> Result<Value> {
-    const std::shared_ptr<HostBridge*> strong = weak.lock();
+    const Result<HostBridge*> self = live(weak);
 
-    if (!strong || *strong == nullptr) return fail("the host bridge was destroyed");
-    HostBridge& self = **strong;
+    if (!self) return std::unexpected(self.error());
 
-    if (self.busy_)
-      return fail("the host bridge is busy: a call arrived while the engine was applying a batch");
+    return ((*self)->*method)(args);
+  };
+}
 
-    return (self.*method)(args);
+HostFunction HostBridge::bind(ConstMethod method) {
+  return [weak = std::weak_ptr<HostBridge*>(anchor_),
+          method](std::span<const Value> args) -> Result<Value> {
+    const Result<HostBridge*> self = live(weak);
+
+    if (!self) return std::unexpected(self.error());
+
+    return ((*self)->*method)(args);
   };
 }
 
 Result<void> HostBridge::define_all() {
   const Object host = runtime_->make_object();
 
-  const std::pair<std::string_view, Method> functions[] = {
-      {"buffers", &HostBridge::buffers},
-      {"flushChunk", &HostBridge::flush_chunk},
-      {"requestFrame", &HostBridge::request_frame},
-      {"measure", &HostBridge::measure},
-      {"onDispatch", &HostBridge::on_dispatch},
+  const std::pair<std::string_view, HostFunction> functions[] = {
+      {"buffers", bind(&HostBridge::buffers)},
+      {"flushChunk", bind(&HostBridge::flush_chunk)},
+      {"requestFrame", bind(&HostBridge::request_frame)},
+      {"measure", bind(&HostBridge::measure)},
+      {"onDispatch", bind(&HostBridge::on_dispatch)},
   };
 
-  for (const auto& [name, method] : functions) {
-    const Object function = runtime_->make_function(std::string(name), bind(method));
+  for (const auto& [name, function] : functions) {
+    const Object object = runtime_->make_function(std::string(name), function);
 
-    if (auto set = runtime_->set_property(host, name, Value::object(function)); !set) return set;
+    if (auto set = runtime_->set_property(host, name, Value::object(object)); !set) return set;
   }
 
   return runtime_->set_property(runtime_->global(), kHostGlobal, Value::object(host));
@@ -212,7 +231,7 @@ Result<Value> HostBridge::flush_chunk(std::span<const Value> /*args*/) {
   return Value::boolean(document_->flush_chunk(document_->buffer()));
 }
 
-Result<Value> HostBridge::request_frame(std::span<const Value> /*args*/) {
+Result<Value> HostBridge::request_frame(std::span<const Value> /*args*/) const {
   if (hooks_.request_frame) hooks_.request_frame();
 
   return Value();

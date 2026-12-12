@@ -72,7 +72,7 @@ Result<std::unique_ptr<Session>> Session::create(Runtime& runtime, tree::Documen
   auto bridge = HostBridge::install(runtime, document, std::move(hooks));
 
   if (!bridge) return std::unexpected(std::move(bridge.error()));
-  std::unique_ptr<Session> session(new Session(runtime, document));
+  std::unique_ptr<Session> session(new Session(runtime));
 
   session->bridge_ = std::move(*bridge);
 
