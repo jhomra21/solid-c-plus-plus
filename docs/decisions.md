@@ -315,3 +315,25 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - **Cull per node in paint.** Skip a node's own drawing when its absolute box (parent offset, rect, `translate`, text ink bounds) is entirely outside the window. Keep walking its children, so children that overflow it or are translated into view still draw. Culling whole subtrees, and reusing GPU instance buffers across frames, wait for measurements after this.
 - **Research:** `plans/research/text-cache-culling.md` covers Rune (source at 3b47d28), Zed GPUI, egui, cosmic-text/Iced, Skia, Blink, WebRender, Flutter and Slint. Rune keys its shaped-layout cache on text, style, scale and wrap width; it invalidates by a text epoch, purges glyphs on a scale change, and paint sets a per-node `visible` flag from the clip.
 - **Frame-time limits are checked against the frame's own work:** JS, apply, layout, paint, GPU record and submit. Excluded is the wait for the screen (acquire, present, vsync), which is reported next to it. This follows Rune's perf monitor, which puts `DisplayLink`, `Acquire` and `Present` in a separate "Pacing" group (`crates/rune-perf-monitor/src/stages.rs`). It also follows the user's request to do as Rune does. Rejected: checking the full frame with vsync off.
+
+**D-47. M4b: a V8 startup snapshot of the shared Solid runtime, kept for now.** (2026-12-12)
+- **Bundle split:** the bundle is split in two. `scx-solid-runtime.js` holds Solid and the `@scx/solid` renderer and has no host access. Each app is a small separate script.
+- **Snapshot tool:** the build tool `scx-js-snapshot`, built on the prebuilt `v8_monolith`, writes `scx-solid-runtime.snapshot` (593 KB) next to the bundle. The app's own script and `render()` run after the snapshot loads, because they touch native buffers. Rejected:
+  - stubbing the host and snapshotting the whole bundle;
+  - embedding the blob in the executable;
+  - a lazy snapshot (488 KB, but no faster).
+- **Our own header on the blob:** it records the build id, the external-reference ABI number, a hash of the source script and a hash of the blob's contents. We added it because V8 aborts the process when a snapshot comes from another build, and it accepts a stale code cache when the edited script has the same length.
+- **Fallback:** a missing file means a silent fallback to evaluating the script. A refused or damaged file falls back with a `startup_image_refused` warning. `SCX_JS_STARTUP=snapshot|code-cache|none` picks the mode (the default is `snapshot`). The code cache is built and tested, but not shipped by default.
+- **Known limit:** V8 cannot detect damage inside a blob whose checksum matches. Our hash covers disk damage and truncation.
+- **ABI number:** the external-reference table is empty at ABI 1. The number must change whenever a native function is added to the snapshotted context.
+- **Windows results (win-release, RTX 5070 Ti; median of 20 launches to the first frame, no snapshot against snapshot):**
+
+  | App | No snapshot | Snapshot |
+  | --- | --- | --- |
+  | rune-hello-solid | 136.5 ms | 136.2 ms |
+  | hello-solid | 162.5 ms | 162.0 ms |
+  | stress-daw | 282.6 ms | 276.4 ms |
+
+  The snapshot saves about 1 ms of JS time, which the GPU startup running alongside hides. It costs about 0.6 MB of memory and adds 0.56 MB to the shipped size.
+- **150 ms limit:** `rune-hello-solid` passes. `hello-solid` and `stress-daw` fail because they start the GPU without the worker thread from D-42 (`hello-solid`), or start it late (`stress-daw`). JS is not the cause.
+- **User's choice:** keep the snapshot, measure it on the Mac, and decide again in the spike report with both platforms' numbers. Rejected: dropping it now, and keeping it without the Mac check.
