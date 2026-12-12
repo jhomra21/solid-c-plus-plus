@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.28)
 
+# CMake 3.28's link-line rules repeat static libraries for linkers that need it, and ld64 warns
+# "ignoring duplicate libraries" for each repeat. CMP0156 (3.29) de-duplicates for linkers that do not need it.
+if(POLICY CMP0156)
+  cmake_policy(SET CMP0156 NEW)
+endif()
+
 project(scx LANGUAGES CXX)
 
 if(APPLE)
