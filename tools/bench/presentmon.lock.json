@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "version": "2.6.1",
+  "url": "https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe",
+  "sha256": "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a",
+  "note": "GameTechDev/PresentMon v2.6.1 (published 2026-12-04), console application. The SHA-256 equals the digest GitHub publishes for the asset, and the file carries a valid Authenticode signature from Intel Corporation. It needs an ETW session: run as administrator or as a member of 'Performance Log Users'. The binary is cached in artifacts/bench/tools/ (git-ignored)."
+}

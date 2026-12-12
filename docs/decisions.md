@@ -182,3 +182,22 @@ These fill in what the plan's section 2 left open. Plan section 2 "Wire details 
 - **Reporting:** every result, wins and losses alike.
 - **Candidate win:** memory on NVIDIA. Dawn has a Direct3D 11 backend, which Rune's wgpu lacks, and Rune's own README estimates that Direct3D 11 would cut its hello on an RTX 3080 Ti from 69.6 MB to about 36 MB.
 - **Known gap:** idle CPU needs on-demand redraw first; our loop currently presents every vsync.
+
+**D-39. Benchmark harness and the first baseline (Windows, RTX 5070 Ti).** (2026-12-11)
+- **Harness:** `tools/bench` measures from outside the app, so neither app has any measuring code in it.
+  - Memory is the private working set, read 8 s after start, the way Rune's `hello-floor/measure.ps1` reads it.
+  - Launch time comes from PresentMon (pinned and hash-checked), from process creation to the first frame on screen.
+  - Idle CPU is the process CPU time over 10 s.
+  - Binary size counts every shipped file.
+- **Launch-time gap:** Rune's default `hello` draws its first frames with its CPU renderer (`RUNE_CPU_FIRST=auto`) and moves to the GPU later. PresentMon sees only GPU presents, so Rune's default launch time is unknown for now. `RUNE_CPU_FIRST=off` is measured and labeled. To compare launch times fairly, Rune's default path will get an external method: sampling the window's pixels.
+- **Baseline:** the medians below are not yet a fair comparison: scx ran `hello-window` at 800x500 points, against Rune's `hello` window at 420x400 points.
+
+  | | Rune hello | scx hello-window |
+  | --- | --- | --- |
+  | Private working set (MB) | 56.6 | 91.9 |
+  | GPU dedicated memory (MB) | 31.8 | 58.9 |
+  | Idle CPU (CPU ms per s) | 0 | 68.7 |
+  | Presents in 10 s idle | 0 | 1652 |
+  | Shipped size (MB) | 39.65 (1 file) | 30.3 (4 files) |
+  | Launch to first frame (ms) | 234 GPU-first | 346 |
+- **Mac:** Rune's `hello` uses 26 MB phys_footprint, and its stripped binary is 34.4 MiB.

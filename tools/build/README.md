@@ -18,6 +18,10 @@ The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: 
 
 On Windows the wrapper finds Visual Studio with `vswhere`, runs `vcvars64.bat` once and gives that environment to CMake, Ninja and clang-tidy (`msvc.ts`). It needs CMake 4.4 or newer: it tries `SCX_CMAKE`, then `PATH`, then `C:\Program Files\CMake\bin\cmake.exe`, and takes the first that is new enough. Visual Studio's bundled CMake is older and is skipped.
 
+## Benchmarks
+
+`bun run bench` and `bun run bench:compare` measure an executable against Rune (D-38): see [tools/bench/README.md](../bench/README.md).
+
 ## Dependencies
 
 `deps.lock.json` pins each dependency by version, URL and SHA-256. `scx_dependency(<name>)` in `cmake/Deps.cmake` downloads it, checks the hash and fails with a message on a mismatch. A new entry needs the hash of the file as published: download it once, run `sha256sum`, and review it before you commit.
