@@ -263,3 +263,32 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Against Rune `hello`:** the Solid version uses less memory (19.4 against 56.5 MB) and launches faster than Rune's GPU-first path (150 against 214 ms). It loses on shipped size (45.19 against 39.65 MB) and on launch against Rune's CPU first frame (23 ms).
 - **Not handled yet:** infinite loops and out-of-memory are recorded, not handled. A watchdog comes later.
 - **macOS (added later the same day):** V8 links with no extra system libraries or frameworks. ld64 loads only one of the two `zone_info_source` members, so the Abseil trim is needed on Windows only; revisit it if a future V8 or Dawn makes ld64 load both. On Metal, both Solid examples match their C++ twins. Stripped `mac-release` executables: `scx-rune-hello` 8.5 MB, `scx-rune-hello-solid` 42.8 MB. Rune's stripped `hello` is 34.4 MB.
+
+**D-44. M3b: JavaScriptCore as the comparison backend on macOS, and V8 stays.** (2026-12-12)
+- **Backend choice:** one build per engine, chosen by the CMake option `SCX_JS_BACKEND` (`v8`, the default, or `jsc`; presets `mac-debug-jsc`, `mac-release-jsc`, `spike-jsc`). `scx-js-jsc` is built on every Mac build so lint sees it, and Windows never touches it. Rejected: a runtime switch, which would link both engines into every binary.
+- **Shared interface:** executables call `scx::js::backend` functions (`engine/js/include/scx/js/backend.h`) and never name an engine. `scx-js-run` moved to `engine/js-run`. `Runtime::inspectable()` is new.
+- **JavaScriptCore limits, worked around in `scx-js-jsc`:**
+  - JavaScriptCore drains promise reactions itself when the outermost API call returns, and the C API cannot hold them back. The backend defines `queueMicrotask` over its own queue and drains that in frame order. Promise reactions run one step earlier than on V8.
+  - The C API has no heap limit. `--max-heap-mb` uses a watchdog thread that polls `phys_footprint` and exits with status 70, like V8. It limits the process, not the JS heap.
+  - Unhandled rejections use the private `JSGlobalContextSetUnhandledRejectionCallback`. This is acceptable only because JavaScriptCore is not shipped; an E2E case fails if a later macOS removes it. Rejected: not detecting unhandled rejections on JavaScriptCore.
+  - Detaching a buffer uses `ArrayBuffer.prototype.transfer(0)`. Strings use our own UTF-8/UTF-16 conversion, because `JSStringCreateWithUTF8CString` stops at NUL.
+- **E2E:** every JS test file runs on both engines on macOS. The failure list gained items 12 to 17 (non-Error exceptions, value lifetime, buffer release after free, microtasks that never drain, unhandled rejections, string conversion).
+- **Comparison (M3 Pro, release, busy machine; full tables in `plans/m3b-jsc-comparison.md`), rune-hello-solid V8 against JavaScriptCore:**
+  - JS time per frame, p50/p95/p99: 5.7/23.2/77.0 against 29.6/43.6/83.7 us.
+  - Start to first frame, median of 20: 150.6 against 134.1 ms. Almost all of the difference is loading the 44 MB V8 binary before `main` (34.5 against 9.3 ms).
+  - Footprint at 8 s: 34.8 against 35.9 MB. Peak is about 220 MB for both and for the C++ twin, so it comes from the GPU stack.
+  - Stripped size: 44.06 against 8.99 MB. JavaScriptCore ships with macOS.
+- **Decision rule outcome: V8 stays.** Its p95 is better, not 15% worse, and JavaScriptCore wins startup only, not p99 or memory. Open: V8 is at the 150 ms startup line and not proven under it (the limit assumes a snapshot, which does not exist yet), and the 150 MB memory limit needs the M4 stress scene.
+- **Devtools:** V8's inspector is in the pinned build, but our host does not serve it yet (Phase 3). JavaScriptCore is reachable from Safari through `JSGlobalContextSetInspectable` (`SCX_INSPECTABLE=1`, `--inspectable`), macOS only. Attaching Safari was not tried.
+- **macOS bench backend:** a native helper `scx-bench-mac` samples pixels for launch (ScreenCaptureKit permission was already granted on this Mac). It reads memory as `phys_footprint` and its lifetime peak through `proc_pid_rusage` via `bun:ffi`. Rejected: a script-only backend, which cannot read `phys_footprint`.
+- **bench:compare on the Mac (420x400 pt):**
+
+  | | Footprint 8 s | Peak | Launch | Idle CPU | Shipped |
+  | --- | --- | --- | --- | --- | --- |
+  | Rune hello | 25.5 MB | 148.6 MB | 154.8 ms | 0.16 ms/s | 36.1 MB stripped |
+  | scx rune-hello | 31.2 MB | 215.6 MB | 169.2 ms | 0.02 ms/s | 12.5 MB |
+  | scx rune-hello-solid V8 | 34.8 MB | 219.3 MB | 301.9 ms | 0.01 ms/s | 60.55 MB |
+  | scx rune-hello-solid JavaScriptCore | 35.9 MB | 219.9 MB | 158.7 ms | 0.13 ms/s | 12.75 MB |
+
+  Not yet explained: V8's 302 ms pixel launch is twice its 151 ms startup trace.
+- **Known V8 risk:** `new ArrayBuffer(2**45)` kills the process (exit 133, a V8 fatal check), not a catchable error. The watchdog work must cover it.
