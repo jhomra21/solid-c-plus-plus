@@ -6,6 +6,7 @@
 
 export {
   applyRef,
+  bindLive,
   createComponent,
   createElement,
   createTextNode,

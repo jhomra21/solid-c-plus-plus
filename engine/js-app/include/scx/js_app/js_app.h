@@ -91,12 +91,15 @@ class JsApp {
 
   std::size_t error_count() const;
 
+  /** Time inside the JS engine so far: calls made by call(), scripts, the frame hook, drains. */
+  std::chrono::nanoseconds js_time() const { return session_->js_time() + call_time_; }
+  /** Entries into the JS engine so far; see Session::js_entries(). */
+  std::uint64_t js_entries() const { return session_->js_entries() + call_entries_; }
+
  private:
   JsApp(AppOptions options, std::unique_ptr<js::Runtime> runtime);
 
   void print_reports();
-  std::chrono::nanoseconds js_time() const { return session_->js_time() + call_time_; }
-
   AppOptions options_;
   std::unique_ptr<js::Runtime> runtime_;
   tree::Document document_;
@@ -105,6 +108,7 @@ class JsApp {
   std::unique_ptr<js_host::Session> session_;
   std::size_t call_errors_ = 0;
   std::chrono::nanoseconds call_time_{0};
+  std::uint64_t call_entries_ = 0;
 };
 
 }  // namespace scx::js_app

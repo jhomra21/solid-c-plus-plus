@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -104,6 +105,11 @@ std::uint32_t padded_row_bytes(std::uint32_t width) {
   return (row + kRowAlignment - 1) / kRowAlignment * kRowAlignment;
 }
 
+std::int64_t nanoseconds_between(std::chrono::steady_clock::time_point from,
+                                 std::chrono::steady_clock::time_point to) {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
+}
+
 struct MapRequest {
   bool done = false;
   WGPUMapAsyncStatus status = WGPUMapAsyncStatus_Error;
@@ -117,6 +123,7 @@ struct Renderer::Impl {
   DynamicBuffer rect_buffer;
   DynamicBuffer glyph_buffer;
   PixelSize configured;
+  RenderTiming timing;
 
   std::expected<WGPUSurfaceTexture, std::string> acquire(PixelSize size) const;
   /** The window's next texture, or a fresh offscreen texture when there is no surface. */
@@ -328,12 +335,30 @@ BufferHandle Renderer::Impl::copy_to_readback(WGPUCommandEncoder encoder, WGPUTe
   return readback;
 }
 
+namespace {
+
+/** Presents the window's frame and returns how long the call took; offscreen it does nothing. */
+std::int64_t present_surface(const GpuDevice& gpu, std::chrono::steady_clock::time_point since) {
+  if (!gpu.surface) return 0;
+  wgpuSurfacePresent(gpu.surface.get());
+
+  return nanoseconds_between(since, std::chrono::steady_clock::now());
+}
+
+}  // namespace
+
 std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Scene& scene,
                                                                        bool capture) {
   const PixelSize size = scene.viewport;
 
+  timing = {};
+
   if (size.width == 0 || size.height == 0) return std::optional<Image>{};
+  const auto frame_start = std::chrono::steady_clock::now();
   auto target_texture = target(size);
+  const auto acquired = std::chrono::steady_clock::now();
+
+  timing.acquire_ns = nanoseconds_between(frame_start, acquired);
 
   if (!target_texture) return std::unexpected(target_texture.error());
   const TextureHandle& texture = *target_texture;
@@ -360,12 +385,17 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
 
   const CommandBufferHandle commands(wgpuCommandEncoderFinish(encoder.get(), nullptr));
   WGPUCommandBuffer submitted = commands.get();
+  const auto recorded = std::chrono::steady_clock::now();
 
+  timing.record_ns = nanoseconds_between(acquired, recorded);
   wgpuQueueSubmit(gpu.queue.get(), 1, &submitted);
 
+  const auto submitted_at = std::chrono::steady_clock::now();
+
+  timing.submit_ns = nanoseconds_between(recorded, submitted_at);
   startup::mark("gpu_submitted");
 
-  if (gpu.surface) wgpuSurfacePresent(gpu.surface.get());
+  timing.present_ns = present_surface(gpu, submitted_at);
   startup::mark("present_returned");
 
   if (startup::enabled() && gpu.cache) startup::tag("shader_cache", gpu.cache->summary());
@@ -504,6 +534,8 @@ std::expected<std::optional<Image>, std::string> Renderer::render(const Scene& s
                                                                   bool capture) {
   return impl_->frame(scene, capture);
 }
+
+const RenderTiming& Renderer::last_timing() const { return impl_->timing; }
 
 std::string Renderer::first_error() const { return impl_->gpu.errors->first(); }
 

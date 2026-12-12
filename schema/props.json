@@ -324,6 +324,32 @@
       "doc": "Height of a line of text in points. Unset means the font's ascent plus descent."
     },
     {
+      "name": "translate_x",
+      "id": 39,
+      "kind": "f32",
+      "layout": false,
+      "doc": "Paint-only horizontal shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0.",
+      "default": 0
+    },
+    {
+      "name": "translate_y",
+      "id": 40,
+      "kind": "f32",
+      "layout": false,
+      "doc": "Paint-only vertical shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0.",
+      "default": 0
+    },
+    {
+      "name": "fill_level",
+      "id": 41,
+      "kind": "f32",
+      "min": 0,
+      "max": 1,
+      "layout": false,
+      "doc": "Paint-only fraction of the element's height that its fill covers, measured from the bottom: a level meter. Default 1.",
+      "default": 1
+    },
+    {
       "name": "key",
       "id": 36,
       "kind": "str",

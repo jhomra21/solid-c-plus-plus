@@ -63,6 +63,16 @@ ApplyResult Document::drop(ApplyResult result) {
 }
 
 ApplyResult Document::apply() {
+  const auto started = std::chrono::steady_clock::now();
+  ApplyResult result = apply_batch();
+
+  apply_time_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now() - started);
+
+  return result;
+}
+
+ApplyResult Document::apply_batch() {
   if (chunk_error_.reason != Reason::kNone) {
     return drop({
         .reason = chunk_error_.reason,

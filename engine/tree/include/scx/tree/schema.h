@@ -200,10 +200,13 @@ enum class PropId : std::uint8_t {
   kFontSize = 35,
   kFontWeight = 37,
   kLineHeight = 38,
+  kTranslateX = 39,
+  kTranslateY = 40,
+  kFillLevel = 41,
   kKey = 36,
 };
 
-inline constexpr std::uint32_t kPropIdLimit = 39;
+inline constexpr std::uint32_t kPropIdLimit = 42;
 
 enum class PropKind : std::uint8_t {
   kF32,
@@ -294,7 +297,7 @@ struct PropInfo {
   std::string_view group;
 };
 
-inline constexpr std::array<PropInfo, 38> kPropInfos = {
+inline constexpr std::array<PropInfo, 41> kPropInfos = {
     {
         {
             .id = PropId::kWidth,
@@ -736,6 +739,42 @@ inline constexpr std::array<PropInfo, 38> kPropInfos = {
             .min = 0.0F,
             .max = kNoLimit,
             .default_f32 = 0.0F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kTranslateX,
+            .name = "translate_x",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kTranslateY,
+            .name = "translate_y",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kFillLevel,
+            .name = "fill_level",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 1.0F,
             .default_u32 = 0,
             .names = {},
             .group = "",

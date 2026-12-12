@@ -201,6 +201,17 @@ function setProperty<T>(node: SceneNode, name: string, value: T): void {
   setDirectProp(node, name, value as PropValue);
 }
 
+/**
+ * Ties a paint prop of the node to a live slot: from now on the engine paints slot * scale + offset
+ * for it, every frame, with no op and no JS call. Layout props are refused by the engine's decoder
+ * (the batch is dropped and reported), because a slot write does not run layout. Use it from a
+ * ref: `ref={(node) => bindLive(node, "fillLevel", 3)}`.
+ */
+export function bindLive(node: SceneNode, prop: string, slot: number, scale = 1, offset = 0): void {
+  if (node.kind === "text-node" || node.kind === "marker") throw new TypeError("bindLive expects an element");
+  touched().writer.bindLive(node.id, propInfo(prop).id, slot, scale, offset);
+}
+
 const renderer = createRenderer<SceneNode>({
   createElement,
   createTextNode,

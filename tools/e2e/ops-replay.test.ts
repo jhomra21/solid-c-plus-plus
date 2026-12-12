@@ -176,7 +176,8 @@ const CASES: readonly Case[] = [
   rejected("negative-width", "24", "bad_value", (batch) => batch.setF32(BOX, Prop.width, -1)),
   rejected("enum-past-last-name", "24", "bad_value", (batch) => batch.setU32(BOX, Prop.flexDirection, 9)),
   rejected("unknown-event-bits", "25", "bad_event_mask", (batch) => batch.listen(BOX, EventBit.layout * 2)),
-  rejected("live-slot-past-table", "26", "bad_slot", (batch) => batch.bindLive(BOX, Prop.width, LIMITS.maxLiveSlots, 1, 0)),
+  rejected("live-slot-past-table", "26", "bad_slot", (batch) => batch.bindLive(BOX, Prop.radius, LIMITS.maxLiveSlots, 1, 0)),
+  rejected("live-binding-a-layout-prop", "31", "prop_type_mismatch", (batch) => batch.bindLive(BOX, Prop.width, 3, 1, 0)),
   rejected("unknown-command", "27", "bad_command", (batch) => batch.command(BOX, 99)),
   rejected("string-length-past-arena", "28", "string_range", (batch) => batch.createTextAt(nodeId(7), 0, 10)),
   rejected("string-offset-past-arena", "28", "string_range", (batch) => batch.createTextAt(nodeId(7), 0xfffffff0, 32)),
@@ -219,7 +220,7 @@ const GOOD: readonly Good[] = [
     records: [
       new OpBatch()
         .listen(BOX, EventBit.press | EventBit.pointerDown)
-        .bindLive(BOX, Prop.width, 3, 2, 1)
+        .bindLive(BOX, Prop.radius, 3, 2, 1)
         .animate(BOX, Prop.width, 80, 1)
         .command(BOX, Command.focus)
         .commit(2)

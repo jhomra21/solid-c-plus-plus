@@ -48,6 +48,9 @@ export type Style = {
   fontSize?: number;
   fontWeight?: number;
   lineHeight?: number;
+  translateX?: number;
+  translateY?: number;
+  fillLevel?: number;
 };
 
 /** Fails to compile when the schema gains a prop that Style does not have. */

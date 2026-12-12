@@ -23,7 +23,7 @@ struct ApplyStats {
   std::uint32_t commits = 0;
   /** LISTEN: the mask is stored on the node. Events arrive with the event buffer (M3). */
   std::uint32_t listens = 0;
-  /** BIND_LIVE: the binding is stored. Sampling live slots arrives with M4. */
+  /** BIND_LIVE: the binding is stored, and paint reads the slot every frame. */
   std::uint32_t live_bindings = 0;
   /** ANIMATE: validated, then ignored. There is no motion engine before Phase 4. */
   std::uint32_t animates_ignored = 0;

@@ -40,7 +40,7 @@ class PropStore {
   std::vector<std::pair<PropId, std::string>> strings_;
 };
 
-/** A BIND_LIVE binding. Stored in M2; the engine samples live slots from M4 on. */
+/** A BIND_LIVE binding: paint replaces the prop's value with slot * scale + offset. */
 struct LiveBinding {
   PropId prop = PropId::kWidth;
   std::uint32_t slot = 0;

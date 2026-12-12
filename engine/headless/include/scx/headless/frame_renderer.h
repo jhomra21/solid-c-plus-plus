@@ -22,6 +22,14 @@ struct FrameSpec {
   bool capture = false;
 };
 
+/** Where the last draw() spent its time, in nanoseconds. */
+struct FrameTimes {
+  std::int64_t layout_ns = 0;
+  std::int64_t paint_ns = 0;
+  /** The atlas upload (when the atlas changed) and the whole of Renderer::render. */
+  std::int64_t render_ns = 0;
+};
+
 /**
  * Layout, paint, atlas upload and render for one document. Windowed and offscreen frames both go
  * through here, so a snapshot shows what a window shows. The three objects are borrowed and must
@@ -35,11 +43,15 @@ class FrameRenderer {
   /** The captured image, or an empty optional when `capture` was off. */
   std::expected<std::optional<gpu::Image>, std::string> draw(const FrameSpec& spec);
 
+  /** The time split of the most recent draw(). */
+  const FrameTimes& last_times() const { return times_; }
+
  private:
   tree::Document* document_;
   text::FontEngine* font_;
   gpu::Renderer* renderer_;
   std::uint64_t atlas_version_ = 0;
+  FrameTimes times_;
 };
 
 /** The device size of a logical size: each side rounded to whole pixels, at least one. */

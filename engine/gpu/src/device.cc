@@ -393,6 +393,26 @@ bool pump_events(WGPUInstance instance, const bool& done, int timeout_ms) {
   return true;
 }
 
+namespace {
+
+/**
+ * Fifo (vsync) unless SCX_PRESENT_MODE names another: "mailbox" or "immediate". A benchmark that
+ * wants the cost of a frame without the wait for the display uses one of those; every other run
+ * keeps Fifo (D-31).
+ */
+WGPUPresentMode present_mode() {
+  const char* named = std::getenv("SCX_PRESENT_MODE");
+  const std::string_view mode = named == nullptr ? std::string_view() : std::string_view(named);
+
+  if (mode == "immediate") return WGPUPresentMode_Immediate;
+
+  if (mode == "mailbox") return WGPUPresentMode_Mailbox;
+
+  return WGPUPresentMode_Fifo;
+}
+
+}  // namespace
+
 void configure_surface(const GpuDevice& gpu, PixelSize size) {
   if (!gpu.surface) return;
 
@@ -411,7 +431,7 @@ void configure_surface(const GpuDevice& gpu, PixelSize size) {
   config.width = size.width;
   config.height = size.height;
   config.alphaMode = gpu.alpha_mode;
-  config.presentMode = WGPUPresentMode_Fifo;
+  config.presentMode = present_mode();
   wgpuSurfaceConfigure(gpu.surface.get(), &config);
   startup::mark("gpu_surface_configured");
 }

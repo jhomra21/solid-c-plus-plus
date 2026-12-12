@@ -1,5 +1,6 @@
 #include "scx/tree/paint.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -9,15 +10,16 @@ namespace {
 
 class Painter {
  public:
-  Painter(const Tree* tree, text::FontEngine* font, float scale, gpu::Scene* scene)
-      : tree_(tree), font_(font), scale_(scale), scene_(scene) {}
+  Painter(const Tree* tree, const LiveSlots* live, text::FontEngine* font, float scale,
+          gpu::Scene* scene)
+      : tree_(tree), live_(live), font_(font), scale_(scale), scene_(scene) {}
 
   void paint_node(std::uint32_t index, float parent_x, float parent_y) {
     const Node& node = *tree_->node(index);
 
     const Rect box{
-        .x = parent_x + node.rect.x,
-        .y = parent_y + node.rect.y,
+        .x = parent_x + node.rect.x + value(node, PropId::kTranslateX),
+        .y = parent_y + node.rect.y + value(node, PropId::kTranslateY),
         .width = node.rect.width,
         .height = node.rect.height,
     };
@@ -34,13 +36,34 @@ class Painter {
   }
 
  private:
+  /** A prop's number: the live slot it is bound to when there is one, else the prop itself. */
+  float value(const Node& node, PropId prop) const {
+    for (const LiveBinding& binding : node.bindings) {
+      if (binding.prop == prop) return (live_->get(binding.slot) * binding.scale) + binding.offset;
+    }
+
+    return node.props.f32(prop);
+  }
+
   void paint_fill(const Node& node, const Rect& box) {
     const Color color = unpack_rgba8(node.props.u32(PropId::kFill));
+    const float level = std::clamp(value(node, PropId::kFillLevel), 0.0F, 1.0F);
 
-    if (color.a <= 0.0F) return;
+    if (color.a <= 0.0F || level <= 0.0F) return;
 
-    scene_->rects.push_back(
-        {.rect = scaled(box), .radius = node.props.f32(PropId::kRadius) * scale_, .color = color});
+    // The fill covers the bottom part of the box that fill_level says: a meter's bar.
+    const Rect shown{
+        .x = box.x,
+        .y = box.y + (box.height * (1.0F - level)),
+        .width = box.width,
+        .height = box.height * level,
+    };
+
+    scene_->rects.push_back({
+        .rect = scaled(shown),
+        .radius = node.props.f32(PropId::kRadius) * scale_,
+        .color = color,
+    });
     extend_run(gpu::DrawKind::kRects);
   }
 
@@ -96,6 +119,7 @@ class Painter {
   }
 
   const Tree* tree_;
+  const LiveSlots* live_;
   text::FontEngine* font_;
   float scale_;
   gpu::Scene* scene_;
@@ -103,10 +127,10 @@ class Painter {
 
 }  // namespace
 
-gpu::Scene paint(const Tree& tree, text::FontEngine& font, PixelSize viewport, float scale,
-                 const Color& clear) {
+gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font,
+                 PixelSize viewport, float scale, const Color& clear) {
   gpu::Scene scene{.viewport = viewport, .clear = clear};
-  Painter painter(&tree, &font, scale, &scene);
+  Painter painter(&tree, &live, &font, scale, &scene);
 
   painter.paint_node(Tree::root_index(), 0, 0);
 

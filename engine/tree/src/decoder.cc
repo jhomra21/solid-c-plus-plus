@@ -50,6 +50,9 @@
 //  Atomicity (every item above)
 //  30. a bad op after good ones in the same batch       -> the good ones are rolled back: the tree
 //      is byte-for-byte the tree it was before, which the tests check with the tree dump.
+//  31. BIND_LIVE on a layout prop                       -> prop_type_mismatch (paint reads a live
+//      slot, so it can only drive a prop that layout does not read; a bound layout prop would
+//      silently stay at its last op value)
 #include "scx/tree/decoder.h"
 
 #include <array>
@@ -449,6 +452,11 @@ Failure Applier::bind_live(const OpView& op) {
 
   if (info->kind != PropKind::kF32)
     return {Reason::kPropTypeMismatch, "only number props can be bound"};
+
+  if (info->layout) {
+    return {Reason::kPropTypeMismatch,
+            "only paint props can be bound: layout would have to run on every slot write"};
+  }
 
   if (nth(op.args, 2) >= kMaxLiveSlots)
     return {Reason::kBadSlot, "the slot is past the live slot table"};

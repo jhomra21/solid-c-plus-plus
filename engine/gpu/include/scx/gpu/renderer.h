@@ -89,6 +89,22 @@ struct AdapterInfo {
   std::uint32_t device_id = 0;
 };
 
+/**
+ * Where the last render() call spent its time, in nanoseconds. "acquire" and "present" are the two
+ * places a frame can wait for the display (Fifo, D-31): a frame limited by vsync shows it there and
+ * not in "record" or "submit". Offscreen, both are zero.
+ */
+struct RenderTiming {
+  /** Getting the window's next texture. */
+  std::int64_t acquire_ns = 0;
+  /** Building the command buffer: packing and uploading the instances, encoding the pass. */
+  std::int64_t record_ns = 0;
+  /** The queue submit call. */
+  std::int64_t submit_ns = 0;
+  /** The present call. */
+  std::int64_t present_ns = 0;
+};
+
 /** Tightly packed RGBA8, row 0 at the top, no row padding. */
 struct Image {
   PixelSize size;
@@ -141,6 +157,9 @@ class Renderer {
    * captured, including when the window is minimized.
    */
   std::expected<std::optional<Image>, std::string> render(const Scene& scene, bool capture);
+
+  /** The time split of the most recent render() call. */
+  const RenderTiming& last_timing() const;
 
   /** The first GPU validation or device-lost message since creation, or empty. */
   std::string first_error() const;

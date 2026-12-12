@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <vector>
@@ -7,6 +8,7 @@
 #include "scx/text/font_engine.h"
 #include "scx/tree/decoder.h"
 #include "scx/tree/layout.h"
+#include "scx/tree/live_slots.h"
 #include "scx/tree/op_buffer.h"
 #include "scx/tree/op_writer.h"
 #include "scx/tree/tree.h"
@@ -29,6 +31,9 @@ class Document final : public ChunkSink {
   OpBuffer& buffer() { return buffer_; }
   OpWriter& writer() { return writer_; }
   const Tree& tree() const { return tree_; }
+  /** The live slots BIND_LIVE refers to. The engine's own code writes them; paint reads them. */
+  LiveSlots& live_slots() { return live_; }
+  const LiveSlots& live_slots() const { return live_; }
 
   /**
    * Takes the ops written so far as a pending chunk and empties the buffer. They are applied with
@@ -46,6 +51,13 @@ class Document final : public ChunkSink {
    * ids may then disagree with the tree, so a caller treats a rejection as a bug in the writer.
    */
   ApplyResult apply();
+
+  /**
+   * The time spent inside apply() so far, every call counted (a rejected or pending one too). The
+   * difference between two readings is the apply part of the frames between them, and it is the
+   * figure the 10,000-op batch benchmark reads.
+   */
+  std::chrono::nanoseconds apply_time() const { return apply_time_; }
 
   /** The writer's COMMIT followed by apply(). A writer that overflowed drops its batch instead. */
   ApplyResult commit();
@@ -65,11 +77,14 @@ class Document final : public ChunkSink {
  private:
   /** Empties the buffer and the pending chunks after a rejection, and passes the result on. */
   ApplyResult drop(ApplyResult result);
+  ApplyResult apply_batch();
   Rejection check_header() const;
 
   OpBuffer buffer_;
   OpWriter writer_;
   Tree tree_;
+  LiveSlots live_;
+  std::chrono::nanoseconds apply_time_{0};
   Layout layout_;
   std::vector<Chunk> chunks_;
   Rejection chunk_error_;

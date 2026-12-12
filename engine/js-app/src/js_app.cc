@@ -132,6 +132,8 @@ void JsApp::call(std::string_view path) {
   }
 
   const auto started = std::chrono::steady_clock::now();
+
+  ++call_entries_;
   const auto result = runtime_->call(target->second, {});
 
   call_time_ += std::chrono::steady_clock::now() - started;

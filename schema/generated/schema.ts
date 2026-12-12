@@ -91,6 +91,9 @@ export const Prop = {
   fontSize: 35,
   fontWeight: 37,
   lineHeight: 38,
+  translateX: 39,
+  translateY: 40,
+  fillLevel: 41,
   key: 36,
 } as const;
 
@@ -132,6 +135,9 @@ export const PROPS: readonly PropInfo[] = [
   { name: "fontSize", id: 35, kind: "f32", layout: true, min: 1, max: 1024, defaultValue: 14, enumName: null, group: null },
   { name: "fontWeight", id: 37, kind: "f32", layout: true, min: 1, max: 1000, defaultValue: 400, enumName: null, group: null },
   { name: "lineHeight", id: 38, kind: "f32", layout: true, min: 0, max: null, defaultValue: 0, enumName: null, group: null },
+  { name: "translateX", id: 39, kind: "f32", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null },
+  { name: "translateY", id: 40, kind: "f32", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null },
+  { name: "fillLevel", id: 41, kind: "f32", layout: false, min: 0, max: 1, defaultValue: 1, enumName: null, group: null },
   { name: "key", id: 36, kind: "str", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null },
 ];
 

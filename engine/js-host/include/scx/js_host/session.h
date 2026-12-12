@@ -91,6 +91,10 @@ class Session {
    */
   std::chrono::nanoseconds js_time() const { return js_time_; }
 
+  /** How many times the host has entered the JS engine: a script, a call, the frame hook, a
+   * microtask drain. A frame that makes no entry ran no JS, not even an empty hook. */
+  std::uint64_t js_entries() const { return js_entries_; }
+
   Runtime& runtime() { return *runtime_; }
   HostBridge& bridge() { return *bridge_; }
 
@@ -106,6 +110,7 @@ class Session {
   std::vector<Report> reports_;
   std::size_t error_count_ = 0;
   std::chrono::nanoseconds js_time_{0};
+  std::uint64_t js_entries_ = 0;
 };
 
 }  // namespace scx::js_host

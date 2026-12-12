@@ -17,7 +17,7 @@ OpWriter -> OpBuffer -> Document::apply -> decode_batch -> Tree -> Layout (Yoga)
 | `document.h` | Owns buffer, writer, tree, layout and pending chunks. `commit()` is the writer's COMMIT then `apply()`. The tree is only reachable as const. |
 | `tree.h` | Slots with generations, nodes, props. A batch runs in a transaction (copy on first touch), so a bad op restores the tree exactly. |
 | `layout.h` | One Yoga node per element, rebuilt from the tree's dirty list. A text element is a Yoga leaf measured with `FontEngine::measure`. Rects are logical points relative to the parent. |
-| `paint.h` | Walks the tree into a `gpu::Scene`, parent first, children in order, with draw runs so a rect painted later hides earlier text. Reads only the tree. |
+| `paint.h` | Walks the tree into a `gpu::Scene`, parent first, children in order, with draw runs so a rect painted later hides earlier text. Reads only the tree and the live slots (`live_slots.h`). Paint-only props: `translate_x`/`translate_y` shift a node and its subtree, `fill_level` fills the bottom fraction of a box. |
 | `dump.h` | The tree as stable JSON (ids, types, keys, props in schema order, rects, children). |
 | `builder.h` | Rune-style `el()`, `col()`, `row()`, `text()`; `build(document, root)` lowers it to ops. |
 
@@ -28,7 +28,7 @@ OpWriter -> OpBuffer -> Document::apply -> decode_batch -> Tree -> Layout (Yoga)
 - `frameSeq` in COMMIT must be above the last applied one.
 - Ids: writer allocated. CREATE needs an id whose slot is free and whose generation matches the slot. A destroyed slot's generation goes up, so old ids are stale.
 - A text element's children are text nodes only (`CREATE_TEXT`), and its content is their concatenation. A text element is a layout leaf.
-- LISTEN and BIND_LIVE are stored on the node (the event buffer is M3, live slots M4). ANIMATE and COMMAND are validated and then ignored; the result counts them (`animatesIgnored`, `commandsIgnored`), so they are never silent.
+- LISTEN and BIND_LIVE are stored on the node (the event buffer is M3). Paint reads a binding's slot each frame (`LiveSlots`, relaxed atomics, written by the engine's own code and never by JS); BIND_LIVE on a layout prop is refused (`prop_type_mismatch`, failure 31) because a slot write does not run layout. ANIMATE and COMMAND are validated and then ignored; the result counts them (`animatesIgnored`, `commandsIgnored`), so they are never silent.
 
 ## Threading
 
