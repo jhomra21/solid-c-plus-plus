@@ -292,3 +292,17 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 
   Not yet explained: V8's 302 ms pixel launch is twice its 151 ms startup trace.
 - **Known V8 risk:** `new ArrayBuffer(2**45)` kills the process (exit 133, a V8 fatal check), not a catchable error. The watchdog work must cover it.
+
+**D-45. M4 runs as four milestones, and the V8 snapshot is built in M4.** (2026-12-12)
+- **Order:**
+  - **M4a:** `examples/stress-daw`, native, on Windows and macOS. It includes the signal-driven and live-slot meter variants, the one-second stall test, and the 10,000-op batch timing.
+  - **M4b:** the V8 startup snapshot, with cold start measured over 20 launches on both OSes.
+  - **M4c:** the WASM build in Chrome.
+  - **M4d:** `plans/spike-report.md`.
+
+  Each milestone is reviewed and green in CI before the next starts.
+- **Snapshot timing:** the snapshot moves from Phase 2 into Phase 0, so that the "under 150 ms with a V8 snapshot" exit criterion is tested as written.
+- **User's choice.** Rejected:
+  - deferring the snapshot to Phase 2 and reporting the criterion as carried over;
+  - running the native and WASM work in parallel;
+  - doing WASM first.
