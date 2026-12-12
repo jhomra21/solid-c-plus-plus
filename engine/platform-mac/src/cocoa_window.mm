@@ -266,6 +266,8 @@ void CocoaWindow::wake() {
                                                 data1:0
                                                 data2:0];
 
+  // otherEventWithType: is declared nullable; without an event there is nothing to wake with.
+  if (marker == nil) return;
   [NSApp postEvent:marker atStart:NO];
 }
 
