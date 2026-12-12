@@ -58,9 +58,12 @@ double process_age_ms() {
   const int size = static_cast<int>(sizeof(info));
 
   if (proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, size) != size) return -1;
+
   gettimeofday(&now, nullptr);
+
   const double seconds =
       static_cast<double>(now.tv_sec) - static_cast<double>(info.pbi_start_tvsec);
+
   const double micros =
       static_cast<double>(now.tv_usec) - static_cast<double>(info.pbi_start_tvusec);
 
