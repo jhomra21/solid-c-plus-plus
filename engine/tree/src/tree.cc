@@ -151,6 +151,10 @@ void Tree::mark_dirty(std::uint32_t index) {
   Node& target = edit(index);
 
   layout_pending_ = true;
+  target.text_ref = {};
+
+  // A text node's change is a change of the line of the text element that holds it.
+  if (target.is_text_node && target.parent != 0) edit(target.parent).text_ref = {};
 
   if (target.layout_dirty) return;
   target.layout_dirty = true;

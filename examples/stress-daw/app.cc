@@ -56,13 +56,15 @@ int write_snapshot(const Options& options, const Stress& stress, const gpu::Imag
 int draw_planned(const Options& options, const Stress& stress, Run& run) {
   const bool wants_capture = options.snap || options.tree;
 
-  const FrameGeometry geometry{
-      .width = kWindowWidth,
-      .height = kWindowHeight,
-      .scale = options.scale,
-  };
-
   while (!run.finished()) {
+    const bool rescaled = options.rescale_after && stress.frames_drawn() >= *options.rescale_after;
+
+    const FrameGeometry geometry{
+        .width = kWindowWidth,
+        .height = kWindowHeight,
+        .scale = rescaled ? options.rescale_to : options.scale,
+    };
+
     const bool capture = wants_capture && stress.frames_drawn() == options.at_frame;
     auto result = run.step(geometry, capture);
 

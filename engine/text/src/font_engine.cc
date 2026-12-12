@@ -11,11 +11,13 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <string>
 #include <tuple>
 #include <utility>
 
 #include "atlas.h"
 #include "scx/core/nth.h"
+#include "text_cache.h"
 
 namespace scx::text {
 
@@ -66,6 +68,9 @@ std::expected<std::vector<std::uint8_t>, std::string> read_file(const std::files
                                    std::istreambuf_iterator<char>());
 }
 
+/** The error `rasterize` gives when a glyph does not fit; `ensure_quads` looks for it. */
+constexpr const char* kAtlasFull = "glyph atlas is full";
+
 std::uint32_t scaled_units(float pixel_size) {
   return static_cast<std::uint32_t>(std::lround(pixel_size * kUnitsPerPixel));
 }
@@ -92,6 +97,13 @@ struct FontEngine::Impl {
   Atlas atlas;
   std::uint32_t atlas_side;
   std::map<GlyphKey, CachedGlyph> glyphs;
+  TextCache lines{FontEngine::kDefaultTextCacheBytes};
+  /** Moves on when cached glyph quads stop being trustworthy; starts at 1 so 0 means "none". */
+  std::uint32_t epoch = 1;
+  std::uint32_t frame_epoch = 1;
+  float frame_scale = 0;
+  bool reset_allowed = true;
+  std::uint64_t atlas_resets = 0;
 
   std::expected<void, std::string> add_face(const FontFile& file);
   std::size_t face_index(std::uint32_t weight) const;
@@ -101,6 +113,12 @@ struct FontEngine::Impl {
   std::expected<CachedGlyph, std::string> rasterize(std::size_t index, std::uint32_t id);
   std::unique_ptr<hb_buffer_t, HbBufferDeleter> shape_buffer(std::size_t index,
                                                              std::string_view utf8) const;
+  std::expected<CachedLine*, std::string> line_for(std::string_view utf8, float pixel_size,
+                                                   std::uint32_t weight, TextRef* ref);
+  std::expected<CachedLine*, std::string> shape_line(TextKey key, float pixel_size);
+  std::expected<void, std::string> ensure_quads(CachedLine& line, float pixel_size);
+  std::expected<void, std::string> fill_quads(CachedLine& line, float pixel_size);
+  void reset_atlas();
 };
 
 std::expected<void, std::string> FontEngine::Impl::add_face(const FontFile& file) {
@@ -184,7 +202,7 @@ std::expected<CachedGlyph, std::string> FontEngine::Impl::rasterize(std::size_t 
   const auto placed = atlas.add(bitmap.width, bitmap.rows, static_cast<std::uint32_t>(bitmap.pitch),
                                 std::span<const std::uint8_t>(bitmap.buffer, length));
 
-  if (!placed) return std::unexpected("glyph atlas is full");
+  if (!placed) return std::unexpected(kAtlasFull);
   const auto side = static_cast<float>(atlas_side);
   const auto width = static_cast<float>(bitmap.width);
   const auto height = static_cast<float>(bitmap.rows);
@@ -272,75 +290,208 @@ std::unique_ptr<hb_buffer_t, HbBufferDeleter> FontEngine::Impl::shape_buffer(
   return buffer;
 }
 
-std::expected<TextExtent, std::string> FontEngine::measure(std::string_view utf8, float pixel_size,
-                                                           std::uint32_t weight) {
-  const std::size_t index = impl_->face_index(weight);
-
-  if (auto sized = impl_->set_size(index, pixel_size); !sized)
-    return std::unexpected(sized.error());
-  const auto buffer = impl_->shape_buffer(index, utf8);
-  unsigned int count = 0;
-  const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
-  const FT_FaceRec_& face = *nth(impl_->faces, index)->face;
-  const auto em = static_cast<float>(face.units_per_EM);
-
-  TextExtent extent{
-      .ascent = static_cast<float>(face.ascender) * pixel_size / em,
-      .descent = -static_cast<float>(face.descender) * pixel_size / em,
-  };
-
-  for (unsigned int index_in_run = 0; index_in_run < count; ++index_in_run) {
-    extent.width += static_cast<float>(positions[index_in_run].x_advance) / kUnitsPerPixel;
-  }
-
-  return extent;
+void FontEngine::Impl::reset_atlas() {
+  atlas.reset();
+  glyphs.clear();
+  ++epoch;
+  ++atlas_resets;
 }
 
-std::expected<TextLayout, std::string> FontEngine::shape(std::string_view utf8, float pixel_size,
-                                                         std::uint32_t weight) {
-  const std::size_t index = impl_->face_index(weight);
+std::expected<CachedLine*, std::string> FontEngine::Impl::shape_line(TextKey key,
+                                                                     float pixel_size) {
+  const std::size_t index = key.face;
 
-  if (auto sized = impl_->set_size(index, pixel_size); !sized)
-    return std::unexpected(sized.error());
-  const auto buffer = impl_->shape_buffer(index, utf8);
+  // Rounded to 26.6 units like the key, so a line is the same whatever float asked for it.
+  pixel_size = static_cast<float>(key.units) / kUnitsPerPixel;
+
+  if (auto sized = set_size(index, pixel_size); !sized) return std::unexpected(sized.error());
+  const auto buffer = shape_buffer(index, key.text);
   unsigned int count = 0;
   const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer.get(), &count);
   const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
-  const FT_FaceRec_& face = *nth(impl_->faces, index)->face;
+  const FT_FaceRec_& face = *nth(faces, index)->face;
   const auto em = static_cast<float>(face.units_per_EM);
 
-  TextLayout layout{
-      .ascent = static_cast<float>(face.ascender) * pixel_size / em,
-      .descent = -static_cast<float>(face.descender) * pixel_size / em,
+  CachedLine line{
+      .key = std::move(key),
+      .layout =
+          {
+              .ascent = static_cast<float>(face.ascender) * pixel_size / em,
+              .descent = -static_cast<float>(face.descender) * pixel_size / em,
+          },
   };
 
+  line.glyphs.reserve(count);
   float pen = 0;
 
   for (unsigned int position = 0; position < count; ++position) {
-    auto glyph = impl_->glyph(index, infos[position].codepoint, pixel_size);
-
-    if (!glyph) return std::unexpected(glyph.error());
-
     // Whole-pixel pen positions: the atlas bitmaps are rendered with no sub-pixel offset.
-    const float x =
-        std::round(pen + (static_cast<float>(positions[position].x_offset) / kUnitsPerPixel));
-
-    const float y = -std::round(static_cast<float>(positions[position].y_offset) / kUnitsPerPixel);
-
-    if (glyph->visible) {
-      Rect rect = glyph->rect;
-
-      rect.x += x;
-      rect.y += y;
-      layout.glyphs.push_back({.rect = rect, .uv = glyph->uv});
-    }
-
+    line.glyphs.push_back({
+        .id = infos[position].codepoint,
+        .x = std::round(pen + (static_cast<float>(positions[position].x_offset) / kUnitsPerPixel)),
+        .y = -std::round(static_cast<float>(positions[position].y_offset) / kUnitsPerPixel),
+    });
     pen += static_cast<float>(positions[position].x_advance) / kUnitsPerPixel;
   }
 
-  layout.width = pen;
+  line.layout.width = pen;
 
-  return layout;
+  return &lines.insert(std::move(line));
 }
+
+std::expected<CachedLine*, std::string> FontEngine::Impl::line_for(std::string_view utf8,
+                                                                   float pixel_size,
+                                                                   std::uint32_t weight,
+                                                                   TextRef* ref) {
+  const auto units = scaled_units(pixel_size);
+
+  TextKey key{
+      .text = std::string(utf8),
+      .face = static_cast<std::uint32_t>(face_index(weight)),
+      .units = units,
+  };
+
+  CachedLine* line = lines.find(key);
+
+  if (line == nullptr) {
+    auto shaped = shape_line(std::move(key), pixel_size);
+
+    if (!shaped) return shaped;
+    line = *shaped;
+  }
+
+  if (ref != nullptr) *ref = {.id = line->id, .epoch = epoch, .size_units = units};
+
+  return line;
+}
+
+std::expected<void, std::string> FontEngine::Impl::fill_quads(CachedLine& line, float pixel_size) {
+  const std::size_t index = line.key.face;
+
+  if (auto sized = set_size(index, pixel_size); !sized) return std::unexpected(sized.error());
+  line.layout.glyphs.clear();
+  line.quads_epoch = 0;
+
+  for (const ShapedGlyph& placed : line.glyphs) {
+    auto made = glyph(index, placed.id, pixel_size);
+
+    if (!made) return std::unexpected(made.error());
+
+    if (!made->visible) continue;
+    Rect rect = made->rect;
+
+    rect.x += placed.x;
+    rect.y += placed.y;
+    line.layout.glyphs.push_back({.rect = rect, .uv = made->uv});
+  }
+
+  line.quads_epoch = epoch;
+
+  return {};
+}
+
+std::expected<void, std::string> FontEngine::Impl::ensure_quads(CachedLine& line,
+                                                                float pixel_size) {
+  if (line.quads_epoch == epoch) return {};
+  auto built = fill_quads(line, pixel_size);
+
+  // A full atlas is emptied and the line made again; every other line made earlier is stale now
+  // and rebuilds when it is next used.
+  if (!built && built.error() == kAtlasFull && reset_allowed) {
+    reset_atlas();
+    built = fill_quads(line, pixel_size);
+  }
+
+  lines.refresh(line);
+
+  return built;
+}
+
+std::expected<TextExtent, std::string> FontEngine::measure(std::string_view utf8, float pixel_size,
+                                                           std::uint32_t weight) {
+  auto line = impl_->line_for(utf8, pixel_size, weight, nullptr);
+
+  if (!line) return std::unexpected(line.error());
+  const TextLayout& layout = (*line)->layout;
+
+  return TextExtent{.width = layout.width, .ascent = layout.ascent, .descent = layout.descent};
+}
+
+std::expected<const TextLayout*, std::string> FontEngine::shape(std::string_view utf8,
+                                                                float pixel_size,
+                                                                std::uint32_t weight,
+                                                                TextRef* ref) {
+  auto line = impl_->line_for(utf8, pixel_size, weight, ref);
+
+  if (!line) return std::unexpected(line.error());
+
+  if (auto made = impl_->ensure_quads(**line, pixel_size); !made) {
+    return std::unexpected(made.error());
+  }
+
+  // The reset above can move the epoch after the ref was filled.
+  if (ref != nullptr) ref->epoch = impl_->epoch;
+
+  return &(*line)->layout;
+}
+
+const TextLayout* FontEngine::cached(const TextRef& ref, float pixel_size) {
+  if (ref.id == 0 || ref.epoch != impl_->epoch || ref.size_units != scaled_units(pixel_size)) {
+    return nullptr;
+  }
+
+  const CachedLine* line = impl_->lines.find(ref.id);
+
+  return line != nullptr && line->quads_epoch == impl_->epoch ? &line->layout : nullptr;
+}
+
+FontMetrics FontEngine::metrics(float pixel_size, std::uint32_t weight) const {
+  const FT_FaceRec_& face = *nth(impl_->faces, impl_->face_index(weight))->face;
+
+  // The same rounding to 26.6 units that shaping uses, so a line and its metrics agree.
+  const float per_unit = static_cast<float>(scaled_units(pixel_size)) / kUnitsPerPixel /
+                         static_cast<float>(face.units_per_EM);
+
+  return {
+      .ascent = static_cast<float>(face.ascender) * per_unit,
+      .descent = -static_cast<float>(face.descender) * per_unit,
+      .max_advance = static_cast<float>(face.max_advance_width) * per_unit,
+      .ink_left = std::max(0.0F, -static_cast<float>(face.bbox.xMin)) * per_unit,
+      .ink_right = std::max(0.0F, static_cast<float>(face.bbox.xMax)) * per_unit,
+      .ink_up = std::max(0.0F, static_cast<float>(face.bbox.yMax)) * per_unit,
+      .ink_down = std::max(0.0F, -static_cast<float>(face.bbox.yMin)) * per_unit,
+  };
+}
+
+void FontEngine::begin_frame(float device_scale) {
+  Impl& impl = *impl_;
+
+  // The first frame sets the scale; a later change empties what was made for the old one.
+  if (impl.frame_scale != 0 && impl.frame_scale != device_scale) {
+    impl.reset_atlas();
+    impl.lines.clear();
+  }
+
+  impl.frame_scale = device_scale;
+  impl.frame_epoch = impl.epoch;
+  impl.reset_allowed = true;
+}
+
+bool FontEngine::atlas_reset_since_frame() const { return impl_->epoch != impl_->frame_epoch; }
+
+void FontEngine::begin_retry() {
+  impl_->frame_epoch = impl_->epoch;
+  impl_->reset_allowed = false;
+}
+
+TextCacheStats FontEngine::cache_stats() const {
+  TextCacheStats stats = impl_->lines.stats();
+
+  stats.atlas_resets = impl_->atlas_resets;
+
+  return stats;
+}
+
+void FontEngine::set_cache_budget(std::size_t bytes) { impl_->lines.set_budget(bytes); }
 
 }  // namespace scx::text

@@ -13,7 +13,6 @@ namespace scx::stress_daw {
 
 namespace {
 
-constexpr std::uint32_t kAtlasSide = 512;
 constexpr std::size_t kOpWords = 262144;
 constexpr std::size_t kStringBytes = 1048576;
 constexpr Color kBackground = unpack_rgba8(0x0b0c0eff);
@@ -33,7 +32,11 @@ std::expected<text::FontEngine, std::string> load_font(const Options& options) {
       },
   };
 
-  return text::FontEngine::load_family(files, kAtlasSide);
+  auto font = text::FontEngine::load_family(files, options.atlas_side);
+
+  if (font && options.text_cache_bytes != 0) font->set_cache_budget(options.text_cache_bytes);
+
+  return font;
 }
 
 /** The rect of the node with this key, or nullopt. */
@@ -176,6 +179,8 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   FrameResult result;
   FrameRecord& record = result.record;
 
+  const text::TextCacheStats text_before = font_.cache_stats();
+
   record.index = frames_;
   record.start_ns = now_ns();
   tick();
@@ -187,6 +192,7 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
       .scale = geometry.scale,
       .clear = kBackground,
       .capture = capture,
+      .cull = options_.cull,
   });
 
   record.end_ns = now_ns();
@@ -206,6 +212,19 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   record.record_ns = timing.record_ns;
   record.submit_ns = timing.submit_ns;
   record.present_ns = timing.present_ns;
+  const tree::PaintStats& painted = frames_renderer_.last_paint();
+  const text::TextCacheStats text_after = font_.cache_stats();
+
+  record.visited = painted.visited;
+  record.culled = painted.culled;
+  record.emitted = painted.emitted;
+  record.glyphs = painted.glyphs;
+  record.text_hits = text_after.hits - text_before.hits;
+  record.text_misses = text_after.misses - text_before.misses;
+  record.text_evictions = text_after.evictions - text_before.evictions;
+  record.atlas_resets = text_after.atlas_resets - text_before.atlas_resets;
+  record.text_bytes = text_after.bytes;
+  record.text_entries = text_after.entries;
   record.meter = slots.get(0);
   record.playhead = slots.get(kPlayheadSlot);
   result.image = std::move(*drawn);

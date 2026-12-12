@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -10,8 +11,29 @@
 #include <vector>
 
 #include "scx/core/geometry.h"
+#include "scx/text/text_ref.h"
 
 namespace scx::text {
+
+/*
+ * Ways the shaped-line cache and the culling that reads it can fail (D-46), written before the
+ * code. Each has an E2E check, in tools/e2e/stress-daw.test.ts or tools/e2e/text-cache.test.ts, and
+ * the same list is in examples/stress-daw/README.md (items 15 to 24).
+ *
+ *  1. Stale shaped text after a text, font size or font weight change: a node keeps drawing its
+ *     old line.
+ *  2. A change of scale (a window moved to another DPI, or --scale) keeps quads or glyph bitmaps
+ *     made for the old pixel size.
+ *  3. A glyph-atlas reset or a full atlas leaves cached quads pointing at pixels that are gone, or
+ *     leaves quads made earlier in the same frame pointing at them.
+ *  4. Culling a node whose translated subtree is visible.
+ *  5. Culling a node whose children overflow its rect.
+ *  6. A live-slot-driven translate moves a node into view and the cull test used the old position.
+ *  7. Text ink that extends past its box (side bearings, a column narrower than its line) is
+ *     culled while a part of it is on screen.
+ *  8. Cache memory growth: no byte budget, or an eviction that frees nothing.
+ *  9. measure() and paint disagreeing: layout sizes a line one way and paint draws it another.
+ */
 
 /** One glyph: where its bitmap goes and where it sits in the atlas. */
 struct GlyphQuad {
@@ -38,6 +60,38 @@ struct TextExtent {
   float descent = 0;
 };
 
+/**
+ * What the face for a weight can put on screen at one pixel size, in device pixels, from the face
+ * alone. `ascent` and `descent` are the ones every shaped line of that size reports. From the
+ * face's bounding box: no glyph puts ink more than `ink_left` left of its pen position,
+ * `ink_right` right of it, `ink_up` above the baseline or `ink_down` below it, and no glyph
+ * advances the pen by more than `max_advance`.
+ */
+struct FontMetrics {
+  float ascent = 0;
+  float descent = 0;
+  float max_advance = 0;
+  float ink_left = 0;
+  float ink_right = 0;
+  float ink_up = 0;
+  float ink_down = 0;
+};
+
+/** What the shaped-line cache has done so far. Counters only grow; `entries` and `bytes` are now.
+ */
+struct TextCacheStats {
+  /** Lookups that found a line, by key or by a node's TextRef. */
+  std::uint64_t hits = 0;
+  /** Lookups that had to shape the line. */
+  std::uint64_t misses = 0;
+  std::uint64_t evictions = 0;
+  /** Times the glyph atlas was emptied: it was full, or the scale changed. */
+  std::uint64_t atlas_resets = 0;
+  std::size_t entries = 0;
+  std::size_t bytes = 0;
+  std::size_t budget_bytes = 0;
+};
+
 /** The R8 glyph atlas. `version` changes whenever pixels change, so a GPU copy knows to refresh. */
 struct AtlasView {
   PixelSize size;
@@ -54,13 +108,29 @@ struct FontFile {
 /**
  * Loads font files, shapes Latin text with HarfBuzz and rasterizes glyphs with FreeType into an
  * atlas (D-15). Hinting is off, so the same font and size give the same pixels on every platform.
- * Phase 0 scope: one line, left to right, shaped once. Each loaded file is one face; a request for
- * a weight uses the face whose weight is nearest.
+ * Phase 0 scope: one line, left to right. Each loaded file is one face; a request for a weight uses
+ * the face whose weight is nearest.
+ *
+ * Shaped lines are cached (D-46): an LRU keyed by text, face and pixel size in 26.6 units, held to
+ * a byte budget. `measure` and `shape` read the same entry, so a line is shaped once however it is
+ * first asked for, and `measure` never touches the atlas. A node can keep a `TextRef` to skip the
+ * key lookup. The text epoch moves on whenever cached glyph quads stop being trustworthy (an atlas
+ * reset, a scale change), and a line rebuilds its quads on its next use.
  */
 class FontEngine {
  public:
   /** Default side, in pixels, of the square glyph atlas. */
   static constexpr std::uint32_t kDefaultAtlasSide = 1024;
+
+  /**
+   * Default byte budget of the line cache: 8 MiB. A label of the stress scene costs 0.4 KB shaped
+   * and 0.7 KB with its glyph quads, so this holds all 10,031 of that scene's lines even when none
+   * is culled (6.8 MB), where a smaller budget makes a cyclic scan over them miss every time. A
+   * window shows a few hundred lines, so in use it is far below the budget. It is 5% of the 150 MB
+   * memory limit, and a bound: the cache never grows past it. Rune holds about 3.25 MiB for its
+   * layout and glyph caches together.
+   */
+  static constexpr std::size_t kDefaultTextCacheBytes = std::size_t{8} * 1024 * 1024;
 
   /** One face, treated as weight 400 and used for every weight. */
   static std::expected<FontEngine, std::string> load(const std::filesystem::path& font_file,
@@ -68,8 +138,8 @@ class FontEngine {
 
   /**
    * Several faces of one family. Fails when the list is empty. The atlas is `atlas_side` pixels
-   * square (one byte a pixel, in CPU memory and again on the GPU), and a glyph that does not fit
-   * is an error, so an app with little text can ask for less.
+   * square (one byte a pixel, in CPU memory and again on the GPU). When it is full the engine
+   * empties it (see `begin_retry`), so an app with little text can ask for less.
    */
   static std::expected<FontEngine, std::string> load_family(
       std::span<const FontFile> files, std::uint32_t atlas_side = kDefaultAtlasSide);
@@ -81,16 +151,49 @@ class FontEngine {
   ~FontEngine();
 
   /**
-   * Shapes `utf8` at `pixel_size` in the face nearest to `weight` and adds the glyphs it needs to
-   * the atlas.
+   * The line `utf8` makes at `pixel_size` in the face nearest to `weight`, with its glyphs in the
+   * atlas. The pointer is good until the next call on this engine. When `ref` is given it is set to
+   * the cache entry, for `cached`.
    */
-  std::expected<TextLayout, std::string> shape(std::string_view utf8, float pixel_size,
-                                               std::uint32_t weight);
+  std::expected<const TextLayout*, std::string> shape(std::string_view utf8, float pixel_size,
+                                                      std::uint32_t weight, TextRef* ref = nullptr);
+
+  /**
+   * The line a ref names, when it is still valid for `pixel_size` and its glyphs are in the atlas
+   * now. Null otherwise, and the caller shapes. It counts as a cache hit.
+   */
+  const TextLayout* cached(const TextRef& ref, float pixel_size);
 
   /** The same advance width, ascent and descent that `shape` reports, without touching the atlas.
    */
   std::expected<TextExtent, std::string> measure(std::string_view utf8, float pixel_size,
                                                  std::uint32_t weight);
+
+  /**
+   * What the face for `weight` can put on screen at `pixel_size`, without shaping or rasterizing:
+   * bounds on where a line's ink can fall, so a caller can test it against a window before it asks
+   * for the line.
+   */
+  FontMetrics metrics(float pixel_size, std::uint32_t weight) const;
+
+  /**
+   * Starts a frame at device scale `scale`. A scale different from the last one empties the atlas
+   * and moves the epoch on, since glyph bitmaps were made for the old size. Atlas resets are then
+   * allowed until `begin_retry`.
+   */
+  void begin_frame(float scale);
+
+  /**
+   * True when the atlas was emptied after `begin_frame`: quads handed out earlier in the frame
+   * point at pixels that are gone, so the frame must be made again, after `begin_retry`.
+   */
+  bool atlas_reset_since_frame() const;
+
+  /** Starts the second try of a frame: a glyph that does not fit is now an error, not a reset. */
+  void begin_retry();
+
+  TextCacheStats cache_stats() const;
+  void set_cache_budget(std::size_t bytes);
 
   AtlasView atlas() const;
 

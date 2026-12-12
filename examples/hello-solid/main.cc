@@ -13,7 +13,7 @@ namespace {
 int run_windowed(scx::hello_solid::Options options) {
   scx::startup::mark("main");
 
-  auto font = scx::text::FontEngine::load(options.font);
+  auto font = scx::hello_solid::load_font(options);
 
   if (!font) {
     std::cerr << "scx-hello-solid: " << font.error() << '\n';

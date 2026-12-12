@@ -20,6 +20,16 @@ struct Options {
   bool headless = false;
   /** Every list row has a text label. */
   bool labels = true;
+  /** Skip nodes outside the window in paint (D-46). --no-cull draws every node, for comparison. */
+  bool cull = true;
+  /** Glyph atlas side in pixels. A small one makes the atlas fill and reset (D-46 failure 17). */
+  std::uint32_t atlas_side = 512;
+  /** Byte budget of the shaped-line cache; 0 keeps the engine's default. A small one makes it
+   * evict (D-46 failure 22). */
+  std::uint32_t text_cache_bytes = 0;
+  /** Headless: from this frame on, draw at `rescale_to` instead of `scale` (D-46 failure 16). */
+  std::optional<std::uint32_t> rescale_after;
+  float rescale_to = 2;
   std::uint32_t seed = 1;
   /** Multiplies how far the playhead and the scrolls move each frame. */
   double speed = 1;
@@ -54,7 +64,8 @@ struct Options {
 };
 
 /**
- * --meters signals|live, --headless, --no-labels, --seed N, --speed X, --scale S,
+ * --meters signals|live, --headless, --no-labels, --no-cull, --seed N, --speed X, --scale S,
+ * --atlas-side N, --text-cache-bytes N, --rescale-after N, --rescale-to S,
  * --snap PNG, --tree JSON, --at-frame N,
  * --bench, --bench-frames N, --warmup N, --stall-test, --stall-ms N, --no-batch-bench,
  * --perf-out PATH, --static, --frames N, --bundle PATH, --font-dir DIR.

@@ -114,7 +114,7 @@ gpu::Scene HelloApp::build_scene(const platform::WindowMetrics& metrics) {
       return scene;
     }
 
-    layout_ = std::move(*shaped);
+    layout_ = **shaped;
     layout_scale_ = scale;
   }
 

@@ -7,6 +7,7 @@
 #include <format>
 #include <functional>
 #include <span>
+#include <vector>
 
 #include "scx/core/nth.h"
 #include "scx/js/backend.h"
@@ -19,6 +20,11 @@ namespace scx::stress_daw {
 namespace {
 
 constexpr double kNsPerMs = 1e6;
+
+/** What the "work" stage is (D-46). The frame-time limits are checked against it, not "frame". */
+constexpr const char* kWorkDefinition =
+    "frame minus acquire and present: JS, apply, layout, paint, record and submit, with the wait "
+    "for the display (acquire, present, vsync) excluded; frame is reported next to it";
 
 using Pick = std::function<double(const FrameRecord&)>;
 
@@ -65,6 +71,61 @@ std::string stages_json(std::span<const FrameRecord> frames) {
   }
 
   return json;
+}
+
+/** Summary of a per-frame count, with no unit conversion. */
+std::string count_json(std::span<const FrameRecord> frames,
+                       const std::function<double(const FrameRecord&)>& pick) {
+  std::vector<double> values;
+
+  values.reserve(frames.size());
+
+  for (const FrameRecord& frame : frames) values.push_back(pick(frame));
+
+  return to_json(summarize(std::move(values)));
+}
+
+/** What paint did per frame: nodes walked, skipped as off-window, drawn, and glyph instances. */
+std::string paint_json(const Options& options, std::span<const FrameRecord> frames) {
+  return std::format(
+      R"({{"cull":{},"visited":{},"culled":{},"emitted":{},"glyphs":{}}})", options.cull,
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.visited); }),
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.culled); }),
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.emitted); }),
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.glyphs); }));
+}
+
+/**
+ * The text cache over the measured frames (hits and misses are lookups, a miss is one shaping),
+ * its size at the end and its largest size in them, then the totals since the process started.
+ */
+std::string text_json(const Options& options, const Stress& stress,
+                      std::span<const FrameRecord> frames) {
+  std::uint64_t hits = 0;
+  std::uint64_t misses = 0;
+  std::uint64_t evictions = 0;
+  std::uint64_t resets = 0;
+  std::uint64_t most_misses = 0;
+  std::uint64_t most_bytes = 0;
+
+  for (const FrameRecord& frame : frames) {
+    hits += frame.text_hits;
+    misses += frame.text_misses;
+    evictions += frame.text_evictions;
+    resets += frame.atlas_resets;
+    most_misses = std::max(most_misses, frame.text_misses);
+    most_bytes = std::max(most_bytes, frame.text_bytes);
+  }
+
+  const text::TextCacheStats total = stress.font().cache_stats();
+
+  return std::format(
+      R"({{"budgetBytes":{},"atlasSide":{},"measured":{{"hits":{},"misses":{},"evictions":{},)"
+      R"("atlasResets":{},"missesPerFrameMax":{},"bytesMax":{}}},)"
+      R"("total":{{"hits":{},"misses":{},"evictions":{},"atlasResets":{},"entries":{},"bytes":{}}}}})",
+      total.budget_bytes, options.atlas_side, hits, misses, evictions, resets, most_misses,
+      most_bytes, total.hits, total.misses, total.evictions, total.atlas_resets, total.entries,
+      total.bytes);
 }
 
 std::string entries_json(std::span<const FrameRecord> frames) {
@@ -225,14 +286,15 @@ std::string perf_json(const Options& options, const Stress& stress, const Run& r
       R"("measuredFrames":{},"repeatedPlayheadFrames":{},"errors":{},)"
       R"("observed":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f},"lowest":{:.1f}}},)"
       R"("extents":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f}}},)"
-      R"("jsEntries":{},"ms":{{{}}},"batch":{},"stall":{}}})",
+      R"("jsEntries":{},"workDefinition":"{}","ms":{{{}}},"paint":{},"text":{},"batch":{},"stall":{}}})",
       options.live ? "live" : "signals", stress.renderer().adapter().backend,
       stress.renderer().adapter().description, js::backend::version(),
       windowed ? "windowed" : "headless-offscreen", present_mode(windowed), options.labels,
       options.seed, stress.document().tree().node_count(), run.warmup(), frames.size(),
       repeated_frames(frames), stress.error_count(), seen.playhead, seen.scroll_x, seen.scroll_y,
       seen.lowest, stress.extents().playhead, stress.extents().scroll_x, stress.extents().scroll_y,
-      entries_json(frames), stages_json(frames), batch_json(batch), stall_json(options, run));
+      entries_json(frames), kWorkDefinition, stages_json(frames), paint_json(options, frames),
+      text_json(options, stress, frames), batch_json(batch), stall_json(options, run));
 }
 
 }  // namespace scx::stress_daw

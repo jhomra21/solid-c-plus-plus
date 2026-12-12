@@ -11,6 +11,7 @@
 
 #include "scx/core/geometry.h"
 #include "scx/core/nth.h"
+#include "scx/text/text_ref.h"
 #include "scx/tree/node_id.h"
 #include "scx/tree/schema.h"
 
@@ -65,6 +66,12 @@ struct Node {
   Rect rect;
   /** The Yoga node needs to be rebuilt from this node's data. */
   bool layout_dirty = false;
+  /**
+   * Where the text engine keeps this text element's shaped line. A cache the engine owns, so layout
+   * and paint fill it through a const tree. The tree resets it whenever the element's text or a
+   * layout prop (font size, weight) changes, which is every change that can alter the line.
+   */
+  mutable text::TextRef text_ref;
 };
 
 /**

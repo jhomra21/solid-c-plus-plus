@@ -33,6 +33,18 @@
  * 11. The snapshot is not deterministic -> the first frame of each variant, run twice, is byte-identical.
  * 12. A binary measured is a debug build -> perf numbers in README.md come from win-release; this test runs the default preset and
  *     asserts no number.
+ *
+ * Added with the text cache and per-node culling (D-46; failure list items 15 to 24 in README.md):
+ * 13. Culling drops a node whose translated subtree, children or live-slot translate is on the window (4 to 6) -> --no-cull and the
+ *     default draw byte-identical pictures at frames 0, 30 and, with --speed 3000 (the scrolls wrap), 7 and 40, both variants, 1x and
+ *     2x. The farthest scroll it reached is in perf.json, so the frames are shown to have scrolled.
+ * 14. Cull and cache counters are wrong or the cache is not used -> in a measured run the culled nodes are most of the drawn ones
+ *     with culling on and none with --no-cull, drawing fewer glyphs, and a steady scene shapes 0 lines per frame (0 cache misses).
+ * 15. The cache grows without a bound after a scroll over all 10,000 rows (8) -> with a 256 KiB budget the cache never passes it,
+ *     evicts, and draws the same picture as the default budget.
+ * 16. A scale change keeps text made for the old size (2) -> --rescale-after draws at 1x, then 2x in one process; the picture equals a
+ *     fresh process at 2x. The same with an atlas of 192 pixels, which holds the text at 1x but not at 2x, so it empties on the way.
+ *     (A frame that fills the atlas and is made again is tested on small scenes in text-cache.test.ts.)
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -95,6 +107,43 @@ function perfOf(result: Run, path: string): Perf {
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(perf);
 
   return perf;
+}
+
+type Counts = { readonly count: number; readonly p50: number; readonly max: number };
+
+type CullPerf = Perf & {
+  readonly workDefinition: string;
+  readonly paint: { readonly cull: boolean; readonly visited: Counts; readonly culled: Counts; readonly emitted: Counts; readonly glyphs: Counts };
+  readonly text: {
+    readonly budgetBytes: number;
+    readonly measured: { readonly hits: number; readonly misses: number; readonly evictions: number; readonly atlasResets: number; readonly bytesMax: number };
+    readonly total: { readonly misses: number; readonly evictions: number; readonly atlasResets: number; readonly bytes: number; readonly entries: number };
+  };
+};
+
+/** A headless snapshot with extra flags, written to artifacts/e2e/stress-daw/<name>.png. */
+async function snapshotWith(variant: string, name: string, frame: number, extra: readonly string[]): Promise<string> {
+  const png = join(ARTIFACT_DIR, `${name}.png`);
+  const result = await run(["--headless", "--meters", variant, "--at-frame", String(frame), "--snap", png, ...extra]);
+
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stderr).not.toContain("atlas is full");
+
+  return png;
+}
+
+async function benchWith(name: string, extra: readonly string[]): Promise<CullPerf> {
+  const out = join(ARTIFACT_DIR, `${name}-perf.json`);
+  // SAFETY: perfOf returns the perf.json this program wrote, whose fields are the ones CullPerf lists (report.cc, perf_json).
+  const perf = perfOf(await run(["--headless", "--meters", "live", "--bench", "--no-batch-bench", "--perf-out", out, ...extra]), out) as CullPerf;
+
+  expect(perf.errors).toBe(0);
+
+  return perf;
+}
+
+function samePicture(a: string, b: string, label: string): void {
+  expect(comparePixels(loadPng(a), loadPng(b)).bytes, label).toBe(0);
 }
 
 function countKeys(root: Dump, pattern: RegExp): number {
@@ -277,5 +326,105 @@ describe("stress-daw", () => {
     const perf = perfOf(await run(["--meters", "live", "--bench", "--bench-frames", "10", "--warmup", "3", "--no-batch-bench", "--perf-out", out], { SCX_PRESENT_MODE: "immediate" }), out);
 
     expect(perf.presentMode).toBe("immediate");
+  }, TIMEOUT_MS);
+});
+
+describe("culling and the text cache on the stress scene (D-46)", () => {
+  const SCENES = [
+    { name: "slow", speed: "1", frames: [0, 30] },
+    { name: "wrapping", speed: "3000", frames: [7, 40] },
+  ] as const;
+
+  describe.each(VARIANTS)("the %s variant", (variant) => {
+    describe.each([1, 2])("at %ix", (scale) => {
+      test.each(SCENES.flatMap((scene) => scene.frames.map((frame) => [scene.name, scene.speed, frame] as const)))(
+        "culling changes no pixel: %s, speed %s, frame %i",
+        async (name, speed, frame) => {
+          const shared = ["--speed", speed, "--scale", String(scale)];
+          const stem = `cull-${variant}-${scale}x-${name}-${frame}`;
+
+          const [on, off] = await Promise.all([
+            snapshotWith(variant, `${stem}-on`, frame, shared),
+            snapshotWith(variant, `${stem}-off`, frame, [...shared, "--no-cull"]),
+          ]);
+
+          samePicture(on, off, stem);
+        },
+        TIMEOUT_MS,
+      );
+    });
+  });
+
+  test("the culled frames scrolled: the wrapping run reaches far into the list, the slow one does not", async () => {
+    const wrapping = await benchWith("wrapping", ["--speed", "3000", "--bench-frames", "40", "--warmup", "4"]);
+    const slow = await benchWith("slow", ["--bench-frames", "40", "--warmup", "4"]);
+
+    expect(wrapping.observed.scrollY).toBeGreaterThan(wrapping.extents.scrollY * 0.5);
+    expect(slow.observed.scrollY).toBeLessThan(slow.extents.scrollY * 0.01);
+  }, TIMEOUT_MS);
+
+  test("most nodes are culled, with --no-cull none, and a steady scene shapes no line", async () => {
+    const culled = await benchWith("culled", ["--bench-frames", "20", "--warmup", "4"]);
+    // Drawing all 10,000 labels needs about 7 MB of lines, more than the default budget, so this run has room for them.
+    const everything = await benchWith("not-culled", ["--bench-frames", "20", "--warmup", "4", "--no-cull", "--text-cache-bytes", "67108864"]);
+
+    expect(culled.paint.cull).toBe(true);
+    expect(everything.paint.cull).toBe(false);
+    expect(culled.paint.culled.p50).toBeGreaterThan(culled.paint.emitted.p50 * 10);
+    expect(everything.paint.culled.max).toBe(0);
+    expect(everything.paint.emitted.p50).toBeGreaterThan(culled.paint.emitted.p50 * 10);
+    expect(everything.paint.glyphs.p50).toBeGreaterThan(culled.paint.glyphs.p50 * 10);
+    expect(culled.paint.visited.p50).toBe(everything.paint.visited.p50);
+    expect(culled.paint.culled.p50 + culled.paint.emitted.p50).toBe(everything.paint.emitted.p50);
+    expect(culled.text.measured.misses).toBe(0);
+    expect(everything.text.measured.misses).toBe(0);
+    expect(culled.text.measured.hits).toBeGreaterThan(0);
+    expect(culled.text.measured.atlasResets).toBe(0);
+    expect(culled.workDefinition).toContain("excluded");
+  }, TIMEOUT_MS);
+
+  test("the cache stays under its budget through a scroll over all 10,000 rows, evicts, and draws the same", async () => {
+    const budget = 262_144;
+    const perf = await benchWith("budget", ["--speed", "80", "--bench-frames", "300", "--warmup", "2", "--text-cache-bytes", String(budget)]);
+
+    expect(perf.observed.scrollY).toBeGreaterThan(perf.extents.scrollY * 0.99);
+    expect(perf.text.budgetBytes).toBe(budget);
+    expect(perf.text.measured.bytesMax).toBeLessThanOrEqual(budget);
+    expect(perf.text.total.bytes).toBeLessThanOrEqual(budget);
+    expect(perf.text.total.evictions).toBeGreaterThan(1000);
+    expect(perf.text.measured.misses).toBeGreaterThan(0);
+    expect(perf.text.measured.atlasResets).toBe(0);
+
+    const small = await snapshotWith("live", "budget-small", 40, ["--speed", "80", "--text-cache-bytes", String(budget)]);
+    const roomy = await snapshotWith("live", "budget-roomy", 40, ["--speed", "80"]);
+
+    samePicture(small, roomy, "a small cache draws the same");
+  }, TIMEOUT_MS);
+
+  describe.each(VARIANTS)("a change of scale, the %s variant", (variant) => {
+    test("draws at the new scale what a fresh process draws", async () => {
+      const changed = await snapshotWith(variant, `rescale-${variant}`, 6, ["--rescale-after", "3", "--rescale-to", "2"]);
+      const fresh = await snapshotWith(variant, `rescale-${variant}-fresh`, 6, ["--scale", "2"]);
+
+      samePicture(changed, fresh, "rescaled to 2x");
+    }, TIMEOUT_MS);
+  });
+
+  test("a change of scale with a glyph atlas that fills on the way still matches, and the reset is reported", async () => {
+    const side = "192";
+    const changed = await snapshotWith("live", "rescale-small-atlas", 6, ["--atlas-side", side, "--rescale-after", "3", "--rescale-to", "2"]);
+    const fresh = await snapshotWith("live", "rescale-small-atlas-fresh", 6, ["--atlas-side", side, "--scale", "2"]);
+    const perf = await benchWith("rescale-small-atlas", ["--atlas-side", side, "--bench-frames", "6", "--warmup", "2", "--rescale-after", "4", "--rescale-to", "2"]);
+
+    samePicture(changed, fresh, "rescaled to 2x with a small atlas");
+    expect(perf.text.total.atlasResets).toBeGreaterThanOrEqual(1);
+  }, TIMEOUT_MS);
+
+  test("perf.json says what work is, and work is the frame without acquire and present", async () => {
+    const perf = await benchWith("work", ["--bench-frames", "10", "--warmup", "2"]);
+
+    expect(perf.workDefinition).toContain("frame minus acquire and present");
+    expect(perf.workDefinition).toContain("vsync");
+    expect(perf.ms["work"]?.p50 ?? Infinity).toBeLessThanOrEqual(perf.ms["frame"]?.p50 ?? 0);
   }, TIMEOUT_MS);
 });

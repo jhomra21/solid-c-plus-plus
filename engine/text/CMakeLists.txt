@@ -1,4 +1,4 @@
-add_library(scx-text STATIC src/font_engine.cc src/atlas.cc)
+add_library(scx-text STATIC src/font_engine.cc src/atlas.cc src/text_cache.cc)
 add_library(scx::text ALIAS scx-text)
 target_include_directories(scx-text PUBLIC include)
 target_link_libraries(scx-text PUBLIC scx::core PRIVATE scx::freetype scx::harfbuzz)

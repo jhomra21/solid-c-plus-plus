@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "scx/core/color.h"
 #include "scx/gpu/renderer.h"
 #include "scx/text/font_engine.h"
@@ -7,6 +9,26 @@
 #include "scx/tree/tree.h"
 
 namespace scx::tree {
+
+/** What one paint did. Nodes are counted by their own drawing: a fill, a text, or both. */
+struct PaintStats {
+  /** Nodes walked, drawn or not. */
+  std::uint32_t visited = 0;
+  /** Nodes that have something of their own to draw and whose drawing was skipped as off-window. */
+  std::uint32_t culled = 0;
+  /** Nodes that have something of their own to draw and drew it (or tried to). */
+  std::uint32_t emitted = 0;
+  /** Instances in the scene. */
+  std::uint32_t rects = 0;
+  std::uint32_t glyphs = 0;
+};
+
+struct PaintOptions {
+  /** Skip a node's own drawing when its box, with its text ink, is outside the window. */
+  bool cull = true;
+  /** Filled in when not null. */
+  PaintStats* stats = nullptr;
+};
 
 /**
  * Turns a laid-out tree into the scene one frame draws. It reads the tree and nothing else (D-23).
@@ -17,10 +39,17 @@ namespace scx::tree {
  * Three paint props are read here and never by layout, so they can change every frame with no
  * layout and no op: translate_x and translate_y shift a node and its subtree, fill_level cuts the
  * fill from the top. Each can be bound to a live slot (BIND_LIVE), and the slot's value
- * (slot * scale + offset) then replaces the prop's. Nothing is clipped or culled: every node is
- * emitted, on screen or not.
+ * (slot * scale + offset) then replaces the prop's.
+ *
+ * Culling (D-46): each node's own absolute box (parent offset, rect, translate) is tested against
+ * the window, and for text the box grows by the font's ink bounds and by an upper bound on the
+ * line's advance, since a line can be wider than its box. A node outside is not drawn, and its
+ * children are still walked, so a child that overflows it or is translated into view is drawn.
+ * The test comes before any text is shaped. Nothing is clipped. Text lines come from the font
+ * engine's cache; if the glyph atlas was emptied while painting, the frame is painted once more.
  */
 gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font,
-                 PixelSize viewport, float scale, const Color& clear);
+                 PixelSize viewport, float scale, const Color& clear,
+                 const PaintOptions& options = {});
 
 }  // namespace scx::tree

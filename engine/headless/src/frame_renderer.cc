@@ -35,9 +35,9 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
 
   startup::mark("layout_done");
 
-  const gpu::Scene scene =
-      tree::paint(document_->tree(), document_->live_slots(), *font_,
-                  device_size(spec.width, spec.height, spec.scale), spec.scale, spec.clear);
+  const gpu::Scene scene = tree::paint(document_->tree(), document_->live_slots(), *font_,
+                                       device_size(spec.width, spec.height, spec.scale), spec.scale,
+                                       spec.clear, {.cull = spec.cull, .stats = &paint_stats_});
 
   const auto painted = std::chrono::steady_clock::now();
 

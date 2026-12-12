@@ -14,6 +14,9 @@ namespace scx::hello_solid {
 
 inline constexpr Color kBackground = rgb(0x16181d);
 
+/** The font these options name: one face, or two when --bold-font is given. */
+std::expected<text::FontEngine, std::string> load_font(const Options& options);
+
 /** The JS app for these options, with the font's layout wired to its reads. */
 std::expected<std::unique_ptr<js_app::JsApp>, std::string> make_app(const Options& options);
 

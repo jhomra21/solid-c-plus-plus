@@ -44,4 +44,12 @@ std::optional<AtlasSlot> Atlas::add(std::uint32_t width, std::uint32_t height, s
   return slot;
 }
 
+void Atlas::reset() {
+  std::ranges::fill(pixels_, std::uint8_t{0});
+  cursor_x_ = 0;
+  cursor_y_ = 0;
+  row_height_ = 0;
+  ++version_;
+}
+
 }  // namespace scx::text

@@ -24,12 +24,18 @@ struct Options {
   float height = 400;
   float scale = 1;
   std::filesystem::path font;
+  /** A second face, loaded as weight 600 beside `font` (weight 400). Empty: one face for all. */
+  std::filesystem::path bold_font;
   /** The JS bundle. The default is the one built next to the executable. */
   std::filesystem::path bundle;
   /** Windowed only: exit after this many frames. Zero runs until the window is closed. */
   std::uint32_t frames = 0;
   /** Windowed only: call scxApp.update() once this many frames have been drawn. Zero never. */
   std::uint32_t update_after_frames = 0;
+  /** Side of the glyph atlas in pixels. A small one makes it fill and reset (D-46). */
+  std::uint32_t atlas_side = 1024;
+  /** Skip nodes outside the window in paint (D-46). `--cull off` draws every node. */
+  bool cull = true;
   /** The op buffer size in words; a small one forces the JS writer to flush chunks. */
   std::size_t op_words = tree::kDefaultOpWords;
 
@@ -43,8 +49,8 @@ struct Options {
 
 /**
  * Parses --snap PATH, --tree PATH, --after-snap PATH, --after-tree PATH, --size WxH, --scale S,
- * --font PATH, --bundle PATH, --frames N, --update-after-frames N, --op-words N and --bench-updates
- * N.
+ * --font PATH, --bundle PATH, --frames N, --update-after-frames N, --op-words N, --bench-updates
+ * N, --cull on|off, --atlas-side N and --bold-font PATH.
  */
 std::expected<Options, std::string> parse_options(std::span<const char* const> args);
 

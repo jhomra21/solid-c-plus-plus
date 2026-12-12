@@ -9,6 +9,7 @@
 #include "scx/gpu/renderer.h"
 #include "scx/text/font_engine.h"
 #include "scx/tree/document.h"
+#include "scx/tree/paint.h"
 
 namespace scx::headless {
 
@@ -20,6 +21,8 @@ struct FrameSpec {
   Color clear;
   /** Read the frame back, as an image of the device size. */
   bool capture = false;
+  /** Skip nodes that are outside the window (D-46). Off draws every node, for comparison. */
+  bool cull = true;
 };
 
 /** Where the last draw() spent its time, in nanoseconds. */
@@ -46,12 +49,16 @@ class FrameRenderer {
   /** The time split of the most recent draw(). */
   const FrameTimes& last_times() const { return times_; }
 
+  /** What paint did in the most recent draw(). */
+  const tree::PaintStats& last_paint() const { return paint_stats_; }
+
  private:
   tree::Document* document_;
   text::FontEngine* font_;
   gpu::Renderer* renderer_;
   std::uint64_t atlas_version_ = 0;
   FrameTimes times_;
+  tree::PaintStats paint_stats_;
 };
 
 /** The device size of a logical size: each side rounded to whole pixels, at least one. */

@@ -1,5 +1,7 @@
 #include "solid_app.h"
 
+#include <array>
+#include <format>
 #include <fstream>
 #include <iostream>
 
@@ -39,20 +41,46 @@ int write_outputs(const std::optional<std::filesystem::path>& snap,
   return 0;
 }
 
+/** What paint culled and what the text cache did, as one JSON line. */
+void print_paint(const headless::FrameRenderer& frames, const text::FontEngine& font) {
+  const tree::PaintStats& paint = frames.last_paint();
+  const text::TextCacheStats cache = font.cache_stats();
+
+  std::cout
+      << std::format(
+             R"({{"type":"paint","visited":{},"culled":{},"emitted":{},"glyphs":{},"textHits":{},)"
+             R"("textMisses":{},"atlasResets":{}}})",
+             paint.visited, paint.culled, paint.emitted, paint.glyphs, cache.hits, cache.misses,
+             cache.atlas_resets)
+      << '\n';
+}
+
 // Draws one frame and writes its outputs; 0 when it worked.
-int capture(headless::FrameRenderer& frames, const headless::FrameSpec& spec,
-            const tree::Document& document, const std::optional<std::filesystem::path>& snap,
+int capture(headless::FrameRenderer& frames, const text::FontEngine& font,
+            const headless::FrameSpec& spec, const tree::Document& document,
+            const std::optional<std::filesystem::path>& snap,
             const std::optional<std::filesystem::path>& tree_path) {
   const auto drawn = frames.draw(spec);
 
   if (!drawn) return fail(drawn.error());
 
   if (!drawn->has_value()) return fail("the frame was not captured");
+  print_paint(frames, font);
 
   return write_outputs(snap, tree_path, document, **drawn);
 }
 
 }  // namespace
+
+std::expected<text::FontEngine, std::string> load_font(const Options& options) {
+  if (options.bold_font.empty()) return text::FontEngine::load(options.font, options.atlas_side);
+
+  const std::array<text::FontFile, 2> files{
+      {{.path = options.font, .weight = 400}, {.path = options.bold_font, .weight = 600}},
+  };
+
+  return text::FontEngine::load_family(files, options.atlas_side);
+}
 
 std::expected<std::unique_ptr<js_app::JsApp>, std::string> make_app(const Options& options) {
   return js_app::JsApp::create({
@@ -66,8 +94,9 @@ namespace {
 
 /** The first picture and tree, then the ones after the reactive update when it was asked for. */
 int capture_scenes(js_app::JsApp& app, headless::FrameRenderer& frames,
-                   const headless::FrameSpec& spec, const Options& options) {
-  if (const int code = capture(frames, spec, app.document(), options.snap, options.tree);
+                   const text::FontEngine& font, const headless::FrameSpec& spec,
+                   const Options& options) {
+  if (const int code = capture(frames, font, spec, app.document(), options.snap, options.tree);
       code != 0) {
     return code;
   }
@@ -77,7 +106,7 @@ int capture_scenes(js_app::JsApp& app, headless::FrameRenderer& frames,
     app.call(kUpdateFunction);
 
     if (const int code =
-            capture(frames, spec, app.document(), options.after_snap, options.after_tree);
+            capture(frames, font, spec, app.document(), options.after_snap, options.after_tree);
         code != 0) {
       return code;
     }
@@ -104,7 +133,7 @@ void run_bench(js_app::JsApp& app, headless::FrameRenderer& frames, headless::Fr
 }  // namespace
 
 int run_headless(const Options& options) {
-  auto font = text::FontEngine::load(options.font);
+  auto font = load_font(options);
 
   if (!font) return fail(font.error());
   auto renderer = gpu::Renderer::create_offscreen();
@@ -130,9 +159,10 @@ int run_headless(const Options& options) {
       .scale = options.scale,
       .clear = kBackground,
       .capture = true,
+      .cull = options.cull,
   };
 
-  if (const int code = capture_scenes(**app, frames, spec, options); code != 0) return code;
+  if (const int code = capture_scenes(**app, frames, *font, spec, options); code != 0) return code;
 
   if (options.bench_updates != 0) {
     run_bench(**app, frames, spec, kUpdateFunction, options.bench_updates);

@@ -45,6 +45,8 @@ bool apply_path(Options& options, std::string_view flag, std::string_view value)
     options.after_tree = path;
   } else if (flag == "--font") {
     options.font = path;
+  } else if (flag == "--bold-font") {
+    options.bold_font = path;
   } else if (flag == "--bundle") {
     options.bundle = path;
   } else {
@@ -73,6 +75,8 @@ std::expected<void, std::string> apply_count(Options& options, std::string_view 
 
   if (flag == "--frames") {
     options.frames = *count;
+  } else if (flag == "--atlas-side") {
+    options.atlas_side = *count;
   } else if (flag == "--bench-updates") {
     options.bench_updates = *count;
   } else {
@@ -98,12 +102,21 @@ std::expected<void, std::string> apply_geometry(Options& options, std::string_vi
   return {};
 }
 
+std::expected<void, std::string> apply_cull(Options& options, std::string_view value) {
+  if (value != "on" && value != "off") return std::unexpected("--cull expects on or off");
+  options.cull = value == "on";
+
+  return {};
+}
+
 std::expected<void, std::string> apply(Options& options, std::string_view flag,
                                        std::string_view value) {
   if (apply_path(options, flag, value)) return {};
 
+  if (flag == "--cull") return apply_cull(options, value);
+
   if (flag == "--op-words" || flag == "--frames" || flag == "--update-after-frames" ||
-      flag == "--bench-updates") {
+      flag == "--bench-updates" || flag == "--atlas-side") {
     return apply_count(options, flag, value);
   }
 

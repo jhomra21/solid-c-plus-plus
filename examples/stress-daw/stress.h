@@ -66,6 +66,7 @@ class Stress {
   tree::Document& document() { return app_->document(); }
   js_app::JsApp& app() { return *app_; }
   text::FontEngine& font() { return font_; }
+  const text::FontEngine& font() const { return font_; }
   gpu::Renderer& renderer() { return *renderer_; }
   const gpu::Renderer& renderer() const { return *renderer_; }
   const tree::Document& document() const { return app_->document(); }

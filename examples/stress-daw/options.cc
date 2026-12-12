@@ -59,6 +59,24 @@ Done set_scale(Options& options, std::string_view value) {
   return {};
 }
 
+Done set_rescale_after(Options& options, std::string_view value) {
+  const auto frame = parse_number<std::uint32_t>(value);
+
+  if (!frame) return std::unexpected("--rescale-after expects a frame number");
+  options.rescale_after = *frame;
+
+  return {};
+}
+
+Done set_rescale_to(Options& options, std::string_view value) {
+  double scale = 0;
+
+  if (auto done = set_positive(scale, "--rescale-to", value); !done) return done;
+  options.rescale_to = static_cast<float>(scale);
+
+  return {};
+}
+
 Done set_flag(bool& target, bool value) {
   target = value;
 
@@ -124,8 +142,13 @@ const std::vector<Flag>& flags() {
       {.name = "--scale", .takes_value = true, .apply = set_scale},
       {.name = "--speed", .takes_value = true, .apply = set_speed},
       {.name = "--at-frame", .takes_value = true, .apply = set_at_frame},
+      {.name = "--rescale-after", .takes_value = true, .apply = set_rescale_after},
+      {.name = "--rescale-to", .takes_value = true, .apply = set_rescale_to},
       switch_flag("--headless", &Options::headless, true),
       switch_flag("--no-labels", &Options::labels, false),
+      switch_flag("--no-cull", &Options::cull, false),
+      count_flag("--atlas-side", &Options::atlas_side),
+      count_flag("--text-cache-bytes", &Options::text_cache_bytes),
       switch_flag("--bench", &Options::bench, true),
       switch_flag("--stall-test", &Options::stall_test, true),
       switch_flag("--no-batch-bench", &Options::batch_bench, false),

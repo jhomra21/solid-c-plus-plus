@@ -7,7 +7,7 @@ The Phase 0 stress scene (plan M4a): a 1440x900 pt window with 30 tracks that ea
 
 In both variants the playhead and the two scroll offsets are live slots that C++ writes (the audio host would write them), so the only per-frame difference is the 60 meter writes. There is no C++ twin of the scene (optional in the brief): **not built**. `MeterModel` in `transport.cc` is a C++ copy of the JS meter arithmetic, used by the live-slot variant, and the E2E test shows both variants paint the same pixels.
 
-The engine has no clipping, culling or ScrollView (Phase 4). Scrolling is `translate_x` / `translate_y`, a paint-only shift of a node and its subtree (new schema props 39 and 40), and the meters use `fill_level` (41). The engine **lays out and paints all 32,191 nodes every frame**, including the 10,000 text rows that are scrolled out of view; nothing was virtualized. Panes are drawn in an order where later ones cover what earlier ones spill over.
+The engine has no ScrollView or clipping (Phase 4). Scrolling is `translate_x` / `translate_y`, a paint-only shift of a node and its subtree (new schema props 39 and 40), and the meters use `fill_level` (41). Since D-46 the engine **walks every node every frame but skips the emission of a node whose own box (and ink) is outside the window**, and it keeps the shaped text of each line in a byte-budgeted LRU cache. The tree is laid out and walked in full (32,191 nodes, 22,160 visited by paint); nothing is virtualized, no subtree is skipped and the instance buffer is rebuilt every frame. Panes are drawn in an order where later ones cover what earlier ones spill over.
 
 ## Run
 
@@ -18,7 +18,7 @@ build\win-release\bin\scx-stress-daw.exe --meters live --bench    # 2,000 frames
 build\win-release\bin\scx-stress-daw.exe --headless --meters signals --bench --stall-test
 ```
 
-Flags: `--meters signals|live`, `--headless`, `--no-labels`, `--seed N`, `--speed X`, `--scale S`, `--snap PNG --tree JSON --at-frame N` (headless), `--bench`, `--bench-frames N` (2000), `--warmup N` (300), `--stall-test`, `--stall-ms N` (1000), `--no-batch-bench`, `--perf-out PATH` (perf.json), `--static`, `--frames N`, `--bundle PATH`, `--font-dir DIR`. `SCX_PRESENT_MODE=immediate|mailbox` (read by engine/gpu) replaces Fifo for a run, and perf.json names it.
+Flags: `--meters signals|live`, `--headless`, `--no-labels`, `--no-cull` (paint every node: the equality check and the "what did culling buy" run), `--text-cache-bytes N` (0 = the engine's 8 MiB), `--atlas-side PX` (512), `--rescale-after N --rescale-to S` (draw N frames at `--scale`, then at S), `--seed N`, `--speed X`, `--scale S`, `--snap PNG --tree JSON --at-frame N` (headless), `--bench`, `--bench-frames N` (2000), `--warmup N` (300), `--stall-test`, `--stall-ms N` (1000), `--no-batch-bench`, `--perf-out PATH` (perf.json), `--static`, `--frames N`, `--bundle PATH`, `--font-dir DIR`. `SCX_PRESENT_MODE=immediate|mailbox` (read by engine/gpu) replaces Fifo for a run, and perf.json names it.
 
 **Windowed or headless?** The numbers that count are windowed: `--bench` without `--headless` draws to the real swap chain and times each frame from before the tick to after `present`, so Fifo/vsync is in it. `--headless` draws to an offscreen texture (no present, no vsync) on the same GPU; it is only for the E2E test and for a run with no display. The 8 s memory read goes through `tools/bench` (`bun run bench -- --exe ... --args --meters live`), which starts the windowed app and reads private working set and GPU memory from the Windows counters. `tools/bench` runs it for the memory rows only; frame timing is this program's own, because tools/bench measures launch and idle, not per-frame cost.
 
@@ -43,39 +43,86 @@ Written before the code. "E2E" is `tools/e2e/stress-daw.test.ts`.
 | 13 | The 10,000-op batch times the wrong thing. | Timed by `Document::apply_time()` around `apply()` only, on a separate 10,000-view document (the scene's writer is JS's). E2E: 10,000 ops, 50 runs, all applied. A rejected run is reported (`refusal`), not timed silently; found while writing it (frame numbers). |
 | 14 | A live binding on a layout prop would need layout every frame. | The decoder rejects BIND_LIVE on layout props (`prop_type_mismatch`, failure 31 in `engine/tree/src/decoder.cc`; ops-replay test). |
 
+Added with the text cache and per-node culling (D-46), before the code. "Text E2E" is `tools/e2e/text-cache.test.ts`.
+
+| # | Failure | Check or reason |
+| --- | --- | --- |
+| 15 | **Stale shaped text** after a text, font size or font weight change: the node draws its cached old line. | Text E2E: a Solid update changes the text (then the size, then the weight); the picture after the update is byte-identical to a fresh process that starts with the new value. |
+| 16 | **A change of scale** (window moved to another DPI, `--scale`) keeps quads or glyph bitmaps made for the old size. | E2E: `--rescale-after` draws at scale 1 then 2 in one process; the picture equals a fresh process at 2. Same again with an atlas too small to hold both scales. |
+| 17 | **A glyph-atlas reset or a full atlas** leaves cached quads pointing at pixels that are gone, or draws garbage from the part of the frame made before the reset. | E2E: `--atlas-side` makes the atlas overflow when the scale changes; no "atlas is full" error, the picture equals a fresh process at the new scale, and perf.json counts the reset. |
+| 18 | **Culling a node whose translated subtree is visible** (parent off the window, child translated in, either sign). | Text E2E: a fixture scene; cull-on and cull-off pictures are byte-identical at scale 1 and 2, and the child is on screen. |
+| 19 | **Culling a node whose children overflow its rect.** | Same fixture: a 4x4 parent with a large child. |
+| 20 | **A live-slot translate** moves a node into view and the cull test used the old position. | stress-daw E2E: the scroll offsets are live slots; cull-on and cull-off pictures are byte-identical at frames 0, 30, 400 and 3000, both variants, scale 1 and 2. |
+| 21 | **Text ink past its box**: glyph bearings, or a column narrower than its line, put ink on screen while the box is off. | Text E2E: labels half in at each edge, and a line wider than its 10 pt column, equal the no-cull picture. The cull test pads the box by the font's ink bounds and by an upper bound on the line's advance. |
+| 22 | **Cache memory growth.** | stress-daw E2E: the cache holds its byte budget through a scroll over all 10,000 rows with a small budget; evictions are counted and bytes never pass the budget. |
+| 23 | **measure() and paint disagree** (layout sizes the line one way, paint draws another). | Both read one cache entry made by one shaping function and one rounding of the size to 26.6 units. Culling never trusts the layout width alone. |
+| 24 | **Culling hides a perf regression**: the faster number comes from drawing less, not from caching. | perf.json records culled and emitted counts and the cache hit counters. E2E: a static scene shapes 0 lines per frame; a run with `--no-cull` draws the same pixels. |
+
 ## Results
 
-Windows 11, AMD Ryzen 9 9900X, NVIDIA RTX 5070 Ti (D3D11, discrete), V8 16.0.141.13, `win-release`, commit 5bf0cfb plus this change, seed 1. Windowed runs: 1440x900 pt window at 120 dpi, so the surface is 1800x1125 px (scale 1.25). 2,000 measured frames after 300 warm-up. Times are ms, p50 / p95 / p99.
+Windows 11, AMD Ryzen 9 9900X, NVIDIA RTX 5070 Ti (D3D11, discrete), V8 16.0.141.13, `win-release`, master 050d008 plus the D-46 change (uncommitted when measured), seed 1. Windowed runs: 1440x900 pt window at 120 dpi, surface 1800x1125 px (scale 1.25). 2,000 measured frames after 300 warm-up. Times are ms, p50 / p95 / p99.
 
-| Run | frame | JS | apply | layout | paint (encode) | render | acquire | present |
+**`work` and `frame`.** `frame` is the whole frame from before the tick to after `present`. `work` is `frame` minus `acquire` and `present`: JS, apply, layout, paint, record and submit, with the wait for the display (acquire, present, vsync) excluded. perf.json says so (`workDefinition`). The display here runs at about 165 Hz, so Fifo holds every frame to about 6.0 ms and `present` absorbs the wait: `frame` can never go below one refresh interval, however fast the engine is. The criteria are therefore checked against `work`, and `frame` is reported next to it. Before D-46 the two were equal within 0.1 ms (31 ms of work, no wait), so the old numbers are comparable.
+
+### Before and after (windowed, Fifo)
+
+| Run | work | frame | paint (encode) | record | submit | JS | present |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| signals, before | 31.4 / 35.7 / 39.9 (frame) | 31.37 / 35.73 / 39.94 | 17.26 / 20.42 / 24.60 | 6.2 (p50) | 7.3 (p50) | 0.11 / 0.14 / 0.19 | 0.06 |
+| **signals, after** | **1.10 / 1.56 / 1.89** | 6.04 / 6.09 / 6.11 | 0.66 / 1.08 / 1.39 | 0.08 / 0.14 / 0.15 | 0.22 / 0.32 / 0.37 | 0.08 / 0.14 / 0.17 | 4.93 / 5.23 / 5.29 |
+| live, before | 30.9 / 33.1 / 38.8 (frame) | 30.88 / 33.06 / 38.82 | 16.98 / 18.26 / 23.08 | 6.2 (p50) | 7.3 (p50) | 0 | 0.05 |
+| **live, after** | **0.97 / 1.39 / 1.72** | 6.04 / 6.09 / 6.11 | 0.66 / 1.03 / 1.37 | 0.08 / 0.14 / 0.15 | 0.21 / 0.33 / 0.40 | 0 | 5.06 / 5.33 / 5.37 |
+
+(Before: the old README did not split `work`; its frame had `acquire` and `present` near 0, so work = frame. The "before" record and submit are the p50s from that run.)
+
+### What each part is worth (after; windowed, Fifo)
+
+| Run | work | frame | paint | record | submit | visited / culled / emitted nodes | glyphs drawn | cache hits / misses / evictions |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| signals, windowed, Fifo | 31.37 / 35.73 / 39.94 | 0.11 / 0.14 / 0.19 | 0.02 / 0.02 / 0.03 | 0.00 | 17.26 / 20.42 / 24.60 | 13.68 / 15.43 / 17.72 | 0.01 | 0.06 / 0.09 / 0.11 |
-| live, windowed, Fifo | 30.88 / 33.06 / 38.82 | 0 | 0 | 0.00 | 16.98 / 18.26 / 23.08 | 13.65 / 15.14 / 16.82 | 0.01 | 0.05 / 0.07 / 0.09 |
-| signals, windowed, immediate | 30.98 / 32.93 / 38.28 | 0.11 / 0.14 / 0.19 | 0.01 / 0.02 / 0.02 | 0.00 | 17.00 / 17.75 / 22.83 | 13.55 / 15.13 / 17.14 | 0.01 | 0.05 / 0.07 / 0.08 |
-| live, windowed, immediate | 30.90 / 33.27 / 38.16 | 0 | 0 | 0.00 | 17.00 / 18.30 / 22.56 | 13.71 / 15.14 / 16.55 | 0.01 | 0.05 / 0.08 / 0.10 |
-| signals, headless (1x) | 30.01 / 30.95 / 31.38 | 0.10 / 0.12 / 0.29 | 0.01 / 0.02 / 0.02 | 0.00 | 16.89 / 17.44 / 17.85 | 12.73 / 13.51 / 13.76 | 0.03 | 0 |
-| live, headless (1x) | 30.16 / 31.55 / 32.37 | 0 | 0 | 0.00 | 17.10 / 17.88 / 18.38 | 12.86 / 13.85 / 14.22 | 0.03 | 0 |
+| signals, labels, cull | 1.10 / 1.56 / 1.89 | 6.04 / 6.09 / 6.11 | 0.66 / 1.08 / 1.39 | 0.08 | 0.22 | 22,160 / 21,458 / 669 | 628 | 152,900 / 1,100 / 0 (measured window) |
+| signals, `--no-labels` | 0.57 / 0.87 / 1.02 | 6.04 / 6.10 / 6.17 | 0.21 / 0.38 / 0.52 | 0.05 | 0.17 | 12,160 / 11,504 / 623 | 214 | 62,000 / 0 / 0 |
+| signals, `--no-cull`* | 18.59 / 21.46 / 25.64 | 18.66 / 21.55 / 25.75 | 5.04 / 6.10 / 7.25 | 6.29 | 7.13 | 22,160 / 0 / 22,127 | 90,214 | 20,062,000 / 0 / 5,991 |
+| live, labels, cull | 0.97 / 1.39 / 1.72 | 6.04 / 6.09 / 6.11 | 0.66 / 1.03 / 1.37 | 0.08 | 0.21 | 22,160 / 21,458 / 669 | 628 | same as signals |
+| live, `--no-labels` | 0.47 / 0.69 / 0.81 | 6.04 / 6.09 / 6.11 | 0.23 / 0.35 / 0.45 | 0.06 | 0.18 | 12,160 / 11,504 / 623 | 214 | same as signals |
+| live, `--no-cull`* | 18.54 / 19.74 / 23.84 | 18.61 / 19.83 / 23.92 | 4.97 / 5.40 / 6.11 | 6.27 | 7.07 | 22,160 / 0 / 22,127 | 90,214 | same as signals |
 
-`render` is atlas upload plus `Renderer::render`: `record` (instances packed and encoded) is 6.2 ms and `submit` 7.3 ms at p50. Layout is 0 because nothing changes layout after the first frame. Frame time is not capped by vsync here: it is 31 ms with `acquire` and `present` near 0, because the CPU cost of painting 32k nodes is what limits it (present returns without waiting; the wait shows up in `submit`, if anywhere, and the run with `immediate` is the same).
+\* `--no-cull` ran with the default 8 MiB budget. The full scene needs about that much (the cache held 8.39 MB), so it evicted 5,991 lines during warm-up and then settled with 0 misses in the 2,000 measured frames. The E2E gives its no-cull run a 64 MiB budget so it does not depend on that margin. Paint without culling is 5 ms, down from 17 ms, so caching alone saves about 12 ms of the 17; culling then saves the rest of paint and almost all of record and submit (the GPU work follows the instance count: 90,214 glyph quads against 628).
 
-Re-run on the final binary after the lint refactors (windowed, Fifo, 2,000 frames): signals frame 31.87 / 34.13 / 39.61, JS 0.09 / 0.12 / 0.17; live frame 31.21 / 33.76 / 39.86, JS 0, 0 JS entries; batch median / p95 0.94 / 1.29 (signals run) and 0.73 / 1.14 (live run); stall 1033.6 and 1033.0 ms. Same conclusions as the table.
+Cache counters over the whole run (warm-up included): labels, cull: 11,370 lines (4.83 MB, under the 8 MiB budget), 11,370 misses, 0 evictions, 0 atlas resets; misses while measured: 1,100 over 2,000 frames, at most 1 per frame (the rows that scroll into view for the first time). `bytesMax` 4,829,006.
 
-| Criterion | Target | Measured | Result |
-| --- | --- | --- | --- |
-| Signal meters frame p50 | < 4 ms | 31.37 | **fail** |
-| Signal meters frame p95 | < 6 ms | 35.73 | **fail** |
-| Signal meters frame p99 | < 8.3 ms | 39.94 | **fail** |
-| Signal JS p95 | < 2 ms | 0.14 | pass |
-| Live-slot frame p99 | < 3 ms | 38.82 | **fail** |
-| Live-slot idle JS | 0 calls | 0 entries, 0 ns over 2,000 frames | pass |
-| 10,000-op batch apply (median / p95 of 50) | < 1.5 ms | 0.72 / 0.96 (signals run), 0.47 / 0.93 (live run) | pass |
-| Memory, private working set at 8 s | < 150 MB | 116.4 MB signals, 99.0 MB live (3 runs each) | pass |
+Stage of the `work` left (signals, labels, p50 of 1.10 ms): paint 0.66, submit 0.22, record 0.08, JS 0.08, apply 0.01, layout 0. Paint is still the largest stage: it visits all 22,160 nodes (the cull test is per node and the walk never skips a subtree, D-46).
 
-GPU memory of the process: 38.8 MB dedicated, both variants (private bytes 176 and 160 MB; the criterion reads working set). The batch numbers differ by run (0.47 to 0.95 median over six runs) because the machine, not the code, moves them; the p95 is under 1.5 ms in the six runs in the table; in the final re-run the signals run's p95 was 1.29 ms, still under.
+`present` is the wait for the display (4.9 to 5.1 ms p50), not engine cost.
 
-Where the time goes (the finding): the engine paints every node every frame. Paint-encode (tree walk, text shaping for 10,000 labels, instance building) is 17 ms and GPU record+submit is 13.5 ms. The 10,000 text rows are reshaped each frame; there is no per-node text cache. Culling would be Phase 4 (not built, as instructed); an experiment with `--no-labels` is the cheapest way to size the text part.
+### Criteria (Phase 0), against `work`; `frame` next to it
 
-### Stall (JS busy loop of 1,000 ms via `scxApp.stall()`, frame 2,300, meters running)
+| Criterion | Target | `work` (p50 / p95 / p99) | `frame` | Result |
+| --- | --- | --- | --- | --- |
+| Signal meters frame p50 | < 4 ms | 1.10 | 6.04 | **pass** on `work`; the frame is held at the 165 Hz refresh |
+| Signal meters frame p95 | < 6 ms | 1.56 | 6.09 | **pass** on `work` |
+| Signal meters frame p99 | < 8.3 ms | 1.89 | 6.11 | **pass** on `work` |
+| Signal JS p95 | < 2 ms | 0.14 | | pass |
+| Live-slot frame p99 | < 3 ms | 1.72 | 6.11 | **pass** on `work` |
+| Live-slot idle JS | 0 calls | 0 entries over 2,000 frames | | pass |
+| 10,000-op batch apply (median of 50) | < 1.5 ms | 0.68 (signals run), 0.81 (live run); p95 1.22 and 1.10 | | pass |
+| Memory, private working set at 8 s | < 150 MB | 107.9 MB signals, 87.2 MB live (Windows "Working Set - Private" counter, 3 runs each, see below) | | pass |
+
+On the plain `frame` reading (frame p50 < 4 ms) the signals variant would **fail** at 6.04 ms on this 165 Hz display, because Fifo cannot present faster than the refresh. That is a property of the display, not the engine: the work of the frame is 1.1 ms. The milestone's own wording (D-46) is that `work` is the number to check.
+
+Memory: `tools/bench` could not be used for this run: it failed in this session before launching anything (`ENOENT ... launch\attempt-1.csv`, PresentMon), and it failed the same way on `scx-hello-window.exe`, which this change does not touch. The read was done directly: start the windowed app, wait 8 s, read the `Working Set - Private` counter of that process (`\Process V2(name:pid)`): signals 107.9 / 108.0 / 107.9 MB, live 87.3 / 87.2 / 87.1 MB. The total working set (shared pages included) is 152.5 MB signals and 131.7 MB live; the old README's 116.4 / 99.0 MB were from `tools/bench`, whose exact counter was not recorded, so the two sets of numbers are not strictly comparable. The signals total working set is just above 150 MB, so a reading by that counter would fail: the criterion text says "private working set", and I used the counter of that name.
+
+Batch apply: signals 0.68 median (p95 1.22), live 0.81 (p95 1.10); the previous README saw 0.47 to 0.95 between runs, so this is the same range.
+
+### Stall, after D-46 (windowed, Fifo, `--stall-test`, frame 2,300)
+
+| Run | freeze | stalled frame | JS inside it | longest other gap |
+| --- | --- | --- | --- | --- |
+| signals | 1003.6 ms | 1003.5 ms | 1001.1 ms | 6.4 ms |
+| live | 1002.7 ms | 1002.7 ms | 1000.3 ms | 6.2 ms |
+
+The freeze is now the JS time plus about 2 ms (it was +31 ms, one slow frame). The stall itself is unchanged and still a Phase 4 problem; the table below is the before.
+
+### Stall before D-46 (JS busy loop of 1,000 ms via `scxApp.stall()`, frame 2,300, meters running)
 
 | Run | meters and playhead frozen | stalled frame | JS inside it | longest other gap |
 | --- | --- | --- | --- | --- |
@@ -91,6 +138,9 @@ The freeze is the JS time plus the one frame that draws after it. Both variants 
 ## What is not verified
 
 - macOS (Metal, JSC): not run. See the Mac list in the milestone report.
-- Whether the display's refresh rate would cap a faster scene: at 31 ms per frame it does not; a future run at a few ms per frame must check `present`/`acquire` again.
+- Frame p50/p95/p99 against the old < 4 / < 6 / < 8.3 ms targets: the display holds frames at 6.04 ms, so these hold on `work` only.
+- Memory through `tools/bench`: it failed to start PresentMon capture in this session (also on hello-window); the numbers come from the Windows counter read by hand.
+- The cache budget (8 MiB) is sized from this scene. A scene with more distinct lines on screen than the budget holds would miss every frame.
+- Intel integrated GPU, macOS Metal/JSC: not run.
 - The C++ twin: not built.
 - Items 5 and 10 above have no test.

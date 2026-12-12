@@ -6,7 +6,10 @@
 scx-hello-solid [--snap PNG] [--tree JSON] [--after-snap PNG] [--after-tree JSON]
                 [--size WxH] [--scale S] [--font FILE] [--bundle JS] [--op-words N]
                 [--frames N] [--update-after-frames N]
+                [--cull on|off] [--atlas-side PX] [--bold-font]
 ```
+
+`--cull off` paints every node (the equality check for per-node culling, D-46), `--atlas-side` makes the glyph atlas small enough to force a reset, and `--bold-font` loads weight 600 next to 400. A headless run prints one `{"type":"paint",...}` line per captured frame with the visited, culled and emitted counts and the text cache counters; `tools/e2e/text-cache.test.ts` reads it.
 
 With `--after-snap` or `--after-tree` the host draws a first frame, calls `scxApp.update()` (no timer, no input), and draws a second one. Without `--snap`/`--tree` it opens a window. The bundle is built by CMake into `build/<preset>/bundles/hello-solid.js`.
 

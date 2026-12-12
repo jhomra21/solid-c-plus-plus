@@ -23,6 +23,9 @@ class Atlas {
   std::optional<AtlasSlot> add(std::uint32_t width, std::uint32_t height, std::uint32_t pitch,
                                std::span<const std::uint8_t> bitmap);
 
+  /** Empties the atlas. `version` moves on, so a GPU copy refreshes. */
+  void reset();
+
   PixelSize size() const { return {.width = side_, .height = side_}; }
   std::span<const std::uint8_t> pixels() const { return pixels_; }
   std::uint64_t version() const { return version_; }

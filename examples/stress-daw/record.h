@@ -24,6 +24,19 @@ struct FrameRecord {
   std::int64_t record_ns = 0;
   std::int64_t submit_ns = 0;
   std::int64_t present_ns = 0;
+  /** Paint: nodes walked, nodes whose own drawing was skipped, nodes that drew, and instances. */
+  std::uint32_t visited = 0;
+  std::uint32_t culled = 0;
+  std::uint32_t emitted = 0;
+  std::uint32_t glyphs = 0;
+  /** The text cache during the frame: lookups that hit and missed, evictions, atlas resets. */
+  std::uint64_t text_hits = 0;
+  std::uint64_t text_misses = 0;
+  std::uint64_t text_evictions = 0;
+  std::uint64_t atlas_resets = 0;
+  /** The cache's size at the end of the frame. */
+  std::uint64_t text_bytes = 0;
+  std::uint64_t text_entries = 0;
   /** Entries into the JS engine during the frame. */
   std::uint64_t js_entries = 0;
   /** The first meter slot and the playhead slot as the frame drew them. */
@@ -31,7 +44,11 @@ struct FrameRecord {
   float playhead = 0;
 
   std::int64_t frame_ns() const { return end_ns - start_ns; }
-  /** The frame without the two places it can wait for the display. */
+  /**
+   * The frame's own work (D-46): everything from before the tick to after the draw call (JS, apply,
+   * layout, paint, record, submit) without the two places it can wait for the display, acquire and
+   * present, and so without vsync. The frame-time limits are checked against this.
+   */
   std::int64_t work_ns() const { return frame_ns() - acquire_ns - present_ns; }
 };
 
