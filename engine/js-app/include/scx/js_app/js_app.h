@@ -1,10 +1,13 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,10 +30,21 @@ struct AppOptions {
   std::string name;
 };
 
+/** One benchmarked frame: the part spent in the JS engine, and the whole frame (JS, apply, layout,
+ * draw). */
+struct BenchFrame {
+  std::int64_t js_ns = 0;
+  std::int64_t frame_ns = 0;
+};
+
+/** The frames as one JSON line:
+ * {"type":"bench","backend":..,"version":..,"updates":N,"jsNs":[..],"frameNs":[..]}. */
+std::string bench_json(std::span<const BenchFrame> frames);
+
 /**
- * A JS app on a Document, for the examples: a V8 runtime, the Host bridge and the frame order of
- * plan section 2. The window and the font are the caller's, handed over by two callbacks, so the
- * same code runs headless and in a window.
+ * A JS app on a Document, for the examples: a JS runtime (V8 or JavaScriptCore, whichever this
+ * build links), the Host bridge and the frame order of plan section 2. The window and the font are
+ * the caller's, handed over by two callbacks, so the same code runs headless and in a window.
  *
  * Every problem JS causes (a throw, a rejected promise, a batch the decoder refuses) is printed to
  * stderr as one JSON line and counted. The tree stays what the last good batch made it, and the
@@ -67,12 +81,21 @@ class JsApp {
   /** The start of a frame: Solid's flush, the microtask drain, the batch applied. */
   void pump();
 
+  /**
+   * Benchmark: calls `path` `count` times, one call per frame, running `draw_frame` after each
+   * call, and returns the JS time and the whole time of every frame. The JS time is the time inside
+   * the engine: the handler, Solid's flush, the microtask drain. Applying the batch is not in it.
+   */
+  std::vector<BenchFrame> bench_updates(std::string_view path, std::size_t count,
+                                        const std::function<void()>& draw_frame);
+
   std::size_t error_count() const;
 
  private:
   JsApp(AppOptions options, std::unique_ptr<js::Runtime> runtime);
 
   void print_reports();
+  std::chrono::nanoseconds js_time() const { return session_->js_time() + call_time_; }
 
   AppOptions options_;
   std::unique_ptr<js::Runtime> runtime_;
@@ -81,6 +104,7 @@ class JsApp {
   std::function<void()> layout_sync_;
   std::unique_ptr<js_host::Session> session_;
   std::size_t call_errors_ = 0;
+  std::chrono::nanoseconds call_time_{0};
 };
 
 }  // namespace scx::js_app

@@ -52,7 +52,11 @@ struct Options {
   std::optional<std::filesystem::path> after_snap;
   std::optional<std::filesystem::path> after_tree;
 
-  bool headless() const { return snap || tree || after_snap || after_tree; }
+  /** Offscreen benchmark: call scxApp.toggle() this many times, one per frame, and print each
+   * frame's JS time. */
+  std::uint32_t bench_updates = 0;
+
+  bool headless() const { return snap || tree || after_snap || after_tree || bench_updates != 0; }
   bool wants_toggle() const { return after_snap || after_tree; }
   /** The logical size: --size, else the snap size offscreen and the window size otherwise. */
   LogicalSize logical_size() const { return size.value_or(headless() ? kSnapSize : kWindowSize); }
@@ -61,7 +65,8 @@ struct Options {
 /**
  * Parses --scene off|on, --snap PATH, --tree PATH, --size WxH, --scale S, --font-dir DIR,
  * --title TEXT, --frames N, --exit-after-ms N, --toggle-after-ms N and --log-frames
- * --window-snap PATH, --show early|late, --bundle PATH, --after-snap PATH and --after-tree PATH.
+ * --window-snap PATH, --show early|late, --bundle PATH, --after-snap PATH, --after-tree PATH and
+ * --bench-updates N.
  */
 std::expected<Options, std::string> parse_options(std::span<const char* const> args);
 

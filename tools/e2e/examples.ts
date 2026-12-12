@@ -4,6 +4,8 @@ import { dirname } from "node:path";
 import { decodePng } from "./png.ts";
 import { binary } from "./js.ts";
 
+import type { Backend } from "./js.ts";
+
 import type { Image } from "./png.ts";
 
 /** Helpers shared by the hello-solid and rune-hello-solid E2E tests: run an example, compare images and trees. */
@@ -28,8 +30,9 @@ export async function runExecutable(
   args: readonly string[],
   environment: Readonly<Record<string, string>> = {},
   timeoutMs = 55_000,
+  backend?: Backend,
 ): Promise<Run> {
-  const child = Bun.spawn([binary(name), ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...environment } });
+  const child = Bun.spawn([binary(name, backend), ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...environment } });
   const timer = setTimeout(() => child.kill(), timeoutMs);
   const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 

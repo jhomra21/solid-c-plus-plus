@@ -18,7 +18,7 @@ export function defaultPreset(platform: string): string {
 }
 
 export function presetIsForHost(preset: string, platform: string): boolean {
-  return platform === "win32" ? preset.startsWith("win-") : preset.startsWith("mac-");
+  return platform === "win32" ? preset.startsWith("win-") : preset.startsWith("mac-") || preset === "spike-jsc";
 }
 
 async function run(command: readonly string[], environment: Environment): Promise<number> {

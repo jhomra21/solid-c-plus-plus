@@ -65,6 +65,8 @@ std::expected<void, std::string> apply_count(Options& options, std::string_view 
     options.frames = *count;
   } else if (flag == "--exit-after-ms") {
     options.exit_after_ms = *count;
+  } else if (flag == "--bench-updates") {
+    options.bench_updates = *count;
   } else {
     options.toggle_after_ms = *count;
   }
@@ -125,7 +127,7 @@ std::expected<void, std::string> apply(Options& options, std::string_view flag,
     return apply_path(options, flag, value);
   }
 
-  if (is_one_of(flag, {"--frames", "--exit-after-ms", "--toggle-after-ms"})) {
+  if (is_one_of(flag, {"--frames", "--exit-after-ms", "--toggle-after-ms", "--bench-updates"})) {
     return apply_count(options, flag, value);
   }
 

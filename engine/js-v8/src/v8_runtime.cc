@@ -541,6 +541,12 @@ js::Result<void> V8Runtime::drain_microtasks() {
   return std::unexpected(std::move(first));
 }
 
+void V8Runtime::collect_garbage() {
+  const Entered scope(isolate_, context_);
+
+  isolate_->LowMemoryNotification();
+}
+
 js::Result<std::string> V8Runtime::display_string(const js::Value& value) {
   switch (value.kind()) {
     case js::Value::Kind::kUndefined:

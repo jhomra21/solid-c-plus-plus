@@ -38,53 +38,55 @@ elseif(APPLE)
   add_library(scx::dawn ALIAS scx-dawn)
 endif()
 
-# V8: the monolith from this repository's release (D-28). The two defines are part of V8's ABI for the build in
-# args.gn (pointer compression in the shared cage, D-29); an embedder that leaves them out reads objects at the
-# wrong offsets. Only scx-js-v8 links this target, and the headers are SYSTEM so they stay out of our warnings.
-if(WIN32)
-  scx_dependency(v8_windows_x64)
-  set(SCX_V8_ROOT "${scx_v8_windows_x64_SOURCE_DIR}")
-  set(SCX_V8_LIBRARY "${SCX_V8_ROOT}/lib/v8_monolith.lib")
+if(SCX_JS_BACKEND STREQUAL "v8")
+  # V8: the monolith from this repository's release (D-28). The two defines are part of V8's ABI for the build in
+  # args.gn (pointer compression in the shared cage, D-29); an embedder that leaves them out reads objects at the
+  # wrong offsets. Only scx-js-v8 links this target, and the headers are SYSTEM so they stay out of our warnings.
+  if(WIN32)
+    scx_dependency(v8_windows_x64)
+    set(SCX_V8_ROOT "${scx_v8_windows_x64_SOURCE_DIR}")
+    set(SCX_V8_LIBRARY "${SCX_V8_ROOT}/lib/v8_monolith.lib")
 
-  # V8 and Dawn both carry Abseil's cctz zone_info_source object, and linking both gives LNK2005 for
-  # two symbols (ZoneInfoSource's destructor and Version). Both come from the same Abseil class with
-  # the same layout, so one copy is enough. Linking with /FORCE:MULTIPLE would hide every future
-  # duplicate too, so instead this one member is removed from a copy of V8's library (the pinned
-  # archive stays untouched), and any other duplicate still fails the link.
-  set(SCX_V8_DUPLICATE_MEMBER
-    "obj/third_party/abseil-cpp/absl/time/internal/cctz/time_zone/zone_info_source.obj")
-  set(SCX_V8_TRIMMED "${CMAKE_BINARY_DIR}/third_party/v8_monolith_trimmed.lib")
+    # V8 and Dawn both carry Abseil's cctz zone_info_source object, and linking both gives LNK2005 for
+    # two symbols (ZoneInfoSource's destructor and Version). Both come from the same Abseil class with
+    # the same layout, so one copy is enough. Linking with /FORCE:MULTIPLE would hide every future
+    # duplicate too, so instead this one member is removed from a copy of V8's library (the pinned
+    # archive stays untouched), and any other duplicate still fails the link.
+    set(SCX_V8_DUPLICATE_MEMBER
+      "obj/third_party/abseil-cpp/absl/time/internal/cctz/time_zone/zone_info_source.obj")
+    set(SCX_V8_TRIMMED "${CMAKE_BINARY_DIR}/third_party/v8_monolith_trimmed.lib")
 
-  if(NOT EXISTS "${SCX_V8_TRIMMED}" OR "${SCX_V8_LIBRARY}" IS_NEWER_THAN "${SCX_V8_TRIMMED}")
-    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/third_party")
-    execute_process(
-      COMMAND "${CMAKE_AR}" /nologo "/REMOVE:${SCX_V8_DUPLICATE_MEMBER}"
-              "/OUT:${SCX_V8_TRIMMED}" "${SCX_V8_LIBRARY}"
-      RESULT_VARIABLE scx_v8_trim_result
-      OUTPUT_VARIABLE scx_v8_trim_output
-      ERROR_VARIABLE scx_v8_trim_output)
+    if(NOT EXISTS "${SCX_V8_TRIMMED}" OR "${SCX_V8_LIBRARY}" IS_NEWER_THAN "${SCX_V8_TRIMMED}")
+      file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/third_party")
+      execute_process(
+        COMMAND "${CMAKE_AR}" /nologo "/REMOVE:${SCX_V8_DUPLICATE_MEMBER}"
+                "/OUT:${SCX_V8_TRIMMED}" "${SCX_V8_LIBRARY}"
+        RESULT_VARIABLE scx_v8_trim_result
+        OUTPUT_VARIABLE scx_v8_trim_output
+        ERROR_VARIABLE scx_v8_trim_output)
 
-    if(NOT scx_v8_trim_result EQUAL 0 OR NOT EXISTS "${SCX_V8_TRIMMED}")
-      message(FATAL_ERROR "Removing ${SCX_V8_DUPLICATE_MEMBER} from v8_monolith.lib failed: ${scx_v8_trim_output}")
+      if(NOT scx_v8_trim_result EQUAL 0 OR NOT EXISTS "${SCX_V8_TRIMMED}")
+        message(FATAL_ERROR "Removing ${SCX_V8_DUPLICATE_MEMBER} from v8_monolith.lib failed: ${scx_v8_trim_output}")
+      endif()
     endif()
-  endif()
 
-  set(SCX_V8_LIBRARY "${SCX_V8_TRIMMED}")
-  set(SCX_V8_SYSTEM_LIBS "winmm;dbghelp;shlwapi;ws2_32;advapi32;user32;ole32;bcrypt")
-elseif(APPLE)
-  scx_dependency(v8_macos_arm64)
-  set(SCX_V8_ROOT "${scx_v8_macos_arm64_SOURCE_DIR}")
-  set(SCX_V8_LIBRARY "${SCX_V8_ROOT}/lib/libv8_monolith.a")
-  set(SCX_V8_SYSTEM_LIBS "")
+    set(SCX_V8_LIBRARY "${SCX_V8_TRIMMED}")
+    set(SCX_V8_SYSTEM_LIBS "winmm;dbghelp;shlwapi;ws2_32;advapi32;user32;ole32;bcrypt")
+  elseif(APPLE)
+    scx_dependency(v8_macos_arm64)
+    set(SCX_V8_ROOT "${scx_v8_macos_arm64_SOURCE_DIR}")
+    set(SCX_V8_LIBRARY "${SCX_V8_ROOT}/lib/libv8_monolith.a")
+    set(SCX_V8_SYSTEM_LIBS "")
+  endif()
+  add_library(scx-v8 STATIC IMPORTED GLOBAL)
+  set_target_properties(scx-v8 PROPERTIES
+    IMPORTED_LOCATION "${SCX_V8_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${SCX_V8_ROOT}/include"
+    INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${SCX_V8_ROOT}/include"
+    INTERFACE_COMPILE_DEFINITIONS "V8_COMPRESS_POINTERS;V8_COMPRESS_POINTERS_IN_SHARED_CAGE"
+    INTERFACE_LINK_LIBRARIES "${SCX_V8_SYSTEM_LIBS}")
+  add_library(scx::v8 ALIAS scx-v8)
 endif()
-add_library(scx-v8 STATIC IMPORTED GLOBAL)
-set_target_properties(scx-v8 PROPERTIES
-  IMPORTED_LOCATION "${SCX_V8_LIBRARY}"
-  INTERFACE_INCLUDE_DIRECTORIES "${SCX_V8_ROOT}/include"
-  INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${SCX_V8_ROOT}/include"
-  INTERFACE_COMPILE_DEFINITIONS "V8_COMPRESS_POINTERS;V8_COMPRESS_POINTERS_IN_SHARED_CAGE"
-  INTERFACE_LINK_LIBRARIES "${SCX_V8_SYSTEM_LIBS}")
-add_library(scx::v8 ALIAS scx-v8)
 
 # FreeType: no optional codecs, so the build needs nothing but the source tarball.
 scx_dependency(freetype)

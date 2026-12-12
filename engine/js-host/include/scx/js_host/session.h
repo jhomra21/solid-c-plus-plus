@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <span>
 #include <string>
@@ -83,6 +84,13 @@ class Session {
   std::vector<Report> take_reports();
   std::size_t error_count() const { return error_count_; }
 
+  /**
+   * The time spent inside the JS engine so far: scripts, called functions, the frame hook and the
+   * microtask drain. It leaves out applying the batch, layout and painting, so the difference
+   * between two readings is the JS part of one frame.
+   */
+  std::chrono::nanoseconds js_time() const { return js_time_; }
+
   Runtime& runtime() { return *runtime_; }
   HostBridge& bridge() { return *bridge_; }
 
@@ -97,6 +105,7 @@ class Session {
   std::unique_ptr<HostBridge> bridge_;
   std::vector<Report> reports_;
   std::size_t error_count_ = 0;
+  std::chrono::nanoseconds js_time_{0};
 };
 
 }  // namespace scx::js_host

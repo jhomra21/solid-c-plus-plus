@@ -3,10 +3,30 @@ import { dirname, join } from "node:path";
 
 /** Shared by the JS bridge E2E tests: where the executables are and how to run scx-js-run. */
 
-export function binary(name: string): string {
-  const preset = Bun.env["SCX_PRESET"] ?? (process.platform === "win32" ? "win-debug" : "mac-debug");
+/**
+ * A JS engine the E2E suite runs against (D-26). The executables of one backend sit in their own build folder: V8 in the
+ * default preset, JavaScriptCore in mac-debug-jsc. Windows has V8 only. SCX_BACKENDS=v8 (or jsc) limits a run to one.
+ */
+export type Backend = { readonly name: "v8" | "jsc"; readonly preset: string };
 
-  return join("build", preset, "bin", process.platform === "win32" ? `${name}.exe` : name);
+const V8_BACKEND: Backend = { name: "v8", preset: Bun.env["SCX_PRESET"] ?? (process.platform === "win32" ? "win-debug" : "mac-debug") };
+const JSC_BACKEND: Backend = { name: "jsc", preset: Bun.env["SCX_JSC_PRESET"] ?? "mac-debug-jsc" };
+
+function selectedBackends(): readonly Backend[] {
+  const available = process.platform === "darwin" ? [V8_BACKEND, JSC_BACKEND] : [V8_BACKEND];
+  const wanted = Bun.env["SCX_BACKENDS"]?.split(",").map((name) => name.trim());
+
+  return wanted === undefined ? available : available.filter((backend) => wanted.includes(backend.name));
+}
+
+/** Every backend this machine runs, V8 first. */
+export const BACKENDS: readonly Backend[] = selectedBackends();
+
+/** The backend that stands in for tests that do not care which engine runs (the first one selected). */
+export const DEFAULT_BACKEND: Backend = BACKENDS[0] ?? V8_BACKEND;
+
+export function binary(name: string, backend: Backend = DEFAULT_BACKEND): string {
+  return join("build", backend.preset, "bin", process.platform === "win32" ? `${name}.exe` : name);
 }
 
 export type JsLine = {
@@ -30,6 +50,14 @@ export type JsLine = {
   readonly shutdown?: boolean;
   readonly listenerErrors?: number;
   readonly listenerError?: string;
+  readonly backend?: string;
+  readonly version?: string;
+  readonly restartable?: boolean;
+  readonly restarted?: boolean;
+  readonly releaseBefore?: number;
+  readonly releaseAfter?: number;
+  readonly checked?: number;
+  readonly wrong?: number;
 };
 
 export type JsRun = {
@@ -44,22 +72,22 @@ function parseLines(stdout: string): JsLine[] {
 
   for (const line of stdout.split(/\r?\n/u)) {
     if (!line.startsWith("{")) continue;
-    // SAFETY: scx-js-run prints one JSON object per line, in the shape of JsLine (engine/js-v8/js_run.cc).
+    // SAFETY: scx-js-run prints one JSON object per line, in the shape of JsLine (engine/js-run/js_run.cc).
     lines.push(JSON.parse(line) as JsLine);
   }
 
   return lines;
 }
 
-/** Runs scx-js-run, keeps its output as an artifact under `artifactDir/<name>.jsonl`, and parses it. */
-export async function runJs(artifactDir: string, name: string, args: readonly string[], timeoutMs = 30_000): Promise<JsRun> {
-  const child = Bun.spawn([binary("scx-js-run"), ...args], { stdout: "pipe", stderr: "pipe" });
+/** Runs scx-js-run of one backend, keeps its output as an artifact under `artifactDir/<name>.jsonl`, and parses it. */
+export async function runJs(artifactDir: string, name: string, args: readonly string[], backend: Backend = DEFAULT_BACKEND, timeoutMs = 30_000): Promise<JsRun> {
+  const child = Bun.spawn([binary("scx-js-run", backend), ...args], { stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => child.kill(), timeoutMs);
   const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 
   clearTimeout(timer);
   mkdirSync(artifactDir, { recursive: true });
-  writeFileSync(join(artifactDir, `${name}.jsonl`), `# scx-js-run ${args.join(" ")}\n# exit ${code}\n${stdout}${stderr === "" ? "" : `# stderr\n${stderr}`}`);
+  writeFileSync(join(artifactDir, `${name}.jsonl`), `# scx-js-run (${backend.name}) ${args.join(" ")}\n# exit ${code}\n${stdout}${stderr === "" ? "" : `# stderr\n${stderr}`}`);
 
   return { code, stdout, stderr, lines: parseLines(stdout) };
 }

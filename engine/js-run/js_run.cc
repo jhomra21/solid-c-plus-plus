@@ -1,10 +1,12 @@
-// scx-js-run: evaluates scripts on the V8 backend, on a Document with the Host bridge installed,
-// and prints what happened as JSON lines. The E2E tests (tools/e2e/js-bridge.test.ts) drive it to
-// prove each failure in engine/js/include/scx/js/runtime.h with a real process.
+// scx-js-run: evaluates scripts on the JS backend this build links (V8 or JavaScriptCore), on a
+// Document with the Host bridge installed, and prints what happened as JSON lines. The E2E tests
+// (tools/e2e/js-bridge.test.ts) drive it to prove each failure in
+// engine/js/include/scx/js/runtime.h with a real process.
 //
 //   scx-js-run [global flags] step...
 //
-// Global flags: --max-heap-mb N, --no-drain (do not drain microtasks after eval and call),
+// Global flags: --max-heap-mb N, --inspectable, --no-drain (do not drain microtasks after eval and
+// call),
 // --tree PATH (write the laid-out tree at the end), --size WxH, --font FILE.
 //
 // Steps, run in order, one JSON line each:
@@ -17,8 +19,16 @@
 //   --on-change NAME       call the global NAME from the document's change listener
 //   --shutdown-platform    try to dispose V8             --second-runtime  make, use, destroy one
 //   --dispose-probe        use a handle after the runtime that made it was destroyed
-//   --shutdown-and-restart destroy the runtime, shut V8 down, try to make a runtime (last step)
-// The last line is {"type":"summary",...}. The exit code is 0 unless the command line is wrong.
+//   --shutdown-and-restart destroy the runtime, shut the engine down, try to make a runtime (last
+//   step)
+//   --info                 print the backend's name and version
+//   --gc                   force a full garbage collection
+//   --gc-probe             hold many handles across forced collections and read them back
+//   --call-bulk N          call the global `bulk` with N distinct 1000-character strings
+//   --freed-memory-probe   make an ArrayBuffer over memory, free the memory, destroy the runtime
+// Every script also sees `__scx_probe.eval(code)`, a host function that evaluates code from inside
+// a JS call. The last line is {"type":"summary",...}. The exit code is 0 unless the command line is
+// wrong.
 
 #include <algorithm>
 #include <array>
@@ -38,8 +48,8 @@
 #include <vector>
 
 #include "scx/core/nth.h"
+#include "scx/js/backend.h"
 #include "scx/js_host/session.h"
-#include "scx/js_v8/runtime.h"
 #include "scx/text/font_engine.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/reason.h"
@@ -58,6 +68,7 @@ struct Step {
 struct Options {
   std::vector<Step> steps;
   std::size_t max_heap_mb = 0;
+  bool inspectable = false;
   bool drain = true;
   std::optional<std::filesystem::path> tree;
   std::filesystem::path font = SCX_DEFAULT_FONT_PATH;
@@ -148,11 +159,16 @@ bool add_argument(Options& options, std::string_view flag, std::string_view valu
 }
 
 bool is_step_with_text(std::string_view flag) {
-  return flag == "--eval" || flag == "--code" || flag == "--call" || flag == "--on-change";
+  return flag == "--eval" || flag == "--code" || flag == "--call" || flag == "--on-change" ||
+         flag == "--call-bulk";
 }
 
 bool is_bare_step(std::string_view flag) {
-  static constexpr std::array<std::string_view, 8> kBare{
+  static constexpr std::array<std::string_view, 12> kBare{
+      "--info",
+      "--gc",
+      "--gc-probe",
+      "--freed-memory-probe",
       "--drain",
       "--apply",
       "--swap-buffers",
@@ -216,6 +232,8 @@ std::optional<Options> parse_options(std::span<const char* const> args) {
 
     if (flag == "--no-drain") {
       options.drain = false;
+    } else if (flag == "--inspectable") {
+      options.inspectable = true;
     } else if (is_bare_step(flag)) {
       options.steps.push_back({.op = std::string(flag.substr(2))});
     } else if (has_value && consume_valued(options, flag, value)) {
@@ -264,16 +282,42 @@ class Harness {
 
     session_ = std::move(*session);
 
-    return true;
+    return install_probe();
   }
 
-  /** False after shutdown-and-restart: V8 is gone, so no later step can run. */
+  /** False after shutdown-and-restart: the engine is gone, so no later step can run. */
   bool usable() const { return runtime_ != nullptr; }
   void run(const Step& step);
   void run_environment_step(const Step& step);
   void finish();
 
  private:
+  /** `__scx_probe.eval(code)` evaluates code from inside a JS call: a nested entry into the engine.
+   */
+  bool install_probe() {
+    scx::js::Runtime* runtime = runtime_.get();
+    const auto probe = runtime->make_object();
+
+    const auto eval = runtime->make_function(
+        "eval", [runtime](std::span<const Value> args) -> scx::js::Result<Value> {
+          const std::string* code = args.empty() ? nullptr : args.front().as_string();
+
+          if (code == nullptr) {
+            return std::unexpected(
+                Error{.message = "eval expects a string", .kind = scx::js::ErrorKind::kTypeError});
+          }
+
+          return runtime->eval(*code, "nested");
+        });
+
+    const auto set = runtime->set_property(probe, "eval", Value::object(eval));
+
+    if (!set) return false;
+
+    return runtime->set_property(runtime->global(), "__scx_probe", Value::object(probe))
+        .has_value();
+  }
+
   void sync() {
     session_->bridge().apply();
     document_.update_layout(font_, options_->width, options_->height);
@@ -296,6 +340,12 @@ class Harness {
   void do_shutdown_and_restart();
   static void do_second_runtime();
   void do_dispose_probe();
+  void run_probe_step(const Step& step);
+  static void do_info();
+  void do_gc();
+  void do_gc_probe();
+  void do_call_bulk(const Step& step);
+  static void do_freed_memory_probe();
   static void line(std::string_view op, bool ok, std::string_view extra);
 
   const Options* options_;
@@ -414,10 +464,10 @@ void Harness::do_on_change(const Step& step) {
 }
 
 void Harness::do_shutdown() {
-  const auto result = scx::js_v8::shutdown_platform();
+  const auto result = scx::js::backend::shutdown_platform();
 
   line("shutdown-platform", result.has_value(),
-       result ? std::string(R"("live":)") + std::to_string(scx::js_v8::live_runtimes())
+       result ? std::string(R"("live":)") + std::to_string(scx::js::backend::live_runtimes())
               : std::format(R"("error":{})", error_json(result.error())));
 }
 
@@ -425,16 +475,19 @@ void Harness::do_shutdown_and_restart() {
   document_.set_change_listener({});
   session_.reset();
   runtime_.reset();
-  const auto shut = scx::js_v8::shutdown_platform();
-  const auto again = scx::js_v8::create_runtime();
+  const auto shut = scx::js::backend::shutdown_platform();
+  const auto again = scx::js::backend::create_runtime();
+  // V8 cannot start again after it is disposed, and that must be an Error and not a crash;
+  // JavaScriptCore keeps nothing process-wide, so a runtime can follow.
+  const bool as_expected = again.has_value() == scx::js::backend::can_restart();
 
-  line("shutdown-and-restart", shut.has_value() && !again.has_value(),
-       std::format(R"("shutdown":{},"restartError":{})", shut.has_value(),
-                   again ? "null" : error_json(again.error())));
+  line("shutdown-and-restart", shut.has_value() && as_expected,
+       std::format(R"("shutdown":{},"restarted":{},"restartError":{})", shut.has_value(),
+                   again.has_value(), again ? "null" : error_json(again.error())));
 }
 
 void Harness::do_second_runtime() {
-  auto second = scx::js_v8::create_runtime();
+  auto second = scx::js::backend::create_runtime();
 
   if (!second) {
     line("second-runtime", false, std::format(R"("error":{})", error_json(second.error())));
@@ -444,16 +497,16 @@ void Harness::do_second_runtime() {
 
   const auto result = (*second)->eval("1+1", "second");
   const auto shown = result ? (*second)->display_string(*result) : scx::js::Result<std::string>("");
-  const std::size_t live = scx::js_v8::live_runtimes();
+  const std::size_t live = scx::js::backend::live_runtimes();
 
   second->reset();
   line("second-runtime", result.has_value(),
        std::format(R"("value":"{}","liveWhileOpen":{},"liveAfter":{})", escape(shown.value_or("")),
-                   live, scx::js_v8::live_runtimes()));
+                   live, scx::js::backend::live_runtimes()));
 }
 
 void Harness::do_dispose_probe() {
-  auto doomed = scx::js_v8::create_runtime();
+  auto doomed = scx::js::backend::create_runtime();
 
   if (!doomed) {
     line("dispose-probe", false, std::format(R"("error":{})", error_json(doomed.error())));
@@ -506,9 +559,145 @@ void Harness::run_environment_step(const Step& step) {
     do_shutdown();
   } else if (step.op == "second-runtime") {
     do_second_runtime();
-  } else {
+  } else if (step.op == "dispose-probe") {
     do_dispose_probe();
+  } else {
+    run_probe_step(step);
   }
+}
+
+void Harness::run_probe_step(const Step& step) {
+  if (step.op == "info") {
+    do_info();
+  } else if (step.op == "gc") {
+    do_gc();
+  } else if (step.op == "gc-probe") {
+    do_gc_probe();
+  } else if (step.op == "call-bulk") {
+    do_call_bulk(step);
+  } else {
+    do_freed_memory_probe();
+  }
+}
+
+void Harness::do_info() {
+  line("info", true,
+       std::format(R"("backend":"{}","version":"{}","restartable":{})", scx::js::backend::name(),
+                   escape(scx::js::backend::version()), scx::js::backend::can_restart()));
+}
+
+void Harness::do_gc() {
+  runtime_->collect_garbage();
+  line("gc", true, "");
+}
+
+/** How many held objects no longer carry the id and name they were given. */
+std::size_t count_wrong_objects(scx::js::Runtime& runtime,
+                                const std::vector<scx::js::Object>& held) {
+  std::size_t wrong = 0;
+
+  for (std::size_t index = 0; index < held.size(); ++index) {
+    const auto id = runtime.get_property(scx::nth(held, index), "id");
+    const auto name = runtime.get_property(scx::nth(held, index), "name");
+
+    const bool good = id && name && id->as_number() == static_cast<double>(index) &&
+                      name->as_string() != nullptr &&
+                      *name->as_string() == "object-" + std::to_string(index);
+
+    if (!good) ++wrong;
+  }
+
+  return wrong;
+}
+
+/** Many handles survive forced collections, and what they point to is still what was written. */
+void Harness::do_gc_probe() {
+  constexpr std::size_t kCount = 2000;
+  std::vector<scx::js::Object> held;
+  std::size_t setup_failures = 0;
+
+  for (std::size_t index = 0; index < kCount; ++index) {
+    const auto object = runtime_->make_object();
+    const std::string name = "object-" + std::to_string(index);
+
+    const bool set = runtime_->set_property(object, "id", Value::number(static_cast<double>(index)))
+                         .has_value() &&
+                     runtime_->set_property(object, "name", Value::string(name)).has_value();
+
+    if (!set) ++setup_failures;
+
+    held.push_back(object);
+  }
+
+  // Garbage on the JS side makes the collector actually move through the heap.
+  const auto churn = runtime_->eval(
+      "var junk = 0; for (var i = 0; i < 300000; i++) { junk = { a: [i, 'x' + i] }; } junk.a[0]",
+      "churn");
+
+  runtime_->collect_garbage();
+  runtime_->collect_garbage();
+  const std::size_t wrong = count_wrong_objects(*runtime_, held);
+
+  line("gc-probe", wrong == 0 && setup_failures == 0 && churn.has_value(),
+       std::format(R"("checked":{},"wrong":{})", held.size(), wrong));
+}
+
+/** A call whose arguments are built one at a time, with enough allocation in between to collect. */
+void Harness::do_call_bulk(const Step& step) {
+  const std::size_t count = parse_number<std::size_t>(step.text).value_or(0);
+  std::vector<Value> args;
+
+  for (std::size_t index = 0; index < count; ++index) {
+    std::string text = std::format("{:08}", index);
+
+    text.resize(1000, 'x');
+    args.push_back(Value::string(std::move(text)));
+  }
+
+  const auto defined = runtime_->eval(
+      "function bulk() { var total = 0; for (var i = 0; i < arguments.length; i++) { if "
+      "(arguments[i].slice(0, 8) !== String(i).padStart(8, '0')) return -1; total += "
+      "arguments[i].length; } return total; }",
+      "bulk");
+
+  if (!defined) {
+    line("call-bulk", false, std::format(R"("error":{})", error_json(defined.error())));
+
+    return;
+  }
+
+  const Step call{.op = "call", .text = "bulk", .args = std::move(args)};
+
+  do_call(call);
+}
+
+/** An ArrayBuffer over memory the host then frees, and a runtime destroyed after that. */
+void Harness::do_freed_memory_probe() {
+  const std::size_t before = scx::js::backend::buffer_release_calls();
+  auto doomed = scx::js::backend::create_runtime();
+
+  if (!doomed) {
+    line("freed-memory-probe", false, std::format(R"("error":{})", error_json(doomed.error())));
+
+    return;
+  }
+
+  bool usable = false;
+
+  {
+    auto memory = std::make_unique<std::vector<std::byte>>(4096);
+    const auto buffer = (*doomed)->make_array_buffer(*memory);
+
+    memory.reset();
+    // The memory is gone; the engine is still fine as long as nothing reads the buffer.
+    usable = buffer.has_value() && (*doomed)->eval("[1, 2, 3].length", "after-free").has_value();
+  }
+
+  doomed->reset();
+  const std::size_t after = scx::js::backend::buffer_release_calls();
+
+  line("freed-memory-probe", usable,
+       std::format(R"("releaseBefore":{},"releaseAfter":{})", before, after));
 }
 
 void Harness::finish() {
@@ -545,7 +734,8 @@ int run(std::span<const char* const> args) {
     return 1;
   }
 
-  auto runtime = scx::js_v8::create_runtime({.max_heap_mb = options->max_heap_mb});
+  auto runtime = scx::js::backend::create_runtime(
+      {.max_heap_mb = options->max_heap_mb, .inspectable = options->inspectable});
 
   if (!runtime) {
     std::cerr << "scx-js-run: " << runtime.error().message << '\n';

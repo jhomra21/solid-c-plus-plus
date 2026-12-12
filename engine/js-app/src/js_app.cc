@@ -1,12 +1,14 @@
 #include "scx/js_app/js_app.h"
 
+#include <chrono>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <sstream>
 
 #include "scx/core/startup_trace.h"
-#include "scx/js_v8/runtime.h"
+#include "scx/js/backend.h"
 
 namespace scx::js_app {
 
@@ -51,9 +53,12 @@ js::Result<std::pair<js::Object, js::Object>> resolve_path(js::Runtime& runtime,
 }  // namespace
 
 std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(AppOptions options) {
-  auto runtime = js_v8::create_runtime();
+  auto runtime = js::backend::create_runtime();
 
-  if (!runtime) return std::unexpected("V8: " + runtime.error().message);
+  if (!runtime) {
+    return std::unexpected(std::string(js::backend::name()) + ": " + runtime.error().message);
+  }
+
   std::unique_ptr<JsApp> app(new JsApp(std::move(options), std::move(*runtime)));
 
   js_host::BridgeHooks hooks{
@@ -126,7 +131,10 @@ void JsApp::call(std::string_view path) {
     return;
   }
 
+  const auto started = std::chrono::steady_clock::now();
   const auto result = runtime_->call(target->second, {});
+
+  call_time_ += std::chrono::steady_clock::now() - started;
 
   if (!result) {
     std::cerr << js_host::report_json({
@@ -146,6 +154,50 @@ void JsApp::call(std::string_view path) {
 void JsApp::pump() {
   session_->pump();
   print_reports();
+}
+
+std::vector<BenchFrame> JsApp::bench_updates(std::string_view path, std::size_t count,
+                                             const std::function<void()>& draw_frame) {
+  std::vector<BenchFrame> frames;
+
+  frames.reserve(count);
+
+  for (std::size_t index = 0; index < count; ++index) {
+    const auto js_before = js_time();
+    const auto started = std::chrono::steady_clock::now();
+
+    call(path);
+    draw_frame();
+    frames.push_back({
+        .js_ns = (js_time() - js_before).count(),
+        .frame_ns = std::chrono::nanoseconds(std::chrono::steady_clock::now() - started).count(),
+    });
+  }
+
+  return frames;
+}
+
+std::string bench_json(std::span<const BenchFrame> frames) {
+  std::string line =
+      std::format(R"({{"type":"bench","backend":"{}","version":"{}","updates":{},"jsNs":[)",
+                  js::backend::name(), js::backend::version(), frames.size());
+
+  const char* separator = "";
+
+  for (const BenchFrame& frame : frames) {
+    line += std::format("{}{}", separator, frame.js_ns);
+    separator = ",";
+  }
+
+  line += R"(],"frameNs":[)";
+  separator = "";
+
+  for (const BenchFrame& frame : frames) {
+    line += std::format("{}{}", separator, frame.frame_ns);
+    separator = ",";
+  }
+
+  return line + "]}";
 }
 
 std::size_t JsApp::error_count() const { return call_errors_ + session_->error_count(); }

@@ -90,6 +90,47 @@ std::expected<std::unique_ptr<js_app::JsApp>, std::string> make_app(const Option
   });
 }
 
+namespace {
+
+/** The first picture and tree, then the ones after the reactive update when it was asked for. */
+int capture_scenes(js_app::JsApp& app, headless::FrameRenderer& frames,
+                   const headless::FrameSpec& spec, const Options& options) {
+  if (const int code = capture(frames, spec, app.document(), options.snap, options.tree);
+      code != 0) {
+    return code;
+  }
+
+  if (options.wants_toggle()) {
+    // The reactive update: the host calls a JS function between two frames, and nothing else.
+    app.call(kToggleFunction);
+
+    if (const int code =
+            capture(frames, spec, app.document(), options.after_snap, options.after_tree);
+        code != 0) {
+      return code;
+    }
+  }
+
+  return 0;
+}
+
+/**
+ * The same frame as a window's, without a capture: JS handler, flush, drain, apply, layout, draw.
+ * One line of timings goes to stdout.
+ */
+void run_bench(js_app::JsApp& app, headless::FrameRenderer& frames, headless::FrameSpec spec,
+               std::string_view function, std::uint32_t count) {
+  spec.capture = false;
+
+  const auto frames_run = app.bench_updates(function, count, [&] {
+    if (const auto drawn = frames.draw(spec); !drawn) std::cerr << drawn.error() << '\n';
+  });
+
+  std::cout << js_app::bench_json(frames_run) << '\n';
+}
+
+}  // namespace
+
 int run_headless(const Options& options) {
   auto font = load_font(options);
 
@@ -121,20 +162,10 @@ int run_headless(const Options& options) {
       .capture = true,
   };
 
-  if (const int code = capture(frames, spec, (*app)->document(), options.snap, options.tree);
-      code != 0) {
-    return code;
-  }
+  if (const int code = capture_scenes(**app, frames, spec, options); code != 0) return code;
 
-  if (options.wants_toggle()) {
-    // The reactive update: the host calls a JS function between two frames, and nothing else.
-    (*app)->call(kToggleFunction);
-
-    if (const int code =
-            capture(frames, spec, (*app)->document(), options.after_snap, options.after_tree);
-        code != 0) {
-      return code;
-    }
+  if (options.bench_updates != 0) {
+    run_bench(**app, frames, spec, kToggleFunction, options.bench_updates);
   }
 
   if (const std::string gpu_error = (*renderer)->first_error(); !gpu_error.empty()) {

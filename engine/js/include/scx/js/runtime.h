@@ -13,14 +13,14 @@
 
 /**
  * The engine-agnostic JS interface, in the style of React Native's JSI (D-11). Nothing here names
- * V8: a backend (scx-js-v8 now, JavaScriptCore in M3b) implements `Runtime`, and the Host bridge,
+ * V8: a backend (scx-js-v8, and scx-js-jsc on macOS) implements `Runtime`, and the Host bridge,
  * the session and the examples talk only to this header. M3 keeps it to what the bridge needs:
  * evaluating a script, host functions, plain values, objects, and ArrayBuffers over native memory
  * that are never copied.
  *
  * Ways this can fail, written before the code (D-18). Each has a case in
- * tools/e2e/js-bridge.test.ts, which runs the real scx-js-run executable; the case name is in
- * brackets.
+ * tools/e2e/js-bridge.test.ts, which runs the real scx-js-run executable on every backend this
+ * machine has (V8, and JavaScriptCore on macOS); the case name is in brackets.
  *
  *  1. The V8 platform is initialized twice, or disposed while isolates are alive. The platform is
  *     one process-wide object started once under a mutex; shutdown_platform() refuses while any
@@ -52,7 +52,49 @@
  * 10. Native code hands JS a string that is not UTF-8. Strings are checked on the way in: an
  *     Error, not a replacement character. [invalid-utf8-from-native]
  * 11. The isolate runs out of memory. Not handled in M3; recorded: V8's out-of-memory handler
- *     prints one JSON line and the process exits with status 70. [out-of-memory-recorded]
+ *     prints one JSON line and the process exits with status 70. JavaScriptCore has no handler:
+ *     one oversized allocation is a catchable RangeError, and running out of address space aborts
+ *     the process. Its backend therefore watches the process footprint and exits with the same
+ *     JSON line and status 70 once the heap has grown by max_heap_mb. [out-of-memory-recorded]
+ *
+ * Added with the JavaScriptCore backend (M3b), written before its code. Each runs on every
+ * backend, because the interface has to hold on both.
+ *
+ * 12. A script throws something that is not an Error: a string, a plain object, null, undefined, a
+ *     Symbol. JavaScriptCore's C API hands back a bare JSValueRef with no stack, no line and no
+ *     message property, and converting it to a string can itself throw (a Symbol). The backend
+ *     returns an Error with a message that names the value, an empty stack, and never crashes or
+ *     reports an empty message. [non-error-exception]
+ * 13. A native-held handle outlives a garbage collection. A JSValueRef kept in a C++ container is
+ *     invisible to JavaScriptCore's conservative stack scan, so an unprotected one is collected
+ *     and the next use reads freed memory; the same goes for call arguments built one at a time
+ *     while a later allocation collects an earlier one. Every handle and every argument is
+ *     JSValueProtect'ed for as long as native code holds it, unprotected exactly once, and never
+ *     after its runtime died. Handles made before a forced collection still work after it, and a
+ *     call with hundreds of argument strings keeps all of them. [value-lifetime]
+ * 14. JavaScriptCore calls an ArrayBuffer's deallocator when it detaches or collects the buffer,
+ *     possibly after the engine's memory has been freed, and possibly while the runtime is being
+ *     destroyed. The deallocator must therefore never read or write that memory, free it, or call
+ *     into the runtime: it only counts the call. A buffer over memory that is already freed, then
+ *     a runtime destroyed, must exit cleanly and show the deallocator ran.
+ * [buffer-release-after-free]
+ * 15. Microtasks that never drain, or drain at the wrong time. V8 runs them only when native code
+ *     asks. JavaScriptCore's C API has no such call: it runs promise reactions itself when the
+ *     outermost API call returns, so they cannot be held back, and one queued while native code is
+ *     nested inside a host function waits for the outermost call. queueMicrotask is native on
+ *     both, so it always waits for drain_microtasks(). The backend must never lose a queued
+ *     microtask, never run one in the middle of a host call, and report the first exception from
+ *     a drain. [microtasks-never-drain]
+ * 16. A promise rejects and nothing handles it. V8 reports it through its reject callback; for
+ *     JavaScriptCore the backend installs the unhandled-rejection callback of its private C API,
+ *     and the rejection has to come back from the next drain_microtasks() as an Error, not
+ *     vanish. [unhandled-rejection]
+ * 17. A string crosses the bridge as UTF-8 and lives in JS as UTF-16 (JavaScriptCore's JSStringRef
+ *     is UTF-16 only). JSStringCreateWithUTF8CString stops at the first NUL, so a string with an
+ *     embedded NUL would be cut. A character outside the Basic Multilingual Plane is two UTF-16
+ *     units, and JS can hold half of one (a lone surrogate), which has no UTF-8 form and becomes
+ *     U+FFFD. The backend converts both ways itself, keeps NULs, keeps surrogate pairs, replaces
+ *     lone surrogates with U+FFFD, and refuses invalid UTF-8 on the way in. [string-conversion]
  */
 namespace scx::js {
 
@@ -158,6 +200,9 @@ class Runtime {
    * until this is called. An exception thrown inside a microtask is returned (the first one).
    */
   virtual Result<void> drain_microtasks() = 0;
+
+  /** Runs a full garbage collection now. Handles the host holds must survive it. */
+  virtual void collect_garbage() = 0;
 
   /** The text a console would print for a value. */
   virtual Result<std::string> display_string(const Value& value) = 0;

@@ -73,9 +73,27 @@ std::expected<void, std::string> apply_count(Options& options, std::string_view 
 
   if (flag == "--frames") {
     options.frames = *count;
+  } else if (flag == "--bench-updates") {
+    options.bench_updates = *count;
   } else {
     options.update_after_frames = *count;
   }
+
+  return {};
+}
+
+std::expected<void, std::string> apply_geometry(Options& options, std::string_view flag,
+                                                std::string_view value) {
+  if (flag == "--size") {
+    if (!parse_size(value, options)) return std::unexpected("--size expects WxH, such as 640x400");
+
+    return {};
+  }
+
+  const auto scale = parse_number<float>(value);
+
+  if (!scale || *scale <= 0) return std::unexpected("--scale expects a positive number");
+  options.scale = *scale;
 
   return {};
 }
@@ -84,23 +102,14 @@ std::expected<void, std::string> apply(Options& options, std::string_view flag,
                                        std::string_view value) {
   if (apply_path(options, flag, value)) return {};
 
-  if (flag == "--op-words" || flag == "--frames" || flag == "--update-after-frames") {
+  if (flag == "--op-words" || flag == "--frames" || flag == "--update-after-frames" ||
+      flag == "--bench-updates") {
     return apply_count(options, flag, value);
   }
 
-  if (flag == "--size") {
-    if (!parse_size(value, options)) return std::unexpected("--size expects WxH, such as 640x400");
+  if (flag == "--size" || flag == "--scale") return apply_geometry(options, flag, value);
 
-    return {};
-  }
-
-  if (flag != "--scale") return std::unexpected("unknown flag " + std::string(flag));
-  const auto scale = parse_number<float>(value);
-
-  if (!scale || *scale <= 0) return std::unexpected("--scale expects a positive number");
-  options.scale = *scale;
-
-  return {};
+  return std::unexpected("unknown flag " + std::string(flag));
 }
 
 }  // namespace

@@ -7,7 +7,7 @@
   },
   "vendor": {
     "scx": {
-      "note": "The plan's headless, wasm-release and spike-jsc presets are not here yet. They arrive with M2 (headless), M4 (wasm-release) and M3 (spike-jsc), see D-26."
+      "note": "The plan's wasm-release preset is not here yet (M4, D-26). The headless preset was never needed (see tools/build/README.md). spike-jsc, mac-debug-jsc and mac-release-jsc build on the system JavaScriptCore and need no V8 download (M3b)."
     }
   },
   "configurePresets": [
@@ -75,6 +75,29 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
       }
+    },
+    {
+      "name": "mac-debug-jsc",
+      "inherits": "mac-base",
+      "displayName": "macOS arm64 Debug on JavaScriptCore (no V8)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "SCX_JS_BACKEND": "jsc"
+      }
+    },
+    {
+      "name": "mac-release-jsc",
+      "inherits": "mac-base",
+      "displayName": "macOS arm64 Release on JavaScriptCore (no V8)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "SCX_JS_BACKEND": "jsc"
+      }
+    },
+    {
+      "name": "spike-jsc",
+      "inherits": "mac-release-jsc",
+      "displayName": "The plan's spike preset: Release on JavaScriptCore, for the V8 versus JavaScriptCore comparison"
     },
     {
       "name": "win-debug",

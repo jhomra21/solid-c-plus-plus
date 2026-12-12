@@ -1,6 +1,8 @@
 #include "scx/js_host/session.h"
 
+#include <chrono>
 #include <format>
+#include <optional>
 
 #include "scx/core/startup_trace.h"
 #include "scx/tree/reason.h"
@@ -36,6 +38,25 @@ void append_field(std::string& out, std::string_view name, std::string_view valu
   append_escaped(out, value);
   out += '"';
 }
+
+/** Adds the time between its creation and its end to a total. */
+class JsTimer {
+ public:
+  explicit JsTimer(std::chrono::nanoseconds& total)
+      : total_(&total), start_(std::chrono::steady_clock::now()) {}
+  JsTimer(const JsTimer&) = delete;
+  JsTimer& operator=(const JsTimer&) = delete;
+  JsTimer(JsTimer&&) = delete;
+  JsTimer& operator=(JsTimer&&) = delete;
+  ~JsTimer() {
+    *total_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - start_);
+  }
+
+ private:
+  std::chrono::nanoseconds* total_;
+  std::chrono::steady_clock::time_point start_;
+};
 
 }  // namespace
 
@@ -90,6 +111,7 @@ void Session::record_error(std::string stage, const Error& error) {
 }
 
 void Session::run_frame_hook() {
+  const JsTimer timer(js_time_);
   const auto hook = runtime_->get_property(runtime_->global(), kFrameHook);
 
   if (!hook) {
@@ -108,6 +130,8 @@ void Session::run_frame_hook() {
 }
 
 bool Session::drain(std::string stage) {
+  const JsTimer timer(js_time_);
+
   if (auto drained = runtime_->drain_microtasks(); !drained) {
     record_error(std::move(stage), drained.error());
 
@@ -119,7 +143,15 @@ bool Session::drain(std::string stage) {
 
 bool Session::load(std::string_view source, std::string_view name) {
   startup::mark("js_bundle_eval_start");
-  const auto result = runtime_->eval(source, name);
+  std::optional<Result<Value>> evaluated;
+
+  {
+    const JsTimer timer(js_time_);
+
+    evaluated.emplace(runtime_->eval(source, name));
+  }
+
+  const auto& result = *evaluated;
 
   startup::mark("js_bundle_eval_done");
 
@@ -134,7 +166,15 @@ bool Session::load(std::string_view source, std::string_view name) {
 }
 
 bool Session::call(std::string_view name, std::span<const Value> args) {
-  const auto result = call_global(*runtime_, name, args);
+  std::optional<Result<Value>> called;
+
+  {
+    const JsTimer timer(js_time_);
+
+    called.emplace(call_global(*runtime_, name, args));
+  }
+
+  const auto& result = *called;
   const std::size_t before = error_count_;
 
   if (!result) record_error("call:" + std::string(name), result.error());

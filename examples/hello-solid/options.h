@@ -33,13 +33,18 @@ struct Options {
   /** The op buffer size in words; a small one forces the JS writer to flush chunks. */
   std::size_t op_words = tree::kDefaultOpWords;
 
-  bool headless() const { return snap || tree || after_snap || after_tree; }
+  /** Offscreen benchmark: call scxApp.update() this many times, one per frame, and print each
+   * frame's JS time. */
+  std::uint32_t bench_updates = 0;
+
+  bool headless() const { return snap || tree || after_snap || after_tree || bench_updates != 0; }
   bool wants_update() const { return after_snap || after_tree; }
 };
 
 /**
  * Parses --snap PATH, --tree PATH, --after-snap PATH, --after-tree PATH, --size WxH, --scale S,
- * --font PATH, --bundle PATH, --frames N, --update-after-frames N and --op-words N.
+ * --font PATH, --bundle PATH, --frames N, --update-after-frames N, --op-words N and --bench-updates
+ * N.
  */
 std::expected<Options, std::string> parse_options(std::span<const char* const> args);
 
