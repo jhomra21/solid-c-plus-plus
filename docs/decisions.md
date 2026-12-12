@@ -306,3 +306,12 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - deferring the snapshot to Phase 2 and reporting the criterion as carried over;
   - running the native and WASM work in parallel;
   - doing WASM first.
+
+**D-46. M4a results, text caching, off-window culling, and the number the frame-time limits are checked against.** (2026-12-12)
+- **M4a on Windows** (RTX 5070 Ti, D3D11, 1440x900 pt, 32,191 nodes): the frame's own work is 31.3 ms at p50, so the frame-time limits fail. The JS-time, 10,000-op batch (0.72 ms median), memory (116 MB) and zero-JS live-slot limits pass. A one-second JS stall freezes meters and the playhead for about 1,031 ms in both variants, the baseline Phase 4 must remove.
+- **The cause is text.** Without labels, the frame's own work is 0.65 ms. Paint shapes all of about 20,000 labels again every frame, and draws the rows that are scrolled out of view.
+- **User's decision: fix it in Phase 0, with two changes.** Rejected: caching text without culling, and recording the miss and leaving the fix to Phase 4.
+  - **Cache shaped text.** An engine-owned, byte-budgeted LRU keyed by text, font face, pixel size at scale, and weight (wrap width joins the key when wrapping arrives). Each node keeps a handle and an epoch. The epoch is bumped on a font-face change, a scale change or a glyph-atlas reset.
+  - **Cull per node in paint.** Skip a node's own drawing when its absolute box (parent offset, rect, `translate`, text ink bounds) is entirely outside the window. Keep walking its children, so children that overflow it or are translated into view still draw. Culling whole subtrees, and reusing GPU instance buffers across frames, wait for measurements after this.
+- **Research:** `plans/research/text-cache-culling.md` covers Rune (source at 3b47d28), Zed GPUI, egui, cosmic-text/Iced, Skia, Blink, WebRender, Flutter and Slint. Rune keys its shaped-layout cache on text, style, scale and wrap width; it invalidates by a text epoch, purges glyphs on a scale change, and paint sets a per-node `visible` flag from the clip.
+- **Frame-time limits are checked against the frame's own work:** JS, apply, layout, paint, GPU record and submit. Excluded is the wait for the screen (acquire, present, vsync), which is reported next to it. This follows Rune's perf monitor, which puts `DisplayLink`, `Acquire` and `Present` in a separate "Pacing" group (`crates/rune-perf-monitor/src/stages.rs`). It also follows the user's request to do as Rune does. Rejected: checking the full frame with vsync off.

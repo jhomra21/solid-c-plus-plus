@@ -1,0 +1,88 @@
+# Text caching and off-window culling: research for scx Phase 0
+
+Date: 2026-12-12. Scope: research only, no engine code changed. "Source" means I read the code at the linked commit or tag. "Docs" means I read only prose (docs, blog posts, PR text). Anything I did not open is marked "not read".
+
+## 1. Our code today (source, HEAD e8658c7)
+
+- [`paint.cc`](../../engine/tree/src/paint.cc) calls `font_->shape()` for every text node on every frame, and visits every node, with no bounds test.
+- [`FontEngine`](../../engine/text/src/font_engine.cc) caches only rasterized glyphs (`std::map`, key face/glyph id/size in 26.6). Shaping is not cached. The atlas ([`atlas.h`](../../engine/text/src/atlas.h)) is a shelf packer with no eviction. When it is full, `shape()` returns "glyph atlas is full".
+- `GlyphQuad` rects are relative to the pen origin, there is no hinting (D-15) and the pen origin is rounded to a whole pixel. A shaped line is therefore the same for every position, and a cached copy can be reused after any `translate_x/y` change.
+- [`renderer.cc`](../../engine/gpu/src/renderer.cc) rewrites the whole instance array with `wgpuQueueWriteBuffer` each frame into grow-only buffers.
+- [stress-daw README](../../examples/stress-daw/README.md): work is 31.4 ms p50 (paint 17.3, render 13.7: record 6.2, submit 7.3). Acquire and present are about 0.01 and 0.06 ms, and `SCX_PRESENT_MODE=immediate` gives the same numbers. The frame is CPU-bound, not vsync-bound.
+
+## 2. Rune (source at [3b47d28](https://github.com/anomalyco/rune/tree/3b47d2867ec7d1c4d8f314da56cf63fac4e37896), dev, 2026-12-12)
+
+**Shaped text cache.** `rune-text` keeps a hash-keyed layout cache and a second `ShapeIndex` (shape key to layout key) so a width change re-breaks lines without re-shaping ([`layout/cache.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-text/src/layout/cache.rs)). The key hashes text, layout-relevant spans, size, weight, family, line height, tracking, **scale**, optional **width**, variations, features and italic. Colour-only spans stay out of the key ([`layout/hash.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-text/src/layout/hash.rs)).
+- Invalidation is by key (any change makes a new key). Each node also stores the `text_epoch` it was shaped under. When fonts or fallbacks change, `drop_shaped()` advances the epoch and relayout reshapes ([changelog](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/changelog/unreleased/2026-12-03-relayout-text-epoch-invalidation.md)).
+- Eviction is by byte budget: stale entries survive one commit, up to about 2 MiB on desktop ([`cache_evict.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-text/src/layout/cache_evict.rs)).
+
+**Glyph cache.** A second cache holds each painted paragraph's flattened glyphs, so an unchanged frame replays them without walking the layout or asking the atlas again. It is LRU-trimmed (1.25 MiB, 2048 entries, with age-based soft trims at 120 and 180 frames). Glyphs ask the atlas again if the atlas evicted a page ([`glyph_cache.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-text/src/atlas/glyph_cache.rs)). A scale change purges the glyph masks and quad caches ([changelog](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/changelog/unreleased/2026-12-10-purge-stale-scale-glyph-masks.md)).
+
+**Culling and reuse.** Paint computes a per-node `visible` flag from the clip and viewport, and `painted` requires it ([`build.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune/src/runtime/paint/build.rs) lines 629 to 729, [`walk/node.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune/src/runtime/paint/build/scaled/walk/node.rs) line 264). Text emission can also restrict itself to a band of lines (`band_line_range`, [`clip.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune/src/runtime/paint/content/clip.rs)). It is retained: `PaintKeep` records per node what its subtree emitted and what that depended on (commit epoch, inherited-state hash, scale, viewport, atlas key). An unchanged subtree is copied instead of repainted ([`keep.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune/src/runtime/paint/keep.rs)). The GPU side also culls instances against damage rects ([changelog](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/changelog/unreleased/2026-12-09-damage-cull-and-keep-perf.md)). I did not read the damage code itself.
+
+## 3. Rune benchmarking (source)
+
+- **No `--bench` or `perf.json` exists in Rune.** That flag is our plan's own design. I found no file with that name in the tree (path list only; I did not grep file contents). Rune has three tools:
+  1. `scripts/bench-ui.py --frame-cpu`, with `frame-profile` phases View, Commit, Layout, Text, Paint, Apply. Its header says the phases overlap and must not be summed, and that it measures the calling thread's CPU clock ([`bench-ui.py`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/scripts/bench-ui.py), [`profile.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune/src/frame/profile.rs)).
+  2. `scroll_bench`: "Times input dispatch through draw-list construction, excluding GPU submission". It reports p50, p95 and mean of thread-CPU ms over 480 frames, after 120 warm-up frames ([`scroll_bench.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-kit/examples/scroll_bench.rs)).
+  3. `rune-perf-monitor`, exporting `rune.perf.v1` JSON with latency p50/p95/p99/p99.5 and `input_to_frame_p95` ([`export.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-perf-monitor/src/export.rs)). It groups stages so that `DisplayLink`, `Acquire` and `Present` fall under `Pacing`, apart from view, layout, text, paint and encode/submit ([`stages.rs`](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-perf-monitor/src/stages.rs)).
+- Rune's own definition keeps pacing waits out of the work stages, and it reports CPU work separately from presentation timing. I did not find a Rune GPU-time measurement.
+
+## 4. Other engines
+
+| Engine | Cached across frames | Culling | Invalidation | Evidence |
+| --- | --- | --- | --- | --- |
+| Zed GPUI | `LineLayoutCache` with `previous_frame` and `current_frame`. A lookup that hits the previous frame moves the entry forward; `finish_frame` swaps the two and clears the new current. Key: text, font size, font runs, wrap width. Scale is not in the layout key. It is in the raster key (`RenderGlyphParams`). | `Scene::insert_primitive` drops a primitive whose bounds intersected with its content mask are empty. | Entries unused for one frame vanish. Views can `reuse_layouts` for a range. | Source, tag v0.215.3: [line_layout.rs](https://github.com/zed-industries/zed/blob/v0.215.3/crates/gpui/src/text_system/line_layout.rs), [scene.rs](https://github.com/zed-industries/zed/blob/v0.215.3/crates/gpui/src/scene.rs), [window.rs](https://github.com/zed-industries/zed/blob/v0.215.3/crates/gpui/src/window.rs). `crates/gpui` is not in zed `main`'s tree. |
+| egui | Galley cache per viewport. Galleys are tied to `pixels_per_point` and the atlas. | not read | `flush_cache` per pass evicts unused layouts. Cleared on font or atlas reset. | Source, [fonts.rs](https://github.com/emilk/egui/blob/main/crates/epaint/src/text/fonts.rs), main, no commit pinned |
+| cosmic-text / Iced | `ShapeRunCache`: key to glyphs, with an `age` counter and `trim(keep_ages)`. Iced keeps entries with a recently-used set. | not read | age-based trim | Source, main: [shape_run_cache.rs](https://github.com/pop-os/cosmic-text/blob/main/src/shape_run_cache.rs), [iced cache.rs](https://github.com/iced-rs/iced/blob/master/graphics/src/text/cache.rs) |
+| Skia SkParagraph (Flutter's text) | `ParagraphCache`, LRU, 128 entries. Key: text, text styles, paragraph style. | not read | LRU only | Source: [ParagraphCache.cpp](https://github.com/google/skia/blob/main/modules/skparagraph/src/ParagraphCache.cpp). Whether width enters the key: not read. |
+| Flutter layers | `RepaintBoundary` gives a subtree its own layer so it repaints only when it changes. | not read | `markNeedsPaint` | Docs only: [RepaintBoundary](https://api.flutter.dev/flutter/widgets/RepaintBoundary-class.html) |
+| Skia TextBlob | Sub-runs keyed to a draw matrix and origin, reusable under translation. | n/a | not read | Header only: [TextBlob.h](https://github.com/google/skia/blob/main/src/text/gpu/TextBlob.h) |
+| Chromium / Blink | A word cache of `ShapeResult`s: words split at spaces, and each CJK character is a word. Keys include font, size and script. Paint chunks group display items by property tree node. Cull rect: Blink expands it past the viewport, and the expansion "must be larger than ChangedEnoughMinimumDistance" so scrolling cannot reveal unpainted area. | cull rects per scroller | Cull rect is recomputed only when the scroll moved "enough" | Docs and a source excerpt: [fonts README](https://chromium.googlesource.com/chromium/src/+/master/third_party/blink/renderer/platform/fonts/README.md), [paint README](https://chromium.googlesource.com/chromium/src/+/master/third_party/blink/renderer/platform/graphics/paint/README.md), [cull_rect.cc](https://chromium.googlesource.com/chromium/src/+/HEAD/third_party/blink/renderer/platform/graphics/paint/cull_rect.cc) |
+| WebRender | CPU frame building discards off-screen primitives with rectangle tests. Picture caching keeps rendered tiles of scrolled content. Glyph rasterization was always cached, but a quad per glyph is re-emitted every frame. | CPU rect culling; a GPU z-buffer pass for opaque occluders | tile invalidation | Docs only: [culling](https://mozillagfx.wordpress.com/2018/11/08/webrender-culling/), [picture caching](https://mozillagfx.wordpress.com/2018/11/02/webrender-picture-caching/) |
+| Slint | A shaped-text cache (per item, evicts at about 1024 entries per the PR). A bug: eviction removed the dependency tracker, so the partial renderer never repainted a text. The fix keeps the entry and tracker and drops only shaped data. | partial renderer dirty regions | tracker based | PR text only: [#14543](https://github.com/slint-ui/slint/pull/14543). Source not read. |
+| Vello | not read. I found [issue #204](https://github.com/linebender/vello/issues/204) and the roadmap but did not read their text. | | | |
+
+## 5. Papers and talks
+
+I read only: Raph Levien, [Text layout is a loose hierarchy of segmentation](https://raphlinus.github.io/text/2020/10/26/text-layout.html) (the paragraph, style, itemization, script, cluster hierarchy that shows where a cache can sit), and the Mozilla gfx posts above. Found but not read: Aria Beingessner's [Text Rendering Hates You](https://faultlore.com/blah/text-hates-you/), Raph's 2023 [Vello slides](https://www.datocms-assets.com/98516/1707130683-levien_2023.pdf), Patrick Walton's Pathfinder posts, Glenn Watson's WebRender talks. I did not cite their claims.
+
+## 6. Recommendation for scx
+
+**What to cache.** The result of shaping one line: advance, ascent, descent and glyph quads relative to the pen (what `TextLayout` already is). Rune, GPUI and Blink all cache at this level, and our quads are position-independent.
+
+**Options.**
+- **A. Per-node cache.** Store the `TextLayout` (shared_ptr) and its key inside the Document text node. Lookup cost is zero. Invalidate on SET_TEXT, font size, weight, scale or atlas epoch. Memory is one layout per node, and identical labels are not shared.
+- **B. Engine LRU keyed by hash** (text, face, 26.6 size, weight, later wrap width), as Rune and Skia do. It shares identical strings and has a bounded size. It costs a hash of the text per lookup, and eviction needs a policy.
+- **C. A frame-swap cache** like GPUI's. It needs no LRU bookkeeping, but anything not painted for a frame is gone, which hurts when labels scroll back into view.
+- **Preferred: B for storage and A as a fast path.** The engine owns a byte-budgeted LRU. Nodes hold a handle plus the epoch it was built under, so an unchanged node does no hashing. This is Rune's layout (cache plus `text_epoch`), and it keeps D-23 intact because paint reads only engine data.
+
+**Key and invalidation.** Key = (UTF-8 bytes, face index, pixel size at scale in 26.6, weight), plus wrap width in Phase 3. Use the same 26.6 size as the glyph cache. Do not put the position in the key. Add a `FontEngine` epoch that bumps on face changes, atlas reset or scale change. Cached uv rects must be revalidated against it, because our atlas has no eviction today. Rune and egui both drop cached layouts when the atlas resets.
+
+**Share measure and paint.** `measure()` already runs HarfBuzz on all 20k labels on the first layout. Store the shaped result there and rasterize lazily at paint, so first-frame work is not doubled.
+
+**Culling.**
+- **Rule: test every node's own absolute box (parent offset + rect + translate) against the viewport, and skip only that node's emission.** Keep walking the children. This is correct with `translate`, with children that overflow, and with live-bound translates, because the walk already accumulates them. The walk was 0.65 ms for all 32k nodes without labels (stress-daw README).
+- **Text:** expand the test by the glyph ink bounds (ascent, descent, bearings; store ink bounds in the cached layout), and test before calling shape, so off-window labels are never shaped or rasterized.
+- **Deferred:** subtree culling (skip children when a precomputed subtree bound is outside). It needs conservative bounds that include overflow and live-bound translates, and invalidation on any layout or prop change. Rune keeps scan flags for this, and Blink pads and recomputes its cull rect. That belongs in Phase 4 with clipping and `VirtualList`.
+- Culling off-window nodes is only safe while nothing paints outside its own box in a way a parent box would hide. With no clipping today, a node is never hidden by an ancestor's clip, so the per-node test is sufficient.
+
+**GPU instance reuse.** Not yet. After culling, the instance count follows visible glyphs, and the per-frame upload shrinks with it. Retained instance streams (Rune `PaintKeep`, WebRender picture caches, Blink paint chunks) need dirty tracking, and the plan already puts damage tracking in Phase 1. Measure first. I have not measured how many glyphs are visible in the stress scene, so I cannot predict the GPU time after culling.
+
+**Frame-time number.** Gate Phase 0 on `work`: JS, apply, layout, paint, record and submit, excluding acquire, present and any vsync wait. Rune's perf stack separates pacing from work ([stages.rs](https://github.com/anomalyco/rune/blob/3b47d2867ec7d1c4d8f314da56cf63fac4e37896/crates/rune-perf-monitor/src/stages.rs)), and Android's `FrameMetrics` exposes GPU and swap durations separately from total ([docs](https://developer.android.com/reference/android/view/FrameMetrics)). Our perf.json already reports `work` apart from `acquire` and `present`, and the README shows both are near zero here, so the 31.4 ms is work. Add two things the current numbers lack: (1) GPU execution time from timestamp queries, because `record` and `submit` are CPU-side and I could not tell whether `submit` waits on the GPU; (2) a windowed, Fifo-mode check that frames are presented without a missed 8.3 ms interval, as the product-level result. I did not verify how Chrome defines its frame timing and have no source for it; the Android and Rune facts above are the evidence.
+
+## 7. Failure modes and E2E checks
+
+| Failure | E2E check |
+| --- | --- |
+| Stale text after SET_TEXT, font size or weight change | Apply the change, render, assert the tree dump text and glyph count, and compare the PNG against a fresh no-cache run (`SCX_TEXT_CACHE=off`): byte-identical |
+| Scale change keeps old-scale quads | Same scene at scale 1.0 then 2.0 in one process; PNG equals a fresh process at 2.0 |
+| Atlas reset or eviction leaves bad uvs | Shrink the atlas side, paint enough distinct text to overflow, assert no "atlas full" error and a PNG equal to the large-atlas PNG |
+| Culls a node whose translated subtree is visible | Parent outside the window with a child translated into view; PNG must show the child. Include a negative translate |
+| Culls a node whose children overflow its rect | Tiny parent, large overflowing child; assert it is painted |
+| Live-slot translate moves a node into or out of view | Run N frames with C++-written slots; each frame's PNG equals the no-cull PNG (the existing signals vs live byte-equality check extends here) |
+| Culled glyph ink clipped at the window edge | Labels half-in at each edge; compare with the no-cull render |
+| Unbounded memory | Run 10,000 distinct strings through a 2 MiB budget, assert cache bytes at or under budget and steady working set; the 150 MB limit still holds |
+| Culling hides a perf regression | `perf.json` records painted-node and shaped-text counts and cache hit rate. The gate fails if shapes per frame is above zero on a static scene |
+
+Cull-on vs cull-off PNG equality across the stress scene is the single strongest test, and it extends the "variants paint identical pixels" check already in the README.
