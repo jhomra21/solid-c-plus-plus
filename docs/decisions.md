@@ -337,7 +337,18 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   The snapshot saves about 1 ms of JS time, which the GPU startup running alongside hides. It costs about 0.6 MB of memory and adds 0.56 MB to the shipped size.
 - **150 ms limit:** `rune-hello-solid` passes. `hello-solid` and `stress-daw` fail because they start the GPU without the worker thread from D-42 (`hello-solid`), or start it late (`stress-daw`). JS is not the cause.
 - **User's choice:** keep the snapshot, measure it on the Mac, and decide again in the spike report with both platforms' numbers. Rejected: dropping it now, and keeping it without the Mac check.
+- **Mac results (added the same day; M3 Pro, mac-release; median of 20 warm launches, snapshot against none):**
 
+  | App | Snapshot | None |
+  | --- | --- | --- |
+  | rune-hello-solid | 142.6 ms | 143.8 ms |
+  | hello-solid | 147.7 ms | 150.2 ms |
+  | stress-daw | 235.3 ms | 237.1 ms |
+
+  - **Saving:** 1 to 2.5 ms, inside the run-to-run noise of about 10 ms. The code cache did as well.
+  - **What decides startup on the Mac:** window creation (60 to 76 ms), loading before `main` (about 31 ms), and an unexplained gap of about 30 ms between the scene being built and the first frame.
+  - **First launch of a freshly built binary:** it spends about 500 ms before `main`. A copy of the binary at a new path shows the same, and its second launch takes 33 ms, which points to macOS checking a new file. This is unconfirmed, and it matters for real first launches after install.
+  - **150 ms:** passes on the median for the two small apps, and is borderline at p95.
 **D-48. Text cache and per-node culling: results.** (2026-12-12)
 - **Stress scene on Windows** (win-release, RTX 5070 Ti, windowed, Fifo, 2,000 frames). `work`, p50/p95/p99:
 
