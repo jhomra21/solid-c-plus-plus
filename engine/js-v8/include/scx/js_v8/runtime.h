@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
+#include <string_view>
 
 #include "scx/js/runtime.h"
 
@@ -18,6 +20,9 @@ namespace scx::js_v8 {
 struct RuntimeOptions {
   /** The heap limit in megabytes; zero keeps V8's default. Running out kills the process. */
   std::size_t max_heap_mb = 0;
+  js::StartupImageKind startup_image = js::StartupImageKind::kNone;
+  std::filesystem::path startup_file;
+  std::string_view runtime_script;
 };
 
 /** A new isolate and context. An Error when V8 cannot start, or was shut down. */

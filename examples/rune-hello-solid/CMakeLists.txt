@@ -4,7 +4,7 @@ set(RUNE_HELLO_SOLID_BUNDLE "${CMAKE_BINARY_DIR}/bundles/rune-hello-solid.js")
 file(GLOB SCX_SOLID_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/packages/solid/src/*.ts")
 add_custom_command(
   OUTPUT "${RUNE_HELLO_SOLID_BUNDLE}"
-  COMMAND "${SCX_BUN}" "${CMAKE_SOURCE_DIR}/packages/solid/bundle.ts"
+  COMMAND "${SCX_BUN}" "${CMAKE_SOURCE_DIR}/packages/solid/bundle.ts" --app
           "${CMAKE_CURRENT_SOURCE_DIR}/app.tsx" "${RUNE_HELLO_SOLID_BUNDLE}"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app.tsx" "${CMAKE_SOURCE_DIR}/packages/solid/bundle.ts"
           ${SCX_SOLID_SOURCES} "${CMAKE_SOURCE_DIR}/schema/generated/schema.ts"

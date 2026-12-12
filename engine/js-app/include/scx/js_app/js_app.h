@@ -14,13 +14,18 @@
 #include <vector>
 
 #include "scx/js/runtime.h"
+#include "scx/js/runtime_layer.h"
 #include "scx/js_host/session.h"
 #include "scx/tree/document.h"
 
 namespace scx::js_app {
 
 struct AppOptions {
-  /** The bundle script (one file, made by packages/solid/bundle.ts). */
+  /**
+   * The app script, made by `packages/solid/bundle.ts --app`: the app's own code, which expects the
+   * shared runtime script (scx-solid-runtime.js) to have run first. A script made without --app
+   * bundles its own Solid and works too.
+   */
   std::filesystem::path bundle;
   std::size_t op_words = tree::kDefaultOpWords;
   std::size_t string_bytes = tree::kDefaultStringBytes;
@@ -71,7 +76,10 @@ class JsApp {
   /** What a JS read calls before it looks at the tree: apply, then lay out at the window's size. */
   void set_layout_sync(std::function<void()> sync) { layout_sync_ = std::move(sync); }
 
-  /** Reads and evaluates the bundle, then applies what it committed. False when it cannot be read.
+  /**
+   * Reads and evaluates the app script, then applies what it committed. False when it cannot be
+   * read. The shared runtime script (Solid and the renderer) is already in the runtime by then:
+   * create() restored it from a startup image or evaluated it.
    */
   bool load(std::string& error);
 

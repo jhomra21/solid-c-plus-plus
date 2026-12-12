@@ -3,6 +3,8 @@
  *
  * --cold-cache gives every launch its own empty SCX_CACHE_DIR, so each compiles its shaders (and stores them).
  *
+ * The summary line gives the median, p95 (nearest rank) and range of the total, and the first run apart.
+ *
  * Runs an app N times with SCX_TRACE_STARTUP=1 and prints the median and range of every startup mark
  * (D-41). The marks are milliseconds from the operating system's process creation. The app must print
  * one {"type":"startup"} JSON line to stderr, as scx-rune-hello does for its first frame.
@@ -45,6 +47,13 @@ function median(values: readonly number[]): number {
   if (sorted.length === 0) return Number.NaN;
 
   return sorted.length % 2 === 1 ? (sorted[middle] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+}
+
+/** Nearest-rank percentile: with 20 samples p95 is the 19th smallest. */
+function percentile(values: readonly number[], fraction: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+
+  return sorted[Math.max(0, Math.ceil(fraction * sorted.length) - 1)] ?? Number.NaN;
 }
 
 function fixed(value: number): string {
@@ -143,7 +152,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const [cold, ...warm] = all;
   const totals = warm.map((sample) => sample.total);
   const head = `### ${opts.label} (${JSON.stringify(tags)}, ${warm.length} warm runs, ${missing} without a report)`;
-  const summary = `total to first frame: median ${fixed(median(totals))} ms, range ${fixed(Math.min(...totals))}–${fixed(Math.max(...totals))}, cold first run ${cold === undefined ? "n/a" : fixed(cold.total)}`;
+  const summary = `total to first frame: median ${fixed(median(totals))} ms, p95 ${fixed(percentile(totals, 0.95))}, range ${fixed(Math.min(...totals))}–${fixed(Math.max(...totals))}, cold first run ${cold === undefined ? "n/a" : fixed(cold.total)}`;
   const report = `${head}\n\n${table(warm, cold)}\n\n${summary}\n`;
 
   console.log(report);

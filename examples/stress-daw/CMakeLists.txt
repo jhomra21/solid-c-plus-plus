@@ -6,7 +6,7 @@ file(GLOB STRESS_DAW_APP CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app/*.ts
   "${CMAKE_CURRENT_SOURCE_DIR}/app/*.tsx")
 add_custom_command(
   OUTPUT "${STRESS_DAW_BUNDLE}"
-  COMMAND "${SCX_BUN}" "${CMAKE_SOURCE_DIR}/packages/solid/bundle.ts"
+  COMMAND "${SCX_BUN}" "${CMAKE_SOURCE_DIR}/packages/solid/bundle.ts" --app
           "${CMAKE_CURRENT_SOURCE_DIR}/app/main.tsx" "${STRESS_DAW_BUNDLE}"
   DEPENDS ${STRESS_DAW_APP} "${CMAKE_SOURCE_DIR}/packages/solid/bundle.ts"
           ${SCX_SOLID_SOURCES} "${CMAKE_SOURCE_DIR}/schema/generated/schema.ts"

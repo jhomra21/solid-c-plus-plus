@@ -153,6 +153,22 @@ class Value {
   std::variant<std::monostate, std::nullptr_t, bool, double, std::string, Object> data_;
 };
 
+/** What a startup image is: a V8 heap snapshot of the shared runtime script, or its code cache. */
+enum class StartupImageKind : std::uint8_t { kNone, kSnapshot, kCodeCache };
+
+/**
+ * What a runtime did with the startup image it was asked to start from (D-46). `used` is false when
+ * the file was absent (`missing`) or refused (`reason` says why): the runtime then started as it
+ * would without an image, and the shared runtime script is evaluated normally. A backend with no
+ * image support (JavaScriptCore) reports kNone however it was asked.
+ */
+struct StartupOutcome {
+  StartupImageKind requested = StartupImageKind::kNone;
+  bool used = false;
+  bool missing = false;
+  std::string reason;
+};
+
 /** A native function JS can call. Return an Error to throw it into the script. */
 using HostFunction = std::function<Result<Value>(std::span<const Value> args)>;
 
@@ -200,6 +216,18 @@ class Runtime {
    * until this is called. An exception thrown inside a microtask is returned (the first one).
    */
   virtual Result<void> drain_microtasks() = 0;
+
+  /**
+   * Evaluates the shared runtime script (Solid and the renderer, no app and no host access). When
+   * this runtime started from a snapshot that already holds the script, nothing runs and the result
+   * is undefined; with a code cache the script is compiled from it. Otherwise this is eval().
+   */
+  virtual Result<Value> load_runtime_script(std::string_view source, std::string_view source_name) {
+    return eval(source, source_name);
+  }
+
+  /** What became of the startup image this runtime was asked to use. */
+  virtual StartupOutcome startup_outcome() const { return {}; }
 
   /** Runs a full garbage collection now. Handles the host holds must survive it. */
   virtual void collect_garbage() = 0;

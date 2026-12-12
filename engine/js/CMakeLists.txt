@@ -1,6 +1,10 @@
-add_library(scx-js STATIC src/value.cc src/globals.cc)
+add_library(scx-js STATIC src/value.cc src/globals.cc src/runtime_layer.cc)
 add_library(scx::js ALIAS scx-js)
 target_include_directories(scx-js PUBLIC include)
 target_link_libraries(scx-js PUBLIC scx::core)
 target_compile_features(scx-js PUBLIC cxx_std_23)
+if(MSVC)
+  # getenv is fine here: the SCX_JS_STARTUP variables are read once at startup.
+  target_compile_definitions(scx-js PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 scx_target_defaults(scx-js)

@@ -4,6 +4,8 @@
 
 #include <deque>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -63,6 +65,9 @@ class V8Runtime final : public js::Runtime {
   js::Result<js::Value> call(const js::Object& function, std::span<const js::Value> args) override;
   js::Result<void> enqueue_microtask(const js::Object& function) override;
   js::Result<void> drain_microtasks() override;
+  js::Result<js::Value> load_runtime_script(std::string_view source,
+                                            std::string_view source_name) override;
+  js::StartupOutcome startup_outcome() const override { return outcome_; }
   void collect_garbage() override;
   bool inspectable() const override { return false; }
   js::Result<std::string> display_string(const js::Value& value) override;
@@ -97,6 +102,10 @@ class V8Runtime final : public js::Runtime {
   };
 
   js::Result<void> init(const RuntimeOptions& options);
+  /** Reads, checks and (for a snapshot) hands V8 the startup image; records what became of it. */
+  void choose_startup_image(const RuntimeOptions& options, ::v8::Isolate::CreateParams& params);
+  js::Result<js::Value> run_script(std::string_view source, std::string_view source_name,
+                                   std::unique_ptr<::v8::ScriptCompiler::CachedData> cached);
   js::Object wrap(::v8::Local<::v8::Value> value);
   js::Result<::v8::Local<::v8::Object>> object_of(const js::Object& handle);
   js::Result<::v8::Local<::v8::String>> make_string(std::string_view text);
@@ -120,6 +129,11 @@ class V8Runtime final : public js::Runtime {
   std::vector<js::Error> uncaught_;
   std::vector<Rejection> rejections_;
   bool platform_acquired_ = false;
+  /** The snapshot file's payload, which V8 reads from for the life of the isolate. */
+  std::string startup_bytes_;
+  std::string_view startup_payload_;
+  ::v8::StartupData startup_data_{.data = nullptr, .raw_size = 0};
+  js::StartupOutcome outcome_;
 };
 
 }  // namespace scx::js_v8

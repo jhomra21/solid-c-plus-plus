@@ -47,10 +47,10 @@ import {
   runExecutable,
   withoutIds,
 } from "./examples.ts";
-import { BACKENDS } from "./js.ts";
+import { BACKENDS, startupEnvironment, startupModes } from "./js.ts";
 import { pixelAt } from "./png.ts";
 
-import type { Backend } from "./js.ts";
+import type { Backend, StartupMode } from "./js.ts";
 import type { Run, Scenario } from "./examples.ts";
 
 const TIMEOUT_MS = 90_000;
@@ -62,10 +62,12 @@ const PURPLE = [0x8b, 0x5c, 0xf6, 255] as const;
 const RED = [0xef, 0x44, 0x44, 255] as const;
 
 
-/** Every case runs once per backend the machine has (D-26): V8, and JavaScriptCore on macOS. Outputs sit in artifacts/e2e/hello-solid/<backend>/. */
-describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %s", (_backend, backend: Backend) => {
-  const ARTIFACT_DIR = join(ARTIFACT_ROOT, backend.name);
-  const runApp = (name: string, args: readonly string[], environment: Readonly<Record<string, string>> = {}) => runExecutable(name, args, environment, undefined, backend);
+/** Every case runs once per backend the machine has (D-26): V8, and JavaScriptCore on macOS, each with the V8 startup snapshot and without it (D-46). Outputs sit in artifacts/e2e/hello-solid/<backend>/<startup mode>/. */
+describe.each(BACKENDS.flatMap((backend) => startupModes(backend).map((mode) => [`${backend.name}, startup ${mode}`, backend, mode] as const)))("on %s", (_label, backend: Backend, mode: StartupMode) => {
+  const ARTIFACT_DIR = join(ARTIFACT_ROOT, backend.name, mode);
+
+  const runApp = (name: string, args: readonly string[], environment: Readonly<Record<string, string>> = {}) =>
+    runExecutable(name, args, { ...startupEnvironment(mode), ...environment }, undefined, backend);
 
   ensureDirectory(ARTIFACT_DIR);
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -24,6 +25,16 @@ struct Options {
   std::size_t max_heap_mb = 0;
   /** Lets a debugger attach: Safari's Web Inspector on JavaScriptCore. Ignored by V8. */
   bool inspectable = false;
+  /**
+   * A startup image to start from (D-46): a V8 snapshot or code cache of the shared runtime script,
+   * made by scx-js-snapshot. A missing or refused file is not an Error: the runtime starts without
+   * it and Runtime::startup_outcome() says so. JavaScriptCore ignores all three fields.
+   */
+  StartupImageKind startup_image = StartupImageKind::kNone;
+  std::filesystem::path startup_file;
+  /** The text of the runtime script the image must have been made from; a changed script stales it.
+   */
+  std::string_view runtime_script;
 };
 
 /** "v8" or "jsc". */

@@ -4,6 +4,7 @@
 #include <iostream>
 
 #include "report.h"
+#include "scx/core/startup_trace.h"
 #include "scx/image/png.h"
 #include "scx/tree/dump.h"
 
@@ -155,6 +156,12 @@ void StressApp::on_frame(platform::Window& window) {
 
   // Shown only now, so the first thing on screen is a finished frame.
   window.show();
+
+  if (!first_frame_reported_) {
+    first_frame_reported_ = true;
+    startup::mark("first_frame_done");
+    startup::report();
+  }
 
   if (run_.finished()) {
     finish(window);

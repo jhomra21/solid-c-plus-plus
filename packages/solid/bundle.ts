@@ -57,13 +57,53 @@ async function solidPlugin(): Promise<Bun.BunPlugin> {
   };
 }
 
-export async function bundleApp(entry: string, outFile: string): Promise<number> {
+const RUNTIME_NAMESPACE = "scx-runtime";
+const RUNTIME_ENTRY = resolve(import.meta.dir, "src", "runtime-entry.ts");
+const PACKAGE_INDEX = resolve(import.meta.dir, "src", "index.ts");
+
+/** What @scx/solid exports, read from its index (types leave no name behind). */
+async function runtimeExportNames(): Promise<string[]> {
+  const source = await Bun.file(PACKAGE_INDEX).text();
+
+  return new Bun.Transpiler({ loader: "ts" }).scan(source).exports;
+}
+
+/**
+ * Makes `import ... from "@scx/solid"` read the global the runtime script set (runtime-entry.ts)
+ * instead of bundling Solid again. A missing runtime is a clear error at load, not a TypeError
+ * deep inside an app.
+ */
+async function externalRuntimePlugin(): Promise<Bun.BunPlugin> {
+  const names = await runtimeExportNames();
+
+  const shim = [
+    "const runtime = globalThis.__scx_solid;",
+    'if (runtime === undefined) throw new Error("the scx Solid runtime script was not loaded before this app");',
+    `export const { ${names.join(", ")} } = runtime;`,
+  ].join("\n");
+
+  return {
+    name: "scx-external-runtime",
+    setup(build) {
+      build.onResolve({ filter: /^@scx\/solid$/u }, () => ({ path: "@scx/solid", namespace: RUNTIME_NAMESPACE }));
+      build.onLoad({ filter: /.*/u, namespace: RUNTIME_NAMESPACE }, () => ({ contents: shim, loader: "js" }));
+    },
+  };
+}
+
+/**
+ * "standalone": one script with its own copy of Solid. "app": only the app, which needs the runtime
+ * script (bundleRuntime) evaluated first, so the engine can start from a snapshot of that script.
+ */
+export type BundleTarget = "standalone" | "app";
+
+async function buildScript(entry: string, outFile: string, plugins: readonly Bun.BunPlugin[]): Promise<number> {
   const built = await Bun.build({
     entrypoints: [resolve(entry)],
     target: "browser",
     format: "iife",
     minify: { whitespace: true, syntax: true, identifiers: false },
-    plugins: [await solidPlugin()],
+    plugins: [...plugins],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
 
@@ -74,15 +114,29 @@ export async function bundleApp(entry: string, outFile: string): Promise<number>
   return Bun.write(resolve(outFile), built.outputs[0]);
 }
 
+export async function bundleApp(entry: string, outFile: string, target: BundleTarget = "standalone"): Promise<number> {
+  const plugins = target === "app" ? [await externalRuntimePlugin(), await solidPlugin()] : [await solidPlugin()];
+
+  return buildScript(entry, outFile, plugins);
+}
+
+/** The shared runtime script: Solid and the renderer, with nothing of an app and no host access. */
+export async function bundleRuntime(outFile: string): Promise<number> {
+  return buildScript(RUNTIME_ENTRY, outFile, [await solidPlugin()]);
+}
+
 if (import.meta.main) {
-  const [entry, outFile] = Bun.argv.slice(2);
+  const args = Bun.argv.slice(2);
+  const runtimeOnly = args[0] === "--runtime";
+  const appOnly = args[0] === "--app";
+  const [entry, outFile] = runtimeOnly ? [RUNTIME_ENTRY, args[1]] : appOnly ? [args[1], args[2]] : args;
 
   if (entry === undefined || outFile === undefined) {
-    console.error("usage: bun packages/solid/bundle.ts <app.tsx> <out.js>");
+    console.error("usage: bun packages/solid/bundle.ts [--app] <app.tsx> <out.js> | --runtime <out.js>");
     process.exit(2);
   }
 
-  const bytes = await bundleApp(entry, outFile);
+  const bytes = runtimeOnly ? await bundleRuntime(outFile) : await bundleApp(entry, outFile, appOnly ? "app" : "standalone");
 
   console.log(`${outFile}: ${bytes} bytes`);
 }

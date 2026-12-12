@@ -53,10 +53,23 @@ js::Result<std::pair<js::Object, js::Object>> resolve_path(js::Runtime& runtime,
 }  // namespace
 
 std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(AppOptions options) {
-  auto runtime = js::backend::create_runtime();
+  auto layer = js::open_runtime_layer({
+      .script = SCX_SOLID_RUNTIME_PATH,
+      .snapshot = SCX_SOLID_SNAPSHOT_PATH,
+      .code_cache = SCX_SOLID_CODE_CACHE_PATH,
+  });
+
+  if (!layer) return std::unexpected(options.name + ": " + layer.error().message);
+  auto runtime = js::backend::create_runtime(js::with_layer({}, *layer));
 
   if (!runtime) {
     return std::unexpected(std::string(js::backend::name()) + ": " + runtime.error().message);
+  }
+
+  // Before the host installs anything, so a restored snapshot and an evaluated script start from
+  // the same bare context.
+  if (auto loaded = js::load_runtime_layer(**runtime, *layer); !loaded) {
+    return std::unexpected(options.name + ": " + loaded.error().message);
   }
 
   std::unique_ptr<JsApp> app(new JsApp(std::move(options), std::move(*runtime)));

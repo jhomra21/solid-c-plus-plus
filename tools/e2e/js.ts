@@ -22,6 +22,21 @@ function selectedBackends(): readonly Backend[] {
 /** Every backend this machine runs, V8 first. */
 export const BACKENDS: readonly Backend[] = selectedBackends();
 
+/**
+ * How the runtime script is started (D-46): from the snapshot (the default), or by evaluating it ("none", the fallback path
+ * every launch takes when no image exists). Both must draw the same tree and pixels. JavaScriptCore has no snapshot: one mode.
+ */
+export type StartupMode = "snapshot" | "none" | "engine-default";
+
+export function startupModes(backend: Backend): readonly StartupMode[] {
+  return backend.name === "v8" ? ["snapshot", "none"] : ["engine-default"];
+}
+
+/** Environment that selects `mode` for an example. */
+export function startupEnvironment(mode: StartupMode): Readonly<Record<string, string>> {
+  return mode === "engine-default" ? {} : { SCX_JS_STARTUP: mode };
+}
+
 /** The backend that stands in for tests that do not care which engine runs (the first one selected). */
 export const DEFAULT_BACKEND: Backend = BACKENDS[0] ?? V8_BACKEND;
 
@@ -59,6 +74,9 @@ export type JsLine = {
   readonly releaseAfter?: number;
   readonly checked?: number;
   readonly wrong?: number;
+  readonly requested?: string;
+  readonly used?: boolean;
+  readonly missing?: boolean;
 };
 
 export type JsRun = {

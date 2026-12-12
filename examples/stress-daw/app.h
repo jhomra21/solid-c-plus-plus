@@ -38,6 +38,7 @@ class StressApp final : public platform::FrameHandler {
   std::unique_ptr<Stress> stress_;
   Run run_;
   bool in_frame_ = false;
+  bool first_frame_reported_ = false;
   int exit_code_ = 0;
 };
 

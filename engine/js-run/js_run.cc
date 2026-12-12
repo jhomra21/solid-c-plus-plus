@@ -7,7 +7,9 @@
 //
 // Global flags: --max-heap-mb N, --inspectable, --no-drain (do not drain microtasks after eval and
 // call),
-// --tree PATH (write the laid-out tree at the end), --size WxH, --font FILE.
+// --tree PATH (write the laid-out tree at the end), --size WxH, --font FILE, and
+// --runtime-script FILE with --startup snapshot|code-cache and --startup-file FILE: start from that
+// startup image (D-46) and load the runtime script first; the first line says what became of it.
 //
 // Steps, run in order, one JSON line each:
 //   --eval FILE            evaluate a script file        --code SOURCE   evaluate source text
@@ -49,6 +51,7 @@
 
 #include "scx/core/nth.h"
 #include "scx/js/backend.h"
+#include "scx/js/runtime_layer.h"
 #include "scx/js_host/session.h"
 #include "scx/text/font_engine.h"
 #include "scx/tree/dump.h"
@@ -74,6 +77,9 @@ struct Options {
   std::filesystem::path font = SCX_DEFAULT_FONT_PATH;
   float width = 640;
   float height = 400;
+  std::optional<std::filesystem::path> runtime_script;
+  scx::js::StartupImageKind startup = scx::js::StartupImageKind::kNone;
+  std::filesystem::path startup_file;
 };
 
 std::string escape(std::string_view text) {
@@ -182,6 +188,36 @@ bool is_bare_step(std::string_view flag) {
   return std::ranges::any_of(kBare, [flag](std::string_view name) { return flag == name; });
 }
 
+bool apply_size(Options& options, std::string_view value) {
+  const std::size_t cross = value.find('x');
+  const auto width = parse_number<float>(value.substr(0, cross));
+
+  const auto height =
+      parse_number<float>(cross == std::string_view::npos ? "" : value.substr(cross + 1));
+
+  if (!width || !height) return false;
+  options.width = *width;
+  options.height = *height;
+
+  return true;
+}
+
+/** The flags that name the startup image (D-46): the runtime script, its kind and its file. */
+bool apply_startup_flag(Options& options, std::string_view flag, std::string_view value) {
+  if (flag == "--runtime-script") {
+    options.runtime_script = std::filesystem::path(value);
+  } else if (flag == "--startup-file") {
+    options.startup_file = std::filesystem::path(value);
+  } else if (flag == "--startup") {
+    options.startup = value == "snapshot" ? scx::js::StartupImageKind::kSnapshot
+                                          : scx::js::StartupImageKind::kCodeCache;
+  } else {
+    return false;
+  }
+
+  return true;
+}
+
 bool apply_global(Options& options, std::string_view flag, std::string_view value) {
   if (flag == "--max-heap-mb") {
     const auto megabytes = parse_number<std::size_t>(value);
@@ -193,17 +229,9 @@ bool apply_global(Options& options, std::string_view flag, std::string_view valu
   } else if (flag == "--font") {
     options.font = std::filesystem::path(value);
   } else if (flag == "--size") {
-    const std::size_t cross = value.find('x');
-    const auto width = parse_number<float>(value.substr(0, cross));
-
-    const auto height =
-        parse_number<float>(cross == std::string_view::npos ? "" : value.substr(cross + 1));
-
-    if (!width || !height) return false;
-    options.width = *width;
-    options.height = *height;
+    return apply_size(options, value);
   } else {
-    return false;
+    return apply_startup_flag(options, flag, value);
   }
 
   return true;
@@ -288,6 +316,7 @@ class Harness {
   /** False after shutdown-and-restart: the engine is gone, so no later step can run. */
   bool usable() const { return runtime_ != nullptr; }
   void run(const Step& step);
+  void report_layer(bool loaded);
   void run_environment_step(const Step& step);
   void finish();
 
@@ -534,6 +563,16 @@ void Harness::do_dispose_probe() {
                    length ? "null" : error_json(length.error())));
 }
 
+void Harness::report_layer(bool loaded) {
+  const scx::js::StartupOutcome outcome = runtime_->startup_outcome();
+  constexpr std::array<std::string_view, 3> kKinds{"none", "snapshot", "code-cache"};
+
+  line("runtime-script", loaded,
+       std::format(R"("requested":"{}","used":{},"missing":{},"reason":"{}")",
+                   kKinds.at(static_cast<std::size_t>(outcome.requested)), outcome.used,
+                   outcome.missing, escape(outcome.reason)));
+}
+
 void Harness::run(const Step& step) {
   if (step.op == "eval" || step.op == "code") {
     do_eval(step);
@@ -717,6 +756,32 @@ void Harness::finish() {
       << '\n';
 }
 
+/** Reads the runtime script named on the command line into `layer`; false when it cannot be read.
+ */
+bool read_layer(const Options& options, scx::js::RuntimeLayer& layer) {
+  if (!options.runtime_script) return true;
+
+  layer.name = options.runtime_script->filename().string();
+  const auto text = read_file(*options.runtime_script);
+
+  if (!text) {
+    std::cerr << "scx-js-run: cannot read " << options.runtime_script->string() << '\n';
+
+    return false;
+  }
+
+  layer.source = *text;
+  layer.kind = options.startup;
+  layer.file = options.startup_file;
+
+  return true;
+}
+
+bool load_layer(const Options& options, scx::js::Runtime& runtime,
+                const scx::js::RuntimeLayer& layer) {
+  return !options.runtime_script || scx::js::load_runtime_layer(runtime, layer).has_value();
+}
+
 int run(std::span<const char* const> args) {
   const auto options = parse_options(args);
 
@@ -735,8 +800,12 @@ int run(std::span<const char* const> args) {
     return 1;
   }
 
-  auto runtime = scx::js::backend::create_runtime(
-      {.max_heap_mb = options->max_heap_mb, .inspectable = options->inspectable});
+  scx::js::RuntimeLayer layer;
+
+  if (!read_layer(*options, layer)) return 1;
+
+  auto runtime = scx::js::backend::create_runtime(scx::js::with_layer(
+      {.max_heap_mb = options->max_heap_mb, .inspectable = options->inspectable}, layer));
 
   if (!runtime) {
     std::cerr << "scx-js-run: " << runtime.error().message << '\n';
@@ -744,9 +813,14 @@ int run(std::span<const char* const> args) {
     return 1;
   }
 
+  // Before the host installs anything, as the examples do (engine/js-app).
+  const bool layer_loaded = load_layer(*options, **runtime, layer);
+
   Harness harness(*options, std::move(*runtime), std::move(*font));
 
   if (!harness.start()) return 1;
+
+  if (options->runtime_script) harness.report_layer(layer_loaded);
 
   for (const Step& step : options->steps) {
     if (!harness.usable()) break;
