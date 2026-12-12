@@ -17,7 +17,7 @@
 
 #include <windows.h>
 #elifdef __APPLE__
-#include <sys/sysctl.h>
+#include <libproc.h>
 #include <sys/time.h>
 #include <unistd.h>
 #endif
@@ -52,17 +52,19 @@ double process_age_ms() {
   // FILETIME counts 100 ns ticks.
   return static_cast<double>(ticks(now) - ticks(created)) / 10000.0;
 #elifdef __APPLE__
-  int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
-  kinfo_proc info{};
-  std::size_t size = sizeof(info);
+  // proc_bsdinfo carries the start time as plain fields; sysctl's kinfo_proc keeps it in a union.
+  proc_bsdinfo info{};
   timeval now{};
+  const int size = static_cast<int>(sizeof(info));
 
-  if (sysctl(name, 4, &info, &size, nullptr, 0) != 0 || size == 0) return -1;
+  if (proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, size) != size) return -1;
   gettimeofday(&now, nullptr);
-  const timeval started = info.kp_proc.p_un.__p_starttime;
+  const double seconds =
+      static_cast<double>(now.tv_sec) - static_cast<double>(info.pbi_start_tvsec);
+  const double micros =
+      static_cast<double>(now.tv_usec) - static_cast<double>(info.pbi_start_tvusec);
 
-  return static_cast<double>(now.tv_sec - started.tv_sec) * 1000.0 +
-         static_cast<double>(now.tv_usec - started.tv_usec) / 1000.0;
+  return (seconds * 1000.0) + (micros / 1000.0);
 #else
   return -1;
 #endif
