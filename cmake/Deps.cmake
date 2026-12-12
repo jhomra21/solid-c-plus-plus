@@ -8,10 +8,12 @@
 #   1. the lock file does not exist
 #   2. the lock file is not valid JSON, or has no "dependencies" object
 #   3. no entry with that name
-#   4. the entry is "pending-ci" or has no url (V8 before the workflow has published it)
+#   4. the entry is "pending-ci" or has no url (a dependency whose workflow has not published it yet)
 #   5. the entry has no sha256, or it is not 64 hex digits
 #   6. the download fails (network, 404, bad file:// path)
 #   7. the downloaded file does not match the sha256 (the file is deleted so it is never reused)
+#   8. the archive unpacks without a file its entry lists in "provides" (a release whose layout drifted
+#      under the same name); the message names the missing paths
 include_guard(GLOBAL)
 
 include(FetchContent)
@@ -82,6 +84,29 @@ function(_scx_deps_download name version url sha256 out_archive)
   set(${out_archive} "${archive}" PARENT_SCOPE)
 endfunction()
 
+# An entry may list "provides": paths, relative to the unpacked archive, that must exist.
+function(_scx_deps_check_provides entry name source_dir)
+  string(JSON provides ERROR_VARIABLE error GET "${entry}" provides)
+  if(error)
+    return()
+  endif()
+  string(JSON count LENGTH "${provides}")
+  if(count EQUAL 0)
+    return()
+  endif()
+  math(EXPR last "${count} - 1")
+  set(missing "")
+  foreach(index RANGE ${last})
+    string(JSON path GET "${provides}" ${index})
+    if(NOT EXISTS "${source_dir}/${path}")
+      list(APPEND missing "${path}")
+    endif()
+  endforeach()
+  if(missing)
+    _scx_deps_fail("'${name}' unpacked to ${source_dir} without: ${missing}. The archive layout is not what deps.lock.json expects.")
+  endif()
+endfunction()
+
 function(scx_dependency name)
   _scx_deps_read_entry("${name}" entry)
   _scx_deps_field("${entry}" "${name}" version version)
@@ -97,5 +122,6 @@ function(scx_dependency name)
   FetchContent_Declare(scx_${name} URL "${archive}" URL_HASH SHA256=${expected} SOURCE_SUBDIR scx-no-cmake-build)
   FetchContent_MakeAvailable(scx_${name})
   FetchContent_GetProperties(scx_${name} SOURCE_DIR source_dir)
+  _scx_deps_check_provides("${entry}" "${name}" "${source_dir}")
   set(scx_${name}_SOURCE_DIR "${source_dir}" PARENT_SCOPE)
 endfunction()

@@ -1,0 +1,26 @@
+# @scx/solid
+
+Solid 2 driving the scx engine tree: `createRenderer` from `@solidjs/universal`, wired to an op writer that writes into the engine's op buffers through the five-function host (`__scx_host`).
+
+## Versions
+
+| Package | Version | Source |
+| --- | --- | --- |
+| `solid-js` | 2.0.5 | npm, `latest` on 2026-12-12; depends on `@solidjs/signals ^2.0.5` |
+| `@solidjs/universal` | 2.0.5 | npm `latest`, github.com/solidjs/solid (`packages/universal`); peer `solid-js ^2.0.5` |
+| `babel-preset-solid` | 2.0.0-rc.2 | npm dist-tag `next`. **The Solid 2 compiler preset has no stable release**: `latest` is 1.9.x and compiles for Solid 1. Pinned exactly. |
+| `@babel/core` | 7.29.19 | npm |
+| `@babel/preset-typescript` | 7.29.17 | npm `latest-7` (the 8.x line is a different major) |
+
+All pins are exact in `package.json` and `bun.lock`.
+
+## How it fits together
+
+- `bundle.ts`: Bun builds one script per app (iife, no module loader at run time). A Bun plugin runs Babel on `.tsx` files with `babel-preset-solid` (`generate: "universal"`, `moduleName: "@scx/solid"`) and `@babel/preset-typescript`, because Bun's own transpiler cannot do Solid's universal JSX. Usage: `bun packages/solid/bundle.ts app.tsx out.js`.
+- `src/renderer.ts`: `createRenderer` with the engine's node operations. A batch of writes is committed once, from a microtask, so everything one Solid flush writes lands in one batch; the host drains microtasks after the flush and applies it.
+- `src/op-writer.ts`: the TS twin of `engine/tree/src/op_writer.cc`, typed by `schema/generated/schema.ts`. Its header lists how it can disagree with the C++ decoder.
+- `src/shadow-tree.ts`: parent, child and sibling links in JS, so Solid's questions never cross the bridge. Solid's empty-text sentinels live here as markers and are never sent to the engine.
+- `src/props.ts`, `src/style.ts`: props map to schema props, `style` is a typed object (a compile-time check fails when the schema gains a style prop that `Style` lacks).
+- `src/utf8.ts`: a UTF-8 encoder, because bare V8 has no `TextEncoder`.
+
+Tests: `tools/e2e/solid-writer.test.ts`, `hello-solid.test.ts`, `rune-hello-solid.test.ts`.

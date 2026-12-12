@@ -1,0 +1,207 @@
+#include "solid_app.h"
+
+#include <fstream>
+#include <iostream>
+
+#include "scx/core/startup_trace.h"
+#include "scx/image/png.h"
+#include "scx/tree/dump.h"
+
+namespace scx::hello_solid {
+
+namespace {
+
+constexpr const char* kUpdateFunction = "scxApp.update";
+
+int fail(const std::string& message) {
+  std::cerr << "scx-hello-solid: " << message << '\n';
+
+  return 1;
+}
+
+int write_outputs(const std::optional<std::filesystem::path>& snap,
+                  const std::optional<std::filesystem::path>& tree_path,
+                  const tree::Document& document, const gpu::Image& image) {
+  if (snap) {
+    if (auto saved = image::write_png(*snap, image.size, image.rgba); !saved) {
+      return fail(saved.error());
+    }
+  }
+
+  if (tree_path) {
+    std::filesystem::create_directories(tree_path->parent_path());
+    std::ofstream(*tree_path, std::ios::binary) << tree::dump_json(document.tree());
+  }
+
+  std::cout << R"({"type":"snapshot","pixels":[)" << image.size.width << ',' << image.size.height
+            << "]}\n";
+
+  return 0;
+}
+
+// Draws one frame and writes its outputs; 0 when it worked.
+int capture(headless::FrameRenderer& frames, const headless::FrameSpec& spec,
+            const tree::Document& document, const std::optional<std::filesystem::path>& snap,
+            const std::optional<std::filesystem::path>& tree_path) {
+  const auto drawn = frames.draw(spec);
+
+  if (!drawn) return fail(drawn.error());
+
+  if (!drawn->has_value()) return fail("the frame was not captured");
+
+  return write_outputs(snap, tree_path, document, **drawn);
+}
+
+}  // namespace
+
+std::expected<std::unique_ptr<js_app::JsApp>, std::string> make_app(const Options& options) {
+  return js_app::JsApp::create({
+      .bundle = options.bundle,
+      .op_words = options.op_words,
+      .name = "scx-hello-solid",
+  });
+}
+
+int run_headless(const Options& options) {
+  auto font = text::FontEngine::load(options.font);
+
+  if (!font) return fail(font.error());
+  auto renderer = gpu::Renderer::create_offscreen();
+
+  if (!renderer) return fail(renderer.error());
+  const gpu::AdapterInfo& adapter = (*renderer)->adapter();
+
+  std::cerr << "scx-hello-solid: adapter " << adapter.description << " (" << adapter.kind << ", "
+            << adapter.backend << ")\n";
+  auto app = make_app(options);
+
+  if (!app) return fail(app.error());
+  (*app)->set_layout_sync(
+      [&] { (*app)->document().update_layout(*font, options.width, options.height); });
+  std::string error;
+
+  if (!(*app)->load(error)) return fail(error);
+  headless::FrameRenderer frames(&(*app)->document(), &*font, renderer->get());
+
+  const headless::FrameSpec spec{
+      .width = options.width,
+      .height = options.height,
+      .scale = options.scale,
+      .clear = kBackground,
+      .capture = true,
+  };
+
+  if (const int code = capture(frames, spec, (*app)->document(), options.snap, options.tree);
+      code != 0) {
+    return code;
+  }
+
+  if (options.wants_update()) {
+    // The reactive update: the host calls a JS function between two frames, and nothing else.
+    (*app)->call(kUpdateFunction);
+
+    if (const int code =
+            capture(frames, spec, (*app)->document(), options.after_snap, options.after_tree);
+        code != 0) {
+      return code;
+    }
+  }
+
+  if (const std::string gpu_error = (*renderer)->first_error(); !gpu_error.empty()) {
+    return fail("GPU error: " + gpu_error);
+  }
+
+  return (*app)->error_count() == 0 ? 0 : 1;
+}
+
+SolidApp::SolidApp(Options options, std::unique_ptr<gpu::Renderer> renderer, text::FontEngine font)
+    : options_(std::move(options)), renderer_(std::move(renderer)), font_(std::move(font)) {}
+
+bool SolidApp::ready(platform::Window& window, std::string& error) {
+  auto app = make_app(options_);
+
+  if (!app) {
+    error = app.error();
+
+    return false;
+  }
+
+  app_ = std::move(*app);
+  frames_ = std::make_unique<headless::FrameRenderer>(&app_->document(), &font_, renderer_.get());
+  // Every applied batch asks the window for a frame, except while a frame is already being made.
+  app_->document().set_change_listener([this, &window] {
+    if (!in_frame_) window.invalidate();
+  });
+  app_->set_frame_requester([this, &window] {
+    if (!in_frame_) window.invalidate();
+  });
+  app_->set_layout_sync([this, &window] {
+    const platform::WindowMetrics metrics = window.metrics();
+
+    app_->document().update_layout(font_, metrics.logical_width, metrics.logical_height);
+  });
+
+  return app_->load(error);
+}
+
+int SolidApp::exit_code() const {
+  if (exit_code_ != 0) return exit_code_;
+  const std::string error = renderer_->first_error();
+
+  if (!error.empty()) {
+    std::cerr << "scx-hello-solid: GPU error: " << error << '\n';
+
+    return 1;
+  }
+
+  return app_ && app_->error_count() != 0 ? 1 : 0;
+}
+
+void SolidApp::on_event(platform::Window& window, const platform::Event& event) {
+  if (event.kind == platform::EventKind::kCloseRequested) {
+    window.request_close();
+  } else if (event.kind == platform::EventKind::kResized) {
+    renderer_->resize(event.metrics.pixels);
+  }
+}
+
+void SolidApp::on_frame(platform::Window& window) {
+  const platform::WindowMetrics metrics = window.metrics();
+
+  in_frame_ = true;
+  app_->pump();
+
+  auto drawn = frames_->draw({
+      .width = metrics.logical_width,
+      .height = metrics.logical_height,
+      .scale = metrics.scale,
+      .clear = kBackground,
+  });
+
+  in_frame_ = false;
+
+  if (!drawn) {
+    std::cerr << "scx-hello-solid: " << drawn.error() << '\n';
+    exit_code_ = 1;
+    window.request_close();
+
+    return;
+  }
+
+  ++frames_drawn_;
+
+  if (options_.update_after_frames != 0 && frames_drawn_ == options_.update_after_frames) {
+    app_->call(kUpdateFunction);
+  }
+
+  // A run limited to N frames keeps asking for the next one, since the loop draws on demand.
+  if (options_.frames == 0) return;
+
+  if (frames_drawn_ >= options_.frames) {
+    window.request_close();
+  } else {
+    window.invalidate();
+  }
+}
+
+}  // namespace scx::hello_solid

@@ -1,0 +1,255 @@
+import { createRenderer } from "@solidjs/universal";
+
+import { ElementType } from "../../../schema/generated/schema.ts";
+
+import type { Host } from "./host.ts";
+import { installedHost } from "./host.ts";
+import { OpWriter } from "./op-writer.ts";
+import { propInfo, writeProp, writeStyleBlock, writeStyleChanges } from "./props.ts";
+import type { PropValue } from "./props.ts";
+import { SceneNode, firstRealFrom, isDescendantOf, link, makeRoot, subtreeIds, unlink } from "./shadow-tree.ts";
+import type { Style } from "./style.ts";
+
+/** What one render() call owns: the writer into the engine's buffers and the shadow tree. */
+type Session = {
+  readonly host: Host;
+  readonly writer: OpWriter;
+  readonly root: SceneNode;
+  /** Nodes removed since the last commit: destroyed then, unless Solid put them back. */
+  readonly removed: SceneNode[];
+  commitQueued: boolean;
+};
+
+let current: Session | undefined;
+
+function session(): Session {
+  if (current === undefined) throw new Error("render() was not called: there is no engine to write to");
+
+  return current;
+}
+
+/** Destroys the removed nodes that nobody re-inserted, with their subtrees, and frees their ids. */
+function destroyRemoved(target: Session): void {
+  for (const node of target.removed.splice(0)) {
+    if (node.parent !== undefined || !node.alive) continue;
+    const ids = subtreeIds(node);
+
+    target.writer.destroy(node.id);
+
+    for (const id of ids) target.writer.releaseId(id);
+  }
+}
+
+/**
+ * Ends the batch: COMMIT, then a request for a frame. Queued as a microtask the first time a write
+ * happens, so everything Solid's flush writes in one go lands in one batch, and the host's drain
+ * (which runs after the flush) sees it.
+ */
+function commitNow(target: Session): void {
+  target.commitQueued = false;
+  destroyRemoved(target);
+
+  if (target.writer.ok) {
+    target.writer.commit();
+  } else {
+    const failure = target.writer.error;
+
+    target.writer.discardBatch();
+    throw new Error(`the op writer failed (${failure}); the batch was dropped`);
+  }
+
+  target.host.requestFrame();
+}
+
+function touched(): Session {
+  const target = session();
+
+  if (!target.commitQueued) {
+    target.commitQueued = true;
+    queueMicrotask(() => {
+      if (target.commitQueued) commitNow(target);
+    });
+  }
+
+  return target;
+}
+
+function elementType(tag: string): number {
+  if (tag === "view") return ElementType.view;
+
+  if (tag === "text") return ElementType.text;
+
+  throw new TypeError(`<${tag}> is not an scx element; use <view> or <text>`);
+}
+
+/** The compiler passes an element's all-static props here instead of calling setProp for each. */
+function createElement(tag: string, staticProps?: Record<string, PropValue | Style>): SceneNode {
+  const target = touched();
+  const id = target.writer.allocateId();
+
+  target.writer.create(id, elementType(tag));
+  const node = new SceneNode(tag === "text" ? "text" : "view", id);
+
+  for (const [name, value] of Object.entries(staticProps ?? {})) {
+    if (name !== "children" && name !== "ref") setProperty(node, name, value);
+  }
+
+  return node;
+}
+
+function createTextNode(value: string): SceneNode {
+  const target = touched();
+  const id = target.writer.allocateId();
+  const node = new SceneNode("text-node", id);
+
+  node.content = value;
+  target.writer.createText(id, value);
+
+  return node;
+}
+
+/** The empty text node Solid keeps as a position marker. Never sent to the engine. */
+function createSentinel(): SceneNode {
+  return new SceneNode("marker", 0);
+}
+
+function isTextNode(node: SceneNode): boolean {
+  return node.kind === "text-node" || node.kind === "marker";
+}
+
+function replaceText(node: SceneNode, value: string): void {
+  if (node.kind !== "text-node") throw new TypeError("replaceText expects a text node");
+
+  if (node.content === value) return;
+  node.content = value;
+  touched().writer.setText(node.id, value);
+}
+
+/** Solid passes a missing anchor as undefined or null. */
+function insertNode(parent: SceneNode, node: SceneNode, marker?: SceneNode | null): void {
+  const target = touched();
+  const anchor = marker ?? undefined;
+
+  if (!node.alive) throw new Error("insertNode: the node was removed and its ids are gone");
+
+  if (isDescendantOf(parent, node)) throw new Error("insertNode: the parent is inside the node");
+
+  if (anchor !== undefined && anchor.parent !== parent) {
+    throw new Error("insertNode: the anchor is not a child of the parent");
+  }
+
+  unlink(node);
+  link(parent, node, anchor);
+
+  if (node.kind === "marker") return;
+  const before = firstRealFrom(node.next);
+
+  target.writer.insert(parent.id, node.id, before === undefined ? 0 : before.id);
+}
+
+function removeNode(parent: SceneNode, node: SceneNode): void {
+  const target = touched();
+
+  if (node.parent !== parent) throw new Error("removeNode: the node is not a child of the parent");
+  unlink(node);
+
+  if (node.kind === "marker") return;
+  target.writer.remove(parent.id, node.id);
+  target.removed.push(node);
+}
+
+function setStyle(node: SceneNode, style: Style | undefined): void {
+  const target = touched();
+
+  if (node.style === style) return;
+  const next = style ?? {};
+
+  if (Object.keys(node.style).length === 0) {
+    writeStyleBlock(target.writer, node.id, next);
+  } else {
+    writeStyleChanges(target.writer, node.id, next, node.style);
+  }
+
+  node.style = next;
+}
+
+function setDirectProp(node: SceneNode, name: string, value: PropValue): void {
+  const target = touched();
+  const info = propInfo(name);
+
+  if (value === undefined) {
+    target.writer.unset(node.id, info.id);
+    node.props.delete(name);
+
+    return;
+  }
+
+  if (node.props.get(name) === value) return;
+  writeProp(target.writer, node.id, info, value);
+  node.props.set(name, value);
+}
+
+function setProperty<T>(node: SceneNode, name: string, value: T): void {
+  if (name === "style") {
+    // SAFETY: the JSX types (jsx-runtime.ts) give `style` the Style type and nothing else.
+    setStyle(node, value as Style | undefined);
+
+    return;
+  }
+
+  // SAFETY: every other prop is a string or a number by the same JSX types; props.ts rejects the rest.
+  setDirectProp(node, name, value as PropValue);
+}
+
+const renderer = createRenderer<SceneNode>({
+  createElement,
+  createTextNode,
+  createSentinel,
+  isTextNode,
+  replaceText,
+  insertNode,
+  removeNode,
+  setProperty,
+  getParentNode: (node) => node.parent,
+  getFirstChild: (node) => node.firstChild,
+  getNextSibling: (node) => node.next,
+});
+
+export const {
+  render: renderInto,
+  insert,
+  spread,
+  setProp,
+  mergeProps,
+  effect,
+  memo,
+  createComponent,
+  applyRef,
+  ref,
+} = renderer;
+
+export { createElement, createSentinel, createTextNode, insertNode, removeNode };
+
+/**
+ * Connects to the engine's host and mounts the app under the window root. Returns the dispose
+ * function. The first batch is committed before this returns, so the host's first apply has the
+ * whole app.
+ */
+export function render(code: () => SceneNode, host: Host | undefined = installedHost()): () => void {
+  if (host === undefined) throw new Error("render() needs the scx host: run inside the engine");
+
+  const created: Session = {
+    host,
+    writer: new OpWriter(host),
+    root: makeRoot(),
+    removed: [],
+    commitQueued: false,
+  };
+
+  current = created;
+  const dispose = renderInto(code, created.root);
+
+  if (created.commitQueued) commitNow(created);
+
+  return dispose;
+}

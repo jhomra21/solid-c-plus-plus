@@ -1,0 +1,14 @@
+{
+  "name": "@scx/solid",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./jsx-runtime": "./src/jsx-runtime.ts"
+  },
+  "dependencies": {
+    "solid-js": "2.0.5",
+    "@solidjs/universal": "2.0.5"
+  }
+}

@@ -1,0 +1,47 @@
+/**
+ * @scx/solid: Solid 2 driving the scx engine tree. The compiler (babel-preset-solid, generate
+ * "universal", moduleName "@scx/solid") emits calls to the renderer functions exported here, and the
+ * renderer turns them into ops in the engine's buffers (renderer.ts, op-writer.ts).
+ */
+
+export {
+  applyRef,
+  createComponent,
+  createElement,
+  createTextNode,
+  effect,
+  insert,
+  insertNode,
+  memo,
+  mergeProps,
+  ref,
+  render,
+  setProp,
+  spread,
+} from "./renderer.ts";
+
+export { OpWriter, f32Bits, makeId } from "./op-writer.ts";
+
+export { installedHost } from "./host.ts";
+
+export { measure } from "./measure.ts";
+
+export type { Host, HostBuffers } from "./host.ts";
+
+export type { Color, Style } from "./style.ts";
+
+export type { SceneNode } from "./shadow-tree.ts";
+
+// What an app needs from Solid, so apps import one package and one copy of Solid is bundled.
+export {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createRenderEffect,
+  createRoot,
+  createSignal,
+  flush,
+  onCleanup,
+  untrack,
+} from "solid-js";

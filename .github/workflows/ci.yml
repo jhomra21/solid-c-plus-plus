@@ -82,6 +82,16 @@ jobs:
       - run: bun run build
       - run: bun run smoke
 
+      # The build above already links V8 into scx-js-run on both runners (the Mac job is the first time
+      # libv8_monolith.a meets AppleClang's libc++ and ld64). This step runs it, so a binary that links but cannot
+      # start (a missing system library, a cage setup that fails) fails here and not inside an E2E case.
+      - name: V8 starts
+        shell: bash
+        run: |
+          exe="build/${{ runner.os == 'Windows' && 'win-debug/bin/scx-js-run.exe' || 'mac-debug/bin/scx-js-run' }}"
+          "$exe" --code "1+1" | tee v8-start.txt
+          grep -F '"ok":true' v8-start.txt
+
       # The hello-window E2E needs a window and Dawn. The Windows runner has no GPU, so the app falls back to the
       # D3D12 WARP software adapter. The macOS arm64 runner is a virtual machine with a paravirtualized Metal
       # device (actions/runner-images#14836: Metal work runs on macos-15 and macos-26 arm64, and GitHub

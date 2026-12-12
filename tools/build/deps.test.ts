@@ -7,7 +7,8 @@ import { join, resolve } from "node:path";
 import { findCmake, hostEnvironment } from "./toolchain.ts";
 
 // End to end: configure a throwaway CMake project that calls scx_dependency against a temporary lock
-// file. The failure modes are listed in cmake/Deps.cmake. Downloads use file:// so the test is offline.
+// file. The failure modes are listed in cmake/Deps.cmake. Downloads use file:// so those cases are
+// offline; the two cases that read the real deps.lock.json download the pinned archives.
 
 const DEPS_MODULE = resolve(import.meta.dir, "..", "..", "cmake", "Deps.cmake").replaceAll("\\", "/");
 const PAYLOAD = "payload for the deps test";
@@ -22,8 +23,10 @@ function lockFile(entry: string): string {
   return `{"schema":1,"dependencies":{${entry}}}`;
 }
 
-function entryFor(name: string, url: string, sha256: string): string {
-  return `"${name}":{"version":"1.0.0","url":"${url}","sha256":"${sha256}"}`;
+function entryFor(name: string, url: string, sha256: string, provides: readonly string[] = []): string {
+  const listed = provides.length > 0 ? `,"provides":${JSON.stringify(provides)}` : "";
+
+  return `"${name}":{"version":"1.0.0","url":"${url}","sha256":"${sha256}"${listed}}`;
 }
 
 async function configure(name: string, lock: string, dependency: string): Promise<Result> {
@@ -128,10 +131,32 @@ describe("scx_dependency", () => {
     expect(result.code).toBe(0);
   }, 120_000);
 
-  test("the real lock file's v8 entry is pending CI", async () => {
-    const lock = await Bun.file(resolve(import.meta.dir, "..", "..", "deps.lock.json")).text();
-    const result = await configure("real-v8", lock, "v8");
+  test("accepts an archive that has every file its entry provides", async () => {
+    const result = await configure("provides-ok", lockFile(entryFor("probe", payloadUrl, payloadSha, ["payload.txt"])), "probe");
 
-    expect(result.output).toContain("status: pending-ci");
+    expect(result.code).toBe(0);
   });
+
+  test("names the files an archive lacks when the entry says it provides them", async () => {
+    const lock = lockFile(entryFor("probe", payloadUrl, payloadSha, ["payload.txt", "lib/missing.lib", "include/missing.h"]));
+    const result = await configure("provides-missing", lock, "probe");
+
+    expect(result.code).not.toBe(0);
+    expect(result.output).toContain("unpacked to");
+    expect(result.output).toContain("lib/missing.lib");
+    expect(result.output).toContain("include/missing.h");
+  });
+
+  test("the real lock file's v8 entry for this OS downloads, verifies and provides its headers and library", async () => {
+    const lock = await Bun.file(resolve(import.meta.dir, "..", "..", "deps.lock.json")).text();
+    const name = process.platform === "win32" ? "v8_windows_x64" : "v8_macos_arm64";
+    const library = process.platform === "win32" ? "lib/v8_monolith.lib" : "lib/libv8_monolith.a";
+    const result = await configure(`real-${name}`, lock, name);
+    const match = /probe source dir: (.+)/u.exec(result.output);
+    const directory = match?.[1]?.trim() ?? "";
+
+    expect(result.code).toBe(0);
+    expect(existsSync(join(directory, "include", "v8.h"))).toBe(true);
+    expect(existsSync(join(directory, library))).toBe(true);
+  }, 300_000);
 });

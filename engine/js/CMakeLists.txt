@@ -1,0 +1,6 @@
+add_library(scx-js STATIC src/value.cc src/globals.cc)
+add_library(scx::js ALIAS scx-js)
+target_include_directories(scx-js PUBLIC include)
+target_link_libraries(scx-js PUBLIC scx::core)
+target_compile_features(scx-js PUBLIC cxx_std_23)
+scx_target_defaults(scx-js)

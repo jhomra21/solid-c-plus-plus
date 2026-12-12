@@ -1,0 +1,177 @@
+#include "scx/js_host/session.h"
+
+#include <format>
+
+#include "scx/core/startup_trace.h"
+#include "scx/tree/reason.h"
+
+namespace scx::js_host {
+using js::ConsoleSink;
+using js::Error;
+using js::HostFunction;
+using js::Object;
+using js::Result;
+using js::Runtime;
+using js::Value;
+
+namespace {
+
+void append_escaped(std::string& out, std::string_view text) {
+  for (const char letter : text) {
+    const auto code = static_cast<unsigned char>(letter);
+
+    if (letter == '"' || letter == '\\') {
+      out += '\\';
+      out += letter;
+    } else if (code < 0x20) {
+      out += std::format("\\u{:04x}", code);
+    } else {
+      out += letter;
+    }
+  }
+}
+
+void append_field(std::string& out, std::string_view name, std::string_view value) {
+  out += std::format(R"(,"{}":")", name);
+  append_escaped(out, value);
+  out += '"';
+}
+
+}  // namespace
+
+std::string console_json(std::string_view level, std::string_view text) {
+  std::string out = R"({"type":"console")";
+
+  append_field(out, "level", level);
+  append_field(out, "text", text);
+  out += '}';
+
+  return out;
+}
+
+std::string report_json(const Report& report) {
+  std::string out = R"({"type":"error")";
+
+  append_field(out, "kind", report.kind);
+  append_field(out, "stage", report.stage);
+  append_field(out, "message", report.message);
+  append_field(out, "stack", report.stack);
+
+  if (!report.reason.empty()) append_field(out, "reason", report.reason);
+  out += '}';
+
+  return out;
+}
+
+Result<std::unique_ptr<Session>> Session::create(Runtime& runtime, tree::Document& document,
+                                                 BridgeHooks hooks, ConsoleSink console) {
+  if (auto globals = install_globals(runtime, std::move(console)); !globals) {
+    return std::unexpected(std::move(globals.error()));
+  }
+
+  auto bridge = HostBridge::install(runtime, document, std::move(hooks));
+
+  if (!bridge) return std::unexpected(std::move(bridge.error()));
+  std::unique_ptr<Session> session(new Session(runtime, document));
+
+  session->bridge_ = std::move(*bridge);
+
+  return session;
+}
+
+void Session::record_error(std::string stage, const Error& error) {
+  ++error_count_;
+  reports_.push_back({
+      .kind = "js_error",
+      .stage = std::move(stage),
+      .message = error.message,
+      .stack = error.stack,
+  });
+}
+
+void Session::run_frame_hook() {
+  const auto hook = runtime_->get_property(runtime_->global(), kFrameHook);
+
+  if (!hook) {
+    record_error("frame hook", hook.error());
+
+    return;
+  }
+
+  const Object function = hook->as_object();
+
+  if (!function) return;
+
+  if (const auto called = runtime_->call(function, {}); !called) {
+    record_error("frame hook", called.error());
+  }
+}
+
+bool Session::drain(std::string stage) {
+  if (auto drained = runtime_->drain_microtasks(); !drained) {
+    record_error(std::move(stage), drained.error());
+
+    return false;
+  }
+
+  return true;
+}
+
+bool Session::load(std::string_view source, std::string_view name) {
+  startup::mark("js_bundle_eval_start");
+  const auto result = runtime_->eval(source, name);
+
+  startup::mark("js_bundle_eval_done");
+
+  if (!result) {
+    record_error("load", result.error());
+    pump();
+
+    return false;
+  }
+
+  return pump().status != tree::ApplyStatus::kRejected && error_count_ == 0;
+}
+
+bool Session::call(std::string_view name, std::span<const Value> args) {
+  const auto result = call_global(*runtime_, name, args);
+  const std::size_t before = error_count_;
+
+  if (!result) record_error("call:" + std::string(name), result.error());
+  pump();
+
+  return error_count_ == before && result.has_value();
+}
+
+Result<void> Session::set_global_object(std::string_view name,
+                                        std::span<const std::pair<std::string, Value>> fields) {
+  const Object object = runtime_->make_object();
+
+  for (const auto& [key, value] : fields) {
+    if (auto set = runtime_->set_property(object, key, value); !set) return set;
+  }
+
+  return runtime_->set_property(runtime_->global(), name, Value::object(object));
+}
+
+tree::ApplyResult Session::pump() {
+  run_frame_hook();
+  drain("microtasks");
+  tree::ApplyResult result = bridge_->apply();
+
+  if (result.status == tree::ApplyStatus::kRejected) {
+    ++error_count_;
+    reports_.push_back({
+        .kind = "rejected",
+        .stage = "apply",
+        .message = result.detail,
+        .reason = std::string(tree::reason_name(result.reason)),
+    });
+  }
+
+  return result;
+}
+
+std::vector<Report> Session::take_reports() { return std::exchange(reports_, {}); }
+
+}  // namespace scx::js_host

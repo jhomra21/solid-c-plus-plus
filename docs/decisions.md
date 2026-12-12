@@ -240,3 +240,25 @@ Results on the RTX 5070 Ti at 420x400 points, against Rune `hello`:
 | Rune | 56.5 MB | 31.8 MB | 23 ms default (CPU first frame), 214 ms GPU-first |
 
 On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close to the floor for a GPU-drawn first frame. Beating Rune's 23 ms needs a CPU-drawn first frame, which is still deferred (D-41).
+
+## Milestone M3
+
+**D-43. M3a: the JS bridge on V8, and Solid 2.** (2026-12-12)
+- **Libraries:**
+  - `scx-js`: the engine-agnostic interface.
+  - `scx-js-host`: the Host bridge and the Session that keeps the frame order. It has no V8 dependency, so JavaScriptCore (M3b) reuses it.
+  - `scx-js-v8`: the V8 backend.
+  - `scx-js-app`: the code the Solid examples share.
+- **Solid versions:** `solid-js` 2.0.5 and `@solidjs/universal` 2.0.5, both npm `latest`, plus `babel-preset-solid` 2.0.0-rc.2, all pinned exactly. The `babel-preset-solid` that compiles for Solid 2 exists only as a release candidate, on the npm tag `next`; `latest` (1.9.x) compiles for Solid 1. Revisit when 2.0 is final.
+- **Bundling:** a Bun plugin runs Babel, because Bun's transpiler cannot emit Solid's universal JSX. vite-plugin-solid splits the work the same way.
+- **Duplicate Abseil code:** V8 and Dawn both contain Abseil's `zone_info_source.obj`, so the link fails with LNK2005. Configure removes that one member from a copy of `v8_monolith.lib`; the pinned archive stays unchanged. Rejected: `/FORCE:MULTIPLE`, which would also hide future real duplicates.
+- **Host interface:**
+  - Hosts call the app through `scxApp.*` globals and pass launch options as `scxLaunch`.
+  - An optional `__scx_frame` runs at the start of each frame.
+  - V8 out-of-memory and fatal errors print one JSON line and exit with status 70.
+  - `@scx/solid` has its own UTF-8 encoder, because bare V8 has no `TextEncoder`.
+  - Solid's empty-text markers stay on the JS side and are never sent to the engine.
+- **Results on Windows:** each Solid example's tree, with ids stripped, equals its C++ twin's, and its pixels equal the twin's exactly, on hardware and WARP, at 1x and 2x. Ids differ because Solid creates a parent before its children.
+- **Cost of Solid on V8 vs the C++ `rune-hello` on D3D11:** +2.7 MB private working set (19.4 against 16.7 MB), launch +6 ms (150 against 144 ms), and shipped size 45.19 against 16.92 MB. The executable grows from 12.6 to 42.1 MB, plus an 84 KB bundle. JS startup (V8 init, isolate, context, bundle eval) takes about 7 ms in total.
+- **Against Rune `hello`:** the Solid version uses less memory (19.4 against 56.5 MB) and launches faster than Rune's GPU-first path (150 against 214 ms). It loses on shipped size (45.19 against 39.65 MB) and on launch against Rune's CPU first frame (23 ms).
+- **Not handled yet:** infinite loops and out-of-memory are recorded, not handled. A watchdog comes later.

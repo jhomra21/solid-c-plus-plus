@@ -7,7 +7,7 @@
 | `bun run smoke [preset]` | runs `build/<preset>/bin/scx-smoke` |
 | `bun run schema` | regenerates `engine/tree/include/scx/tree/schema.h` and `schema/generated/schema.ts` from `schema/*.json` (needs clang-format: `PATH` or `SCX_LLVM_BIN`) |
 | `bun run schema:check` | exits 1 when a generated schema file is stale; CI runs it before the build |
-| `bun run test:e2e` | every `tools/e2e/*.test.ts`: `hello-window` (window screenshot and pixel probes, `artifacts/e2e/hello-window/`), `hello-tree` (tree dump, offscreen PNGs at 1x and 2x on hardware and WARP, `artifacts/e2e/hello-tree/`), `ops-replay` (every bad op buffer is refused and leaves the tree unchanged, `artifacts/e2e/ops-replay/`) and `schema` (the stale check). Needs a window and a GPU session; on macOS it runs on Metal and skips the WARP cases |
+| `bun run test:e2e` | every `tools/e2e/*.test.ts`: `hello-window` (window screenshot and pixel probes, `artifacts/e2e/hello-window/`), `hello-tree` (tree dump, offscreen PNGs at 1x and 2x on hardware and WARP, `artifacts/e2e/hello-tree/`), `ops-replay` (every bad op buffer is refused and leaves the tree unchanged, `artifacts/e2e/ops-replay/`) and `schema` (the stale check), plus `js-bridge`, `solid-writer`, `hello-solid` and `rune-hello-solid` (M3a: every failure of the JS bridge and of `@scx/solid`'s writer, and the two Solid examples against their C++ twins; `artifacts/e2e/js-bridge/`, `.../solid-writer/`, `.../hello-solid/`, `.../rune-hello-solid/`). Needs a window and a GPU session; on macOS it runs on Metal and skips the WARP cases |
 | `bun run test:e2e` also runs `startup` (the shader cache cold, warm, corrupt and unwritable; the GPU worker thread; the D3D11 default and WARP on both backends; `artifacts/e2e/startup/`). `bun run bench:startup -- --exe <path> [--cold-cache]` prints the median of every startup mark over 20 launches (D-41). `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, ...) |
 
 The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`. The plan's `wasm-release` and `spike-jsc` presets arrive in M4 and M3. M2 added no `headless` preset: `scx-hello-tree --snap` and `scx-ops-replay` are built by every preset and need no window.
@@ -59,4 +59,23 @@ The workflow pins depot_tools to one commit (`DEPOT_TOOLS_COMMIT` in the file) a
 1. Open Actions, choose **v8**, and press **Run workflow**. The `v8_tag` input defaults to 16.0.141.13, the V8 in Chrome Stable 160.0.8195.19 (chromiumdash `fetch_version` reports it as `v8_version`). Use another tag if you need one.
 2. Wait for both jobs (macOS arm64 and Windows x64). The `publish` job creates the release `v8-<tag>`. It fails if that release already exists, so a published file never changes under its hash.
 3. The release has `v8-<tag>-macos-arm64.tar.gz` and `v8-<tag>-windows-x64.tar.gz`, each with `include/`, `lib/`, `args.gn` and `SHA256SUMS`. The release notes and the job summary list the SHA-256 of each archive.
-4. In `deps.lock.json`, replace the `v8` entry: remove `"status": "pending-ci"`, and give each platform a `url` and `sha256` taken from the release. `scx_dependency` reads one flat `url` and `sha256` per entry today, so the milestone that links V8 (M3) must also teach it to pick a per-platform entry. Do not guess a hash.
+4. In `deps.lock.json`, give each platform its own entry (`v8_windows_x64`, `v8_macos_arm64`) with the `url` and `sha256` taken from the release and a `provides` list. Do not guess a hash. `scx_dependency` stays flat: `third_party/CMakeLists.txt` picks the entry for the host.
+
+### Pins added in M3a
+
+| Entry | Version | What it is |
+| --- | --- | --- |
+| `v8_windows_x64` | `16.0.141.13-b2` | `v8_monolith.lib` (265 MB), archive 47 MB, SHA-256 `b021c398…c828b130`. `/MD`, `_ITERATOR_DEBUG_LEVEL=0` (1425 `MD_DynamicRelease` directives, no `MT`, `MDd` or `MTd`), so it links with the Release Dawn and every Windows preset. |
+| `v8_macos_arm64` | `16.0.141.13-b2` | `libv8_monolith.a`, archive 21 MB, SHA-256 `7452d317…b6853`. Built on the runner against Apple's libc++. Not linked on the Windows machine; the macOS CI job is its first link. |
+
+An entry may list `"provides"`: paths that must exist after unpacking. `scx_dependency` fails and names the missing ones, so a release whose layout changed under the same name is caught at configure time (failure 8 in `cmake/Deps.cmake`).
+
+`third_party/CMakeLists.txt` turns the entry into the imported target `scx::v8`: V8's headers as system headers, `V8_COMPRESS_POINTERS` and `V8_COMPRESS_POINTERS_IN_SHARED_CAGE` (the archive was built with them, and a header that disagrees corrupts objects silently), and on Windows `winmm dbghelp shlwapi ws2_32 advapi32 user32 ole32 bcrypt`. The macOS system libraries are not known yet.
+
+**V8 and Dawn both contain Abseil's `zone_info_source.obj`**, so an executable that links both fails with LNK2005. On Windows the configure step copies `v8_monolith.lib` to `build/<preset>/third_party/v8_monolith_trimmed.lib` without that one member (`lib /REMOVE:`) and links the copy. Dawn's copy is the one that stays; the two are the same Abseil file. `/FORCE:MULTIPLE` was rejected because it would also hide the next real duplicate. Whether ld64 objects to the same duplicate on macOS is unknown.
+
+### Targets added in M3a
+
+`scx-js` (the engine-agnostic interface), `scx-js-host` (the Host bridge and the Session that drives the frame order), `scx-js-v8` (V8 behind that interface, plus the `scx-js-run` test executable), `scx-js-app` (what the two Solid examples share), and the executables `scx-hello-solid` and `scx-rune-hello-solid`. The examples' JS bundles are built by a CMake custom command that runs `bun packages/solid/bundle.ts` into `build/<preset>/bundles/`; `bun install` must have run.
+
+`bun run test:build` also covers the lock entries: the real `v8_*` entry for the host OS downloads, verifies and provides its `include/v8.h` and library (a download of 21 to 47 MB), and a fixture covers a `provides` list that the archive does not satisfy. A `pending-ci` entry still fails with its own message; a fixture covers it, because no real entry is pending any more.

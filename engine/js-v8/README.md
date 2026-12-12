@@ -1,0 +1,9 @@
+# scx-js-v8
+
+V8 behind `scx::js::Runtime`. The only place V8 headers are included (as system headers, from the pinned `scx::v8` target).
+
+- `platform.cc`: V8's platform is started once per process under a mutex and refused a second time after `shutdown_platform()` (V8 cannot restart). `SCX_TRACE_STARTUP` marks: `v8_init_start`, `v8_init_done`, `v8_isolate_created`, `v8_context_created`.
+- `v8_runtime.cc`: one isolate per runtime, no snapshot, explicit microtask policy, ArrayBuffers over native memory through a `v8::BackingStore` with a no-op deleter, exceptions turned into `std::expected` errors with message and stack, out of memory and fatal errors print one JSON line and exit with status 70.
+- `scx-js-run` (`js_run.cc`): the executable the JS bridge E2E tests drive. It evaluates scripts on a Document with the bridge installed and prints one JSON line per step. Run it with no arguments for its usage.
+
+Pointer compression is on in the pinned build, so the target defines `V8_COMPRESS_POINTERS` and `V8_COMPRESS_POINTERS_IN_SHARED_CAGE`. A header that disagrees with the library corrupts objects without any error.

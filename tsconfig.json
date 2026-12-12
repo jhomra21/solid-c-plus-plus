@@ -10,7 +10,9 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "jsx": "preserve",
+    "jsxImportSource": "@scx/solid"
   },
-  "include": ["tools/lint/**/*.ts", "tools/build/**/*.ts", "tools/e2e/**/*.ts", "tools/schema/**/*.ts", "schema/**/*.ts"]
+  "include": ["tools/lint/**/*.ts", "tools/build/**/*.ts", "tools/e2e/**/*.ts", "tools/schema/**/*.ts", "schema/**/*.ts", "packages/**/*.ts", "examples/**/*.ts", "examples/**/*.tsx", "tools/e2e/**/*.tsx"]
 }

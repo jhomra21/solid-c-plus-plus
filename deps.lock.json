@@ -6,10 +6,19 @@
       "url": "https://github.com/facebook/yoga/archive/refs/tags/v3.2.1.tar.gz",
       "sha256": "86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55"
     },
-    "v8": {
-      "status": "pending-ci",
-      "version": "16.0.141.13",
-      "note": "Built by .github/workflows/v8.yml (D-28). After a release exists, fill in url and sha256 per platform and drop status. See tools/build/README.md."
+    "v8_windows_x64": {
+      "version": "16.0.141.13-b2",
+      "url": "https://github.com/jhomra21/solid-c-plus-plus/releases/download/v8-16.0.141.13-b2/v8-16.0.141.13-b2-windows-x64.tar.gz",
+      "sha256": "b021c398575f8ec2a689d2adb82b17fd3931533f17433d13b6dd94d9c828b130",
+      "provides": ["include/v8.h", "include/libplatform/libplatform.h", "lib/v8_monolith.lib"],
+      "note": "V8 16.0.141.13 built by .github/workflows/v8.yml (D-28, D-29, D-36): static v8_monolith.lib, pointer compression on, i18n and Temporal off, Chromium clang-cl against MSVC's STL, DLL CRT (/MD, _ITERATOR_DEBUG_LEVEL=0: 1425 MD_DynamicRelease directives, 0 MT_StaticRelease). Embedders define V8_COMPRESS_POINTERS and V8_COMPRESS_POINTERS_IN_SHARED_CAGE."
+    },
+    "v8_macos_arm64": {
+      "version": "16.0.141.13-b2",
+      "url": "https://github.com/jhomra21/solid-c-plus-plus/releases/download/v8-16.0.141.13-b2/v8-16.0.141.13-b2-macos-arm64.tar.gz",
+      "sha256": "7452d3178554f7784954e49f3aa24fc073380534a92a73c2b3c1b9a1a88b6853",
+      "provides": ["include/v8.h", "include/libplatform/libplatform.h", "lib/libv8_monolith.a"],
+      "note": "Same release as v8_windows_x64: static libv8_monolith.a for arm64, built against Apple's libc++. Not linked or run on the Windows machine; the macOS CI job is its first link."
     },
     "dawn_windows_x64": {
       "version": "v20261210.185708",
