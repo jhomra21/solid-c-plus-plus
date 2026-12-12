@@ -337,3 +337,29 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   The snapshot saves about 1 ms of JS time, which the GPU startup running alongside hides. It costs about 0.6 MB of memory and adds 0.56 MB to the shipped size.
 - **150 ms limit:** `rune-hello-solid` passes. `hello-solid` and `stress-daw` fail because they start the GPU without the worker thread from D-42 (`hello-solid`), or start it late (`stress-daw`). JS is not the cause.
 - **User's choice:** keep the snapshot, measure it on the Mac, and decide again in the spike report with both platforms' numbers. Rejected: dropping it now, and keeping it without the Mac check.
+
+**D-48. Text cache and per-node culling: results.** (2026-12-12)
+- **Stress scene on Windows** (win-release, RTX 5070 Ti, windowed, Fifo, 2,000 frames). `work`, p50/p95/p99:
+
+  | Meters | Before | After |
+  | --- | --- | --- |
+  | Signal | 31.4 / 35.7 / 39.9 ms | 1.10 / 1.56 / 1.89 ms |
+  | Live-slot | 30.9 / 33.1 / 38.8 ms | 0.97 / 1.39 / 1.72 ms |
+
+  - `frame` is 6.04 ms at p50, which is this display's refresh interval.
+  - Every Phase 0 frame limit now passes on `work` (D-46): signal p50/p95/p99, live-slot p99, JS p95, zero idle JS, and the 10,000-op batch.
+  - Memory is 107.9 MB private working set (signals) and 87.2 MB (live), read from the counter by hand. The total working set is 152.5 MB.
+- **Where the gain comes from:**
+  - Caching alone (`--no-cull`) takes paint from 17 to 5 ms.
+  - Culling cuts the glyph instances from 90,214 to 628, which removes most of the GPU record and submit time.
+  - Paint still visits every node; that walk takes 0.66 ms.
+- **Choices (worker's, accepted):**
+  - **Budget:** an 8 MiB text-cache budget. A cyclic no-cull scan missed every time at 4 MiB.
+  - **How far text reaches:** a text node counts as reaching the longer of its box and max advance × byte count, padded by the font's ink bounds and 2 px.
+  - **Full atlas:** a glyph atlas that fills is emptied and the frame is painted once more, instead of failing with "atlas is full".
+  - **Cache handle:** `shape()` returns a pointer that stays valid until the next font-engine call. Nodes hold a `TextRef` that `mark_dirty` clears.
+  - **Rejected:** a GPUI-style per-frame cache swap, and a cache held only per node.
+- **Open:**
+  - A scene with more distinct visible lines than the budget holds would miss every frame.
+  - The `bun run bench` memory read failed with a PresentMon ENOENT on this PC, so memory was read from the counter by hand.
+  - macOS has not been measured after this change.
