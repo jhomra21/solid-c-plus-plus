@@ -211,12 +211,13 @@ jobs:
           autoninja -C out/release v8_monolith
 
       # The library's linker directives name its CRT. Fail if any object still asks for the static one.
+      # grep -c prints 0 and exits 1 when nothing matches, which under "bash -e" would end the step, hence "|| true".
       - name: Check the CRT (Windows)
         if: runner.os == 'Windows'
         run: |
           lib="$BUILD_ROOT/v8/out/release/obj/v8_monolith.lib"
-          dynamic=$(grep -a -o "RuntimeLibrary=MD_DynamicRelease" "$lib" | wc -l)
-          static=$(grep -a -o "RuntimeLibrary=MT_StaticRelease" "$lib" | wc -l)
+          dynamic=$(grep -a -c "RuntimeLibrary=MD_DynamicRelease" "$lib" || true)
+          static=$(grep -a -c "RuntimeLibrary=MT_StaticRelease" "$lib" || true)
           echo "MD_DynamicRelease: $dynamic, MT_StaticRelease: $static"
           [ "$dynamic" -gt 0 ] && [ "$static" -eq 0 ]
       - name: Package
