@@ -500,7 +500,8 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 **D-56. Phase 0 is closed; the V8 startup snapshot and code cache are removed.** (2026-12-13)
 - **Phase 0:** closed on the spike report, `plans/spike-report.md` (7379cf3). Every exit criterion passes on Windows and the Mac under D-46, D-53 and D-55. V8 stays (D-44). The report's open items and risks carry into Phase 1.
 - **Snapshot (decides what D-47 left open):** removed, with the code cache, the blob format and the snapshot tool. It saved 1 to 2.5 ms, inside the Mac's run-to-run noise of about 10 ms, and cost about 0.6 MB of memory, 0.56 MB of shipped size and a file format with its own failure list. The user's choice. Rejected: keeping it, and keeping it off by default.
-- **Consequence:** the Phase 0 startup limit was written "with a V8 snapshot". Without one the small apps are expected at about 144 ms on the Mac and 136 ms on Windows; the removal is re-measured, and the thin Mac margin is a Phase 1 risk.
+- **Consequence:** the Phase 0 startup limit was written "with a V8 snapshot". Without one the small apps are expected at about 144 ms on the Mac and 136 ms on Windows; the thin Mac margin is a Phase 1 risk.
+- **Measured after the removal (4432f1c), median of 20 warm launches:** Windows rune-hello-solid 138.1 ms, hello-solid 138.1 ms, stress-daw 148.6 ms. Mac (moderately loaded) 142.6 ms (p95 148.3), 144.6 ms (p95 153.6), stress-daw 210.6 ms. Both small apps still pass on the median; the Mac change is within noise.
 
 **D-57. Phase 1 scope and definitions.** (2026-12-13)
 - **Design:** `plans/phase-1-design.md`, written by Fable. Five milestones in order: M1 runner (`scx::run`) and headless flags; M2 paint primitives on one instance format; M3 clips, transforms and hit-test; M4 state, reconciler, events and scripted input; M5 performance, damage, sanitizers and the Phase 1 report. M1 starts after the snapshot removal (D-56) lands.
