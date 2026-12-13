@@ -220,11 +220,16 @@ function stallOf(perf: Perf): NonNullable<Perf["stall"]> {
   return perf.stall;
 }
 
-/** The stall froze the scene for at least the JS busy loop, and the scene moved again after it. */
+/**
+ * The stall froze the scene for at least the JS busy loop, and the scene moved again after it. The
+ * loop times itself with Date.now(), a wall clock the OS may slew, while the host measures with
+ * steady_clock; on a macOS CI runner a 1,001 ms wall-clock loop measured 999.9 ms. So the JS time
+ * gets a 2 ms allowance; the freeze must still cover the full 1,000 ms.
+ */
 function expectStall(stall: NonNullable<Perf["stall"]>): void {
   expect(stall.clock).toBe("steady_clock");
   expect(stall.requestedMs).toBe(1000);
-  expect(stall.jsInStalledFrameMs).toBeGreaterThanOrEqual(1000);
+  expect(stall.jsInStalledFrameMs).toBeGreaterThanOrEqual(998);
   expect(stall.freezeMs).toBeGreaterThanOrEqual(1000);
   expect(stall.freezeMs).toBeGreaterThan(stall.jsInStalledFrameMs);
   expect(stall.resumed).toBe(true);
