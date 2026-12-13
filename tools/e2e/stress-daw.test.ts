@@ -52,7 +52,8 @@
  *     call wgpuDeviceForceLoss; the run exits 1 within 10 s naming the loss, with no slot wait (macOS).
  * 19. The fallback to wgpuQueueWriteBuffer is silent -> perf.json says uploadPath: "mapped" by default on macOS and "write-buffer" with
  *     SCX_MAPPED_UPLOAD=off (bench:mem-limit fails unless it is "mapped").
- * 20. Every slot stays busy -> SCX_TEST_HOLD_SLOTS=1 never maps a slot again; frame 9 fails with "no frame slot came back within 50 ms".
+ * 20. Every slot stays busy -> SCX_TEST_HOLD_SLOTS=1 never maps a slot again; after 50 ms each frame goes through wgpuQueueWriteBuffer, the
+ *     picture equals the unheld one, and perf.json counts the fallbacks (uploadBusyFallbacks) instead of failing or waiting 20 s.
  * 21. A burst keeps the whole ring -> the slot count in perf.json stays within 1 to 8 over a 460-frame run.
  */
 import { describe, expect, test } from "bun:test";
@@ -79,6 +80,7 @@ type Perf = {
   readonly variant: string;
   readonly uploadPath: string;
   readonly uploadSlots: number;
+  readonly uploadBusyFallbacks: number;
   readonly mode: string;
   readonly presentMode: string;
   readonly nodes: number;
@@ -498,14 +500,23 @@ describe("per-frame upload path (D-53)", () => {
     expect(seconds).toBeLessThan(10);
   }, TIMEOUT_MS);
 
-  mappedOnly("a ring that never gets a slot back fails in well under a second, not after 20 s (failure 16)", async () => {
+  mappedOnly("a ring that never gets a slot back falls back for the frame, draws the same picture, and does not wait 20 s (failure 16)", async () => {
+    const hold = { SCX_TEST_HOLD_SLOTS: "1" };
     const started = performance.now();
-    const result = await run(HEADLESS_BENCH, { SCX_TEST_HOLD_SLOTS: "1" });
+    const held = await snapshotWith("live", "upload-held", 30, [], hold);
     const seconds = (performance.now() - started) / 1000;
 
-    expect(result.code, result.stdout).toBe(1);
-    expect(result.stderr).toContain("no frame slot came back within 50 ms (8 of 8 busy)");
+    samePicture(held, await snapshotWith("live", "upload-free", 30, []), "frame 30 with every slot held");
+    // Before the fix a held ring waited 20 s in pump_events, then failed the frame.
     expect(seconds).toBeLessThan(10);
+
+    const out = join(ARTIFACT_DIR, "upload-held-perf.json");
+    const perf = perfOf(await run(HEADLESS_BENCH.slice(0, -1).concat(out), hold), out);
+
+    expect(perf.uploadPath).toBe("mapped");
+    expect(perf.uploadSlots).toBe(8);
+    expect(perf.uploadBusyFallbacks).toBeGreaterThan(0);
+    expect(perf.errors).toBe(0);
   }, TIMEOUT_MS);
 
   mappedOnly("a long run never holds more than 8 slots (failure 17)", async () => {

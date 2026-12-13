@@ -72,12 +72,14 @@ class FrameSlots {
  public:
   /**
    * Writes one frame. Needs a device with mappable_instances. Fails at once if the device is lost
-   * or a map failed, and after 50 ms if every slot stays busy.
+   * or a map failed. Returns an empty optional when every slot is still in flight after 50 ms (a
+   * GPU slower than the loop feeds it): the caller then writes this frame another way.
    */
-  std::expected<FrameBinding, std::string> write(const GpuDevice& gpu, const Pipelines& pipelines,
-                                                 std::span<const float> globals,
-                                                 std::span<const float> rects,
-                                                 std::span<const float> glyphs);
+  std::expected<std::optional<FrameBinding>, std::string> write(const GpuDevice& gpu,
+                                                                const Pipelines& pipelines,
+                                                                std::span<const float> globals,
+                                                                std::span<const float> rects,
+                                                                std::span<const float> glyphs);
 
   /** Call after the frame's submit (or when the frame is abandoned): maps the slot again. */
   void release();
@@ -88,6 +90,7 @@ class FrameSlots {
   void hold_for_test(bool hold) { hold_ = hold; }
 
  private:
+  /** A mapped slot; null when every slot stayed busy past the wait. */
   std::expected<FrameSlot*, std::string> acquire(const GpuDevice& gpu);
   std::optional<std::string> check_health(const GpuDevice& gpu);
   FrameSlot* most_recent_mapped();

@@ -158,21 +158,15 @@ std::expected<FrameSlot*, std::string> FrameSlots::acquire(const GpuDevice& gpu)
       return slots_.back().get();
     }
 
-    if (std::chrono::steady_clock::now() > deadline) {
-      return std::unexpected(
-          "no frame slot came back within " + std::to_string(kSlotWaitTimeoutMs) + " ms (" +
-          std::to_string(slots_.size()) + " of " + std::to_string(kMaxSlots) + " busy)");
-    }
+    if (std::chrono::steady_clock::now() > deadline) return nullptr;
 
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 }
 
-std::expected<FrameBinding, std::string> FrameSlots::write(const GpuDevice& gpu,
-                                                           const Pipelines& pipelines,
-                                                           std::span<const float> globals,
-                                                           std::span<const float> rects,
-                                                           std::span<const float> glyphs) {
+std::expected<std::optional<FrameBinding>, std::string> FrameSlots::write(
+    const GpuDevice& gpu, const Pipelines& pipelines, std::span<const float> globals,
+    std::span<const float> rects, std::span<const float> glyphs) {
   const std::uint64_t rect_offset = kSectionAlignment;
   const std::uint64_t glyph_offset = rect_offset + aligned(rects.size_bytes());
   const std::uint64_t needed = glyph_offset + glyphs.size_bytes();
@@ -180,6 +174,8 @@ std::expected<FrameBinding, std::string> FrameSlots::write(const GpuDevice& gpu,
 
   if (!acquired) return std::unexpected(acquired.error());
   FrameSlot* slot = *acquired;
+
+  if (slot == nullptr) return std::optional<FrameBinding>();
 
   if (!slot->buffer || slot->capacity < needed) replace_buffer(gpu, *slot, grown_capacity(needed));
 
@@ -198,13 +194,13 @@ std::expected<FrameBinding, std::string> FrameSlots::write(const GpuDevice& gpu,
   current_ = slot;
   slot->last_used = ++clock_;
 
-  return FrameBinding{
+  return std::optional<FrameBinding>(FrameBinding{
       .buffer = slot->buffer.get(),
       .rect_offset = rect_offset,
       .glyph_offset = glyph_offset,
       .rect_group = slot->rect_group.get(),
       .glyph_group = slot->glyph_group.get(),
-  };
+  });
 }
 
 void FrameSlots::release() {

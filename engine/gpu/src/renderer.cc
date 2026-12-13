@@ -126,7 +126,9 @@ struct Renderer::Impl {
   DynamicBuffer glyph_buffer;
   /** Used instead of the two DynamicBuffers when the device has mappable_instances. */
   FrameSlots slots;
+  /** Where this frame's data is when it went through a slot; null buffer when it did not. */
   FrameBinding bound;
+  std::size_t busy_fallbacks = 0;
   std::vector<float> rect_floats;
   std::vector<float> glyph_floats;
   PixelSize configured;
@@ -193,13 +195,22 @@ std::expected<void, std::string> Renderer::Impl::upload_instances(const Scene& s
       0,
   };
 
+  bound = {};
+
   if (gpu.mappable_instances) {
     auto written = slots.write(gpu, pipelines, globals, rect_floats, glyph_floats);
 
     if (!written) return std::unexpected(written.error());
-    bound = *written;
 
-    return {};
+    if (*written) {
+      bound = **written;
+
+      return {};
+    }
+
+    // Every slot is still in flight: this frame goes through wgpuQueueWriteBuffer, so a GPU slower
+    // than the loop slows the loop without failing it. Counted, so it is never silent.
+    ++busy_fallbacks;
   }
 
   wgpuQueueWriteBuffer(gpu.queue.get(), pipelines.globals.get(), 0, globals.data(), kGlobalsSize);
@@ -225,7 +236,7 @@ InstanceSource Renderer::Impl::source_for(DrawKind kind) const {
   const bool rects = kind == DrawKind::kRects;
   const DynamicBuffer& instances = rects ? rect_buffer : glyph_buffer;
 
-  if (gpu.mappable_instances) {
+  if (bound.buffer != nullptr) {
     return rects ? InstanceSource{.buffer = bound.buffer,
                                   .offset = bound.rect_offset,
                                   .size = rect_floats.size() * sizeof(float),
@@ -667,6 +678,8 @@ std::string_view Renderer::upload_path() const {
 }
 
 std::size_t Renderer::upload_slots() const { return impl_->slots.size(); }
+
+std::size_t Renderer::upload_busy_fallbacks() const { return impl_->busy_fallbacks; }
 
 void Renderer::defer_capture(bool deferred) { impl_->defer_capture = deferred; }
 

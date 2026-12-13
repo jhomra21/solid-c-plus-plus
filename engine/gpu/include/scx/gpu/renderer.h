@@ -189,6 +189,9 @@ class Renderer {
   /** How many frame buffers the mapped upload holds right now. Zero on "write-buffer". */
   std::size_t upload_slots() const;
 
+  /** Frames that used wgpuQueueWriteBuffer because every slot was still in flight. Normally 0. */
+  std::size_t upload_busy_fallbacks() const;
+
  private:
   struct Impl;
 
