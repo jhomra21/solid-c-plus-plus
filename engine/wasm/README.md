@@ -90,7 +90,7 @@ refresh (the rAF cadence is measured and printed, the monitor is not queried); G
 
 ## What CI covers
 
-The `wasm` job on Ubuntu installs the pinned emsdk, builds `scx.js`/`scx.wasm`, builds the site, and runs the cases that need no GPU
+The `wasm` job on Ubuntu installs the pinned emsdk, builds `scx.js`/`scx.wasm`, runs clang-tidy on the WebAssembly-only sources (`bun run lint:wasm`, tools/lint/README.md), builds the site, and runs the cases that need no GPU
 (`SCX_WASM_GPU=0`: Bun and a headless Chrome with `?gpu=0`): [pin-match], [payload], [no-gpu-tree], [memory-growth] without a GPU, [no-webgpu], [font-missing].
 It cannot cover WebGPU rendering, `[png-diff]`, `[tree-dump]` against native (no native build in that job), or any timing: the runner has no GPU, and a
 software adapter's numbers are refused on purpose.

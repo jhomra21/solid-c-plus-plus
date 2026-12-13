@@ -1,16 +1,16 @@
 import { listCppFiles } from "./files.ts";
-import { antiSlopCppStep, clangFormatStep, clangTidyStep, oxlintStep } from "./steps.ts";
+import { antiSlopCppStep, clangFormatStep, clangTidyStep, oxlintStep, wasmClangTidyStep } from "./steps.ts";
 
 import type { Step, StepOutcome } from "./steps.ts";
 
-type Options = { readonly fix: boolean; readonly only: "all" | "js" | "cpp" };
+type Options = { readonly fix: boolean; readonly only: "all" | "js" | "cpp" | "wasm" };
 
 function parseOptions(argv: readonly string[]): Options {
   const fix = argv.includes("--fix");
   const index = argv.indexOf("--only");
   const only = index === -1 ? "all" : argv[index + 1];
 
-  if (only !== "all" && only !== "js" && only !== "cpp") throw new Error("--only expects js or cpp");
+  if (only !== "all" && only !== "js" && only !== "cpp" && only !== "wasm") throw new Error("--only expects js, cpp or wasm");
 
   return { fix, only };
 }
@@ -18,10 +18,12 @@ function parseOptions(argv: readonly string[]): Options {
 function cppSteps(fix: boolean, files: readonly string[]): Step[] {
   const steps = [antiSlopCppStep(fix, files), clangFormatStep(fix, files)];
 
-  return fix ? steps : [...steps, clangTidyStep(files)];
+  return fix ? steps : [...steps, clangTidyStep(files), wasmClangTidyStep(files)];
 }
 
 async function buildSteps(options: Options): Promise<Step[]> {
+  if (options.only === "wasm") return options.fix ? [] : [wasmClangTidyStep(await listCppFiles())];
+
   const js = options.only === "cpp" ? [] : [oxlintStep(options.fix)];
 
   if (options.only === "js") return js;

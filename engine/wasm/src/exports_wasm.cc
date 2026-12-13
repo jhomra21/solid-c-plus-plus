@@ -59,9 +59,11 @@ extern "C" {
 
 EMSCRIPTEN_KEEPALIVE int scx_add_font(const std::uint8_t* data, std::uint32_t size,
                                       std::uint32_t weight) {
-  state().fonts.push_back({.bytes = std::vector<std::uint8_t>(data, data + size),
-                           .weight = weight,
-                           .label = "font weight " + std::to_string(weight)});
+  state().fonts.push_back({
+      .bytes = std::vector<std::uint8_t>(data, data + size),
+      .weight = weight,
+      .label = "font weight " + std::to_string(weight),
+  });
 
   return 0;
 }

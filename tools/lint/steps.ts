@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
+import { EMSDK_DIRECTORY } from "../build/emsdk.ts";
 import { msvcEnvironment } from "../build/msvc.ts";
 import { LLVM_BIN_ENV, requireLlvmTool } from "./llvm.ts";
 
@@ -90,7 +91,7 @@ async function tidyEnvironment(): Promise<Environment | undefined> {
 const WINDOWS_ONLY_SOURCES = /(^|\/)platform-win\/|_win\.(cc|mm|h)$/u;
 const MAC_ONLY_SOURCES = /(^|\/)platform-mac\/|_mac\.(cc|mm|h)$/u;
 
-/** The WebAssembly build's sources (engine/wasm, _wasm files) include the Emscripten port's webgpu.h and emscripten headers and are not in a native compile database; the CI wasm job compiles them. */
+/** The WebAssembly build's sources (engine/wasm, _wasm files) include the Emscripten port's webgpu.h and emscripten headers and are not in a native compile database; clang-tidy (wasm) checks them instead. */
 const WASM_ONLY_SOURCES = /(^|\/)platform-wasm\/|_wasm\.(cc|h)$|(^|\/)engine\/wasm\/(src|include)\//u;
 
 function otherPlatformPattern(platform: string): RegExp {
@@ -130,6 +131,99 @@ export function clangTidyStep(allFiles: readonly string[]): Step {
       const path = await requireLlvmTool("clang-tidy");
 
       return runInChunks([path, "-p", directory, "--quiet"], files, await tidyEnvironment());
+    },
+  };
+}
+
+/** The WebAssembly build's compile database and the sysroot that emcc adds to its commands (failure modes in tools/lint/README.md). */
+export const WASM_COMPILE_DB_ENV = "SCX_WASM_COMPILE_DB_DIR";
+const DEFAULT_WASM_COMPILE_DB_DIR = join("build", "wasm-release");
+const WASM_TIDY_DIR = join("build", "wasm-tidy");
+const WASM_TARGET = "wasm32-unknown-emscripten";
+
+type CompileEntry = {
+  readonly file: string;
+  readonly directory: string;
+  readonly command?: string;
+  readonly arguments?: readonly string[];
+};
+
+/** Emscripten's `--use-port=` (the emdawnwebgpu port) is not a clang flag, so clang-tidy rejects it. */
+const EMCC_ONLY_FLAG = /\s--use-port=\S+/gu;
+const EMCC_ONLY_ARGUMENT = /^--use-port=/u;
+
+function withoutEmccFlags(entry: CompileEntry): CompileEntry {
+  const command = entry.command === undefined ? {} : { command: entry.command.replace(EMCC_ONLY_FLAG, "") };
+  const argumentList = entry.arguments === undefined ? {} : { arguments: entry.arguments.filter((argument) => !EMCC_ONLY_ARGUMENT.test(argument)) };
+
+  return { ...entry, ...command, ...argumentList };
+}
+
+/** The database to read: the variable's directory when it is set (then it must exist), else the default one, or null when neither exists. */
+function wasmCompileDatabaseDirectory(): string | null {
+  const configured = Bun.env[WASM_COMPILE_DB_ENV];
+
+  if (configured !== undefined && configured !== "") return configured;
+
+  return existsSync(join(DEFAULT_WASM_COMPILE_DB_DIR, "compile_commands.json")) ? DEFAULT_WASM_COMPILE_DB_DIR : null;
+}
+
+/** The target and sysroot flags that emcc adds itself, so the headers and the target match the wasm build. */
+function wasmTidyArguments(sysroot: string): string[] {
+  return [
+    `--extra-arg=--target=${WASM_TARGET}`,
+    `--extra-arg=--sysroot=${sysroot}`,
+    "--extra-arg=-isystem",
+    `--extra-arg=${join(sysroot, "include", "compat")}`,
+  ];
+}
+
+/** The WebAssembly-only sources, checked against the wasm build's compile database with the same .clang-tidy config. */
+export function wasmClangTidyStep(allFiles: readonly string[]): Step {
+  const files = allFiles.filter((file) => WASM_ONLY_SOURCES.test(file));
+
+  return {
+    name: "clang-tidy (wasm)",
+    run: async () => {
+      if (files.length === 0) return NO_CPP;
+      const directory = wasmCompileDatabaseDirectory();
+
+      if (directory === null) {
+        const database = join(DEFAULT_WASM_COMPILE_DB_DIR, "compile_commands.json");
+
+        return {
+          ok: true,
+          detail: `skipped: ${files.length} WebAssembly file(s) not checked, because ${database} is missing. Run bun run configure wasm-release to check them.`,
+        };
+      }
+
+      const database = join(directory, "compile_commands.json");
+
+      if (!existsSync(database)) {
+        return { ok: false, detail: `${database} is missing, and ${WASM_COMPILE_DB_ENV} is set. Run bun run configure wasm-release, or unset the variable.` };
+      }
+
+      const sysroot = join(EMSDK_DIRECTORY, "upstream", "emscripten", "cache", "sysroot");
+
+      if (!existsSync(sysroot)) {
+        return { ok: false, detail: `the Emscripten sysroot is missing at ${sysroot}. Run bun run build wasm-release, which creates it.` };
+      }
+
+      const wanted = new Set(files.map((file) => resolve(file)));
+      const all: CompileEntry[] = JSON.parse(readFileSync(database, "utf8"));
+      const entries = all.filter((entry) => wanted.has(resolve(entry.directory, entry.file)));
+      const covered = new Set(entries.map((entry) => resolve(entry.directory, entry.file)));
+      // Headers have no compile command of their own: clang-tidy checks them through a source that includes them.
+      const missing = files.filter((file) => file.endsWith(".cc") && !covered.has(resolve(file)));
+
+      if (missing.length > 0) return { ok: false, detail: `no compile command in ${database} for:\n  ${missing.join("\n  ")}` };
+
+      // The filtered copy lives in build/, so the build's own database is not changed.
+      mkdirSync(WASM_TIDY_DIR, { recursive: true });
+      writeFileSync(join(WASM_TIDY_DIR, "compile_commands.json"), JSON.stringify(entries.map(withoutEmccFlags), null, 2));
+      const path = await requireLlvmTool("clang-tidy");
+
+      return runInChunks([path, "-p", WASM_TIDY_DIR, "--quiet", ...wasmTidyArguments(sysroot)], files);
     },
   };
 }

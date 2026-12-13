@@ -441,7 +441,7 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Payload:** 2.29 MB raw, 0.85 MB gzip, 0.67 MB brotli (`scx.wasm` 612 KB brotli), against the Phase 2 target of under 3 MB. `--closure=1`, `-Oz` and LTO wait for Phase 2.
 - **CI:** a new Ubuntu `wasm` job installs emsdk, builds the module and the site, and runs the E2E cases that need no GPU. Rendering, the comparison with native and timing run only on the developer machine.
 - **Open:**
-  - clang-tidy never runs on the WASM-only C++ (`engine/wasm`, `_wasm` files) on any host; clang-format and anti-slop-cpp do. The wasm CI job should run clang-tidy against the wasm compile database.
+  - clang-tidy on the WASM-only C++ (`engine/wasm`, `_wasm` files): resolved the same day. `bun run lint` tidies them against the `wasm-release` compile database (`lint:wasm`) when it exists, and the wasm CI job installs the pinned LLVM and runs it. Locally, a missing database prints `skipped:`. With `SCX_WASM_COMPILE_DB_DIR` set, as in CI, it fails.
   - Untested: Google Chrome itself, Chrome on macOS or Linux, Safari, Firefox, and a hidden (throttled) tab.
 
 **D-53. The Mac memory limit is measured above a bare Metal window, and three drawables stay.** (2026-12-12)

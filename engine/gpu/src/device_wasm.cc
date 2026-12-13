@@ -6,7 +6,11 @@ namespace scx::gpu {
 namespace {
 
 AdapterInfo read_device_info(WGPUDevice device) {
-  WGPUAdapterInfo raw = WGPU_ADAPTER_INFO_INIT;
+  WGPUAdapterInfo raw{
+      .backendType = WGPUBackendType_Undefined,
+      .adapterType = WGPUAdapterType_Unknown,
+  };
+
   AdapterInfo info;
 
   if (wgpuDeviceGetAdapterInfo(device, &raw) == WGPUStatus_Success) {

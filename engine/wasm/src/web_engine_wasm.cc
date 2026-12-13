@@ -115,18 +115,18 @@ std::expected<void, std::string> WebEngine::frame() {
   const gpu::RenderTiming& timing = renderer_->last_timing();
   const tree::PaintStats& painted = frames_->last_paint();
 
-  stats_[index_of(Stat::kLayout)] = static_cast<double>(times.layout_ns);
-  stats_[index_of(Stat::kPaint)] = static_cast<double>(times.paint_ns);
-  stats_[index_of(Stat::kRender)] = static_cast<double>(times.render_ns);
-  stats_[index_of(Stat::kAcquire)] = static_cast<double>(timing.acquire_ns);
-  stats_[index_of(Stat::kRecord)] = static_cast<double>(timing.record_ns);
-  stats_[index_of(Stat::kSubmit)] = static_cast<double>(timing.submit_ns);
-  stats_[index_of(Stat::kApply)] =
+  nth(stats_, index_of(Stat::kLayout)) = static_cast<double>(times.layout_ns);
+  nth(stats_, index_of(Stat::kPaint)) = static_cast<double>(times.paint_ns);
+  nth(stats_, index_of(Stat::kRender)) = static_cast<double>(times.render_ns);
+  nth(stats_, index_of(Stat::kAcquire)) = static_cast<double>(timing.acquire_ns);
+  nth(stats_, index_of(Stat::kRecord)) = static_cast<double>(timing.record_ns);
+  nth(stats_, index_of(Stat::kSubmit)) = static_cast<double>(timing.submit_ns);
+  nth(stats_, index_of(Stat::kApply)) =
       static_cast<double>((document_.apply_time() - apply_before).count());
-  stats_[index_of(Stat::kVisited)] = painted.visited;
-  stats_[index_of(Stat::kCulled)] = painted.culled;
-  stats_[index_of(Stat::kEmitted)] = painted.emitted;
-  stats_[index_of(Stat::kGlyphs)] = painted.glyphs;
+  nth(stats_, index_of(Stat::kVisited)) = painted.visited;
+  nth(stats_, index_of(Stat::kCulled)) = painted.culled;
+  nth(stats_, index_of(Stat::kEmitted)) = painted.emitted;
+  nth(stats_, index_of(Stat::kGlyphs)) = painted.glyphs;
 
   return {};
 }

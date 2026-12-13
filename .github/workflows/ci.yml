@@ -156,6 +156,27 @@ jobs:
 
       - run: bun run configure wasm-release
       - run: bun run build wasm-release
+
+      # clang-tidy on the WebAssembly-only sources (lint:wasm, D-52), at the same LLVM the other jobs pin (D-25). The Linux
+      # archive is 2 GB, so only clang-tidy is unpacked from it. The SHA-256 is the digest GitHub publishes for that asset.
+      - name: Install LLVM (Linux)
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/LLVM-$LLVM_VERSION-Linux-X64.tar.xz"
+          curl -fsSL -o "$archive" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/LLVM-$LLVM_VERSION-Linux-X64.tar.xz"
+          echo "18d3b71c62d87d2593e10fb8043b2c7484f3467fd2628c0055ff4629bfe48d78  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/llvm"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/llvm" --strip-components=2 "LLVM-$LLVM_VERSION-Linux-X64/bin/clang-tidy"
+          rm "$archive"
+          "$RUNNER_TEMP/llvm/clang-tidy" --version
+          echo "SCX_LLVM_BIN=$RUNNER_TEMP/llvm" >> "$GITHUB_ENV"
+
+      # The variable makes a missing compile database fail here instead of skipping the step (tools/lint/README.md).
+      - name: clang-tidy (wasm)
+        env:
+          SCX_WASM_COMPILE_DB_DIR: build/wasm-release
+        run: bun run lint:wasm
+
       - run: bun run web:build
       - run: bun test tools/build/emsdk.test.ts
 
