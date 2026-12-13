@@ -393,3 +393,27 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - any dependency that fetches a browser when it installs.
 
   Browsers already on the machine stay.
+
+**D-50. Whole-subtree culling, and Mac memory still open.** (2026-12-12)
+- **Subtree bounds:**
+  - Each node caches the reach of its own drawing and all its descendants' (`SubtreeBounds`). Any change that could alter it clears that node and its ancestors, and paint rebuilds only those paths. A rollback clears every restored path.
+  - Paint applies a node's own translate, live or static, to its cached bounds, and skips a whole subtree that is off the window.
+  - A child with a live-slot translate is left out of its parent's bounds, and its ancestors are always walked.
+  - Each parent keeps its children's reach in one compact array.
+  - **Rejected:** baking live translates into the cache (stale every frame), recomputing bounds every frame, unbounded bounds on a translated axis, and loading each child node (the bottleneck at 10,000 rows).
+- **Results:** paint visits 702 nodes instead of 22,160, and every Phase 0 frame limit passes on both OSes. `work` p50/p95/p99, at most, over three runs each:
+
+  | | Signal meters | Live-slot meters |
+  | --- | --- | --- |
+  | Windows (RTX 5070 Ti) | 0.53 / 0.83 / 0.97 ms | 0.45 / 0.69 / 0.81 ms |
+  | Mac (M3 Pro, V8) | 0.44 / 0.61 / 1.35 ms | 0.34 / 0.74 / 1.40 ms |
+
+  Live-slot p99 on the Mac was 4.13 ms before this change, and no Mac run now exceeds 2.69 ms.
+- **Mac memory still fails:** phys_footprint at 8 s is 357 to 373 MB, against the 150 MB limit. A one-frame `--static` run is 145.5 MB.
+  - About 187 MB of it is driver-side GPU memory that `MTLDevice.currentAllocatedSize` does not report (that reports 68 MB). It appears only while frames keep coming, and grows with the render-target size.
+  - **Rejected, because none changed it:** ticking the device each frame, a persistently mapped upload ring instead of `QueueWriteBuffer`, and waiting on submitted work each frame. The Dawn staging-buffer explanation is disproven.
+  - The per-frame pack vectors are now reused.
+- **User's choices:**
+  - **Driver memory:** compare first. Run a bare Metal clear loop (no Dawn) and Rune animating, both at 2880x1800, to see whether the driver memory is Dawn's, our renderer's or macOS's. Then decide whether to fix it or revise the target. Rejected: revising the target now, and digging further into Dawn first.
+  - **Two drawables instead of three** (`SCX_MAX_DRAWABLES=2`, about 20 MB saved, off by default): measure acquire time and frame p99 under Fifo with 2 and with 3 before deciding. Rejected: turning it on now, and leaving it off without measuring.
+- **Known engine issue, found here:** the same glyph can draw one level differently depending on where it sits in the glyph atlas. The atlas has 1 px of padding, and glyphs are sampled with filtering. The subtree E2E scene was changed to avoid it. The fix belongs in the engine: sample glyph texels exactly.
