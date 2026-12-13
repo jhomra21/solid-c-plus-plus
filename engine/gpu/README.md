@@ -111,12 +111,15 @@ Write size, the staging ring, tick, event processing and the number of buffers m
 
 **The fix.** `frame_slots.cc`: on a Metal device with `BufferMapExtendedUsages`, one `Vertex|Uniform|MapWrite` buffer per slot holds the viewport, the rect instances and the glyph instances. The CPU writes it, unmaps it, the frame draws from it, and `MapAsync` maps it again. A frame then has no blit. `SCX_MAPPED_UPLOAD=off` restores `wgpuQueueWriteBuffer`, to measure with and without in one binary. Windows and the browser keep `wgpuQueueWriteBuffer`. The one-time atlas `WriteTexture` still blits once; a `--static` run stays at 142 MB either way.
 
+Footprint varies by about 15 MB between sessions with this scene (V8 heap, malloc), so read the difference as a range: 86 to 119 MB over five comparisons, all under the limit.
+
 **Result** (stress-daw, `bun run bench`, median of 3, footprint at 8 s, MB; bare Metal window of the same size animating: 194.2):
 
 | | `SCX_MAPPED_UPLOAD=off` | Mapped upload | scx minus bare Metal (limit 150) |
 | --- | --- | --- | --- |
 | `--meters live` | 355.7 | 282.5 | 88 |
 | `--meters signals` | 374.4 | 298.4 | 104 |
+| Same, later in the day on the final commit (`bench:mem-limit`, bare Metal 194 to 197) | | live 294.3 and 294.6; signals 313.2 | 97, 101 and 119 |
 | `--meters live --static` | 141.8 | 142.1 | |
 
 `work` and `frame` p50/p95/p99 in ms (median of 3 runs of 2,000 frames after 300 warm-up, Fifo): live `work` 1.22/2.00/2.18 before, 1.23/1.93/2.11 after; `frame` 8.02/9.32/9.72 before, 8.00/9.30/9.71 after. Signals `work` 1.57/2.38/2.60 before, 1.50/2.32/2.52 after; `frame` 7.99/9.37/9.77 before, 8.02/9.38/9.71 after. No frame work regressed. `bun run bench:mem-limit` repeats the comparison, including the bare Metal run (`tools/bench/darwin/bare_metal_mac.mm`).
