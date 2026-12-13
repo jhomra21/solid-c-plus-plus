@@ -209,15 +209,15 @@ describe.each(BACKENDS.flatMap((backend) => startupModes(backend).map((mode) => 
     }, TIMEOUT_MS);
 
     test("a toggle between frames is drawn once, showing the new state, and the loop goes quiet", async () => {
-      const quiet = await runApp("scx-rune-hello-solid", ["--log-frames", "--exit-after-ms", "1500"]);
+      // Counted inside one run: a second, quiet process can get its own extra redraw from the window system.
       const toggled = await runApp("scx-rune-hello-solid", ["--log-frames", "--toggle-after-ms", "500", "--exit-after-ms", "1500"]);
-      const before = frames(quiet.stdout).filter((entry) => entry.type === "frame").length;
       const drawn = frames(toggled.stdout).filter((entry) => entry.type === "frame");
+      const firstOn = drawn.findIndex((entry) => entry.on === true);
 
       expect(toggled.code).toBe(0);
-      expect(drawn.at(-1)?.on).toBe(true);
-      expect(drawn.length - before).toBeGreaterThanOrEqual(1);
-      expect(drawn.length - before).toBeLessThanOrEqual(2);
+      expect(firstOn).toBeGreaterThan(0);
+      expect(drawn.slice(firstOn).every((entry) => entry.on === true)).toBe(true);
+      expect(drawn.length - firstOn).toBeLessThanOrEqual(2);
     }, TIMEOUT_MS);
 
     test("--frames N exits after N frames", async () => {
