@@ -296,7 +296,10 @@ std::expected<void, std::string> request_device(GpuDevice& gpu, bool fxc) {
                     }
 
                     // SAFETY: userdata1 is the ErrorLog owned by the GpuDevice, which outlives it.
-                    static_cast<ErrorLog*>(user1)->record("device lost: " + to_string(message));
+                    auto* errors = static_cast<ErrorLog*>(user1);
+
+                    errors->record("device lost: " + to_string(message));
+                    errors->mark_lost(to_string(message));
                   },
               .userdata1 = gpu.errors.get(),
           },

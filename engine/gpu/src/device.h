@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -17,10 +18,16 @@ class ErrorLog {
  public:
   void record(const std::string& message);
   std::string first() const;
+  /** Called by the device-lost callback: the device is gone and every later GPU call fails. */
+  void mark_lost(const std::string& message);
+  bool lost() const { return lost_.load(std::memory_order_acquire); }
+  std::string lost_message() const;
 
  private:
   mutable std::mutex mutex_;
   std::string first_;
+  std::string lost_message_;
+  std::atomic<bool> lost_{false};
 };
 
 /** Dawn's instance, adapter, device and window surface. Members are declared in release order. */

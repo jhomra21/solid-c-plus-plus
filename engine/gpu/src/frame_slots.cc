@@ -1,7 +1,9 @@
 #include "frame_slots.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <thread>
 #include <utility>
 
 namespace scx::gpu {
@@ -9,7 +11,14 @@ namespace scx::gpu {
 namespace {
 
 constexpr std::size_t kMaxSlots = 8;
-constexpr int kSlotWaitTimeoutMs = 20000;
+
+/** A few frame times: a slot that has not come back by then is not coming back soon. */
+constexpr int kSlotWaitTimeoutMs = 50;
+
+/** A mapped slot unused for this many frames is dropped, so a burst does not keep the whole ring.
+ */
+constexpr std::uint64_t kIdleFramesBeforeDrop = 120;
+
 constexpr std::uint64_t kSectionAlignment = 256;
 
 std::uint64_t aligned(std::uint64_t bytes) {
@@ -17,20 +26,26 @@ std::uint64_t aligned(std::uint64_t bytes) {
 }
 
 void map_again(const FrameSlot& slot) {
-  // The callback owns one reference to the flag, so it is safe even if the renderer is gone first.
-  auto* flag = new std::shared_ptr<bool>(slot.mapped);
+  // The callback owns one reference to the state, so it is safe even if the renderer is gone first.
+  auto* state = new std::shared_ptr<SlotState>(slot.state);
 
   const WGPUBufferMapCallbackInfo callback{
       .mode = WGPUCallbackMode_AllowProcessEvents,
       .callback =
           [](WGPUMapAsyncStatus status, WGPUStringView /*message*/, auto* user1, auto* /*user2*/) {
             // SAFETY: userdata1 is the heap shared_ptr made above; this is its one and only call.
-            const std::unique_ptr<std::shared_ptr<bool>> owner(
-                static_cast<std::shared_ptr<bool>*>(user1));
+            const std::unique_ptr<std::shared_ptr<SlotState>> owner(
+                static_cast<std::shared_ptr<SlotState>*>(user1));
+            SlotState& slot_state = **owner;
 
-            if (status == WGPUMapAsyncStatus_Success) **owner = true;
+            if (status == WGPUMapAsyncStatus_Success) {
+              slot_state.mapped.store(true, std::memory_order_release);
+            } else {
+              slot_state.failed.store(static_cast<std::uint32_t>(status),
+                                      std::memory_order_release);
+            }
           },
-      .userdata1 = flag,
+      .userdata1 = state,
   };
 
   wgpuBufferMapAsync(slot.buffer.get(), WGPUMapMode_Write, 0, slot.capacity, callback);
@@ -58,6 +73,15 @@ void refresh_groups(const GpuDevice& gpu, const Pipelines& pipelines, FrameSlot&
   }
 }
 
+/** Forgets a slot whose map failed: the next write makes a fresh buffer, mapped at creation. */
+void reset_failed(FrameSlot& slot) {
+  slot.buffer.reset();
+  slot.capacity = 0;
+  slot.rect_group.reset();
+  slot.glyph_group.reset();
+  slot.state = std::make_shared<SlotState>();
+}
+
 }  // namespace
 
 void FrameSlots::replace_buffer(const GpuDevice& gpu, FrameSlot& slot, std::uint64_t capacity) {
@@ -72,32 +96,76 @@ void FrameSlots::replace_buffer(const GpuDevice& gpu, FrameSlot& slot, std::uint
   slot.rect_group.reset();
   slot.glyph_group.reset();
   slot.atlas_generation = 0;
-  slot.mapped = std::make_shared<bool>(true);
+  slot.state = std::make_shared<SlotState>();
 }
 
-FrameSlot* FrameSlots::acquire(const GpuDevice& gpu) {
-  wgpuInstanceProcessEvents(gpu.instance.get());
+/** A lost device or a failed map cannot recover by waiting, so the frame fails at once. */
+std::optional<std::string> FrameSlots::check_health(const GpuDevice& gpu) {
+  if (gpu.errors->lost()) return "the GPU device was lost: " + gpu.errors->lost_message();
 
-  // The oldest mapped slot first, so the ring cycles instead of reusing one slot.
+  for (const auto& slot : slots_) {
+    const std::uint32_t failed = slot->state->failed.load(std::memory_order_acquire);
+
+    if (failed == 0) continue;
+    reset_failed(*slot);
+
+    return "mapping a frame buffer failed (WGPUMapAsyncStatus " + std::to_string(failed) +
+           "): " + gpu.errors->first();
+  }
+
+  return std::nullopt;
+}
+
+/** The most recently used mapped slot, so a steady load stays on a few slots. */
+FrameSlot* FrameSlots::most_recent_mapped() {
   FrameSlot* best = nullptr;
 
   for (const auto& slot : slots_) {
-    if (*slot->mapped && (best == nullptr || slot->last_used < best->last_used)) best = slot.get();
+    if (!slot->state->mapped.load(std::memory_order_acquire)) continue;
+
+    if (best == nullptr || slot->last_used > best->last_used) best = slot.get();
   }
 
-  if (best != nullptr) return best;
+  return best;
+}
 
-  if (slots_.size() < kMaxSlots) {
-    slots_.push_back(std::make_unique<FrameSlot>());
+void FrameSlots::drop_idle(const FrameSlot* keep) {
+  // Only mapped slots go: a slot in flight still has the GPU reading its buffer.
+  std::erase_if(slots_, [&](const std::unique_ptr<FrameSlot>& slot) {
+    return slot.get() != keep && slot->state->mapped.load(std::memory_order_acquire) &&
+           clock_ - slot->last_used > kIdleFramesBeforeDrop;
+  });
+}
 
-    return slots_.back().get();
+std::expected<FrameSlot*, std::string> FrameSlots::acquire(const GpuDevice& gpu) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(kSlotWaitTimeoutMs);
+
+  while (true) {
+    wgpuInstanceProcessEvents(gpu.instance.get());
+
+    if (auto problem = check_health(gpu)) return std::unexpected(*problem);
+
+    if (FrameSlot* ready = most_recent_mapped()) {
+      drop_idle(ready);
+
+      return ready;
+    }
+
+    if (slots_.size() < kMaxSlots) {
+      slots_.push_back(std::make_unique<FrameSlot>());
+
+      return slots_.back().get();
+    }
+
+    if (std::chrono::steady_clock::now() > deadline) {
+      return std::unexpected(
+          "no frame slot came back within " + std::to_string(kSlotWaitTimeoutMs) + " ms (" +
+          std::to_string(slots_.size()) + " of " + std::to_string(kMaxSlots) + " busy)");
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
-
-  // Every slot is still in flight: wait for the one used longest ago.
-  const auto by_age = [](const auto& slot) { return slot->last_used; };
-  FrameSlot* oldest = std::ranges::min_element(slots_, {}, by_age)->get();
-
-  return pump_events(gpu.instance.get(), *oldest->mapped, kSlotWaitTimeoutMs) ? oldest : nullptr;
 }
 
 std::expected<FrameBinding, std::string> FrameSlots::write(const GpuDevice& gpu,
@@ -108,9 +176,10 @@ std::expected<FrameBinding, std::string> FrameSlots::write(const GpuDevice& gpu,
   const std::uint64_t rect_offset = kSectionAlignment;
   const std::uint64_t glyph_offset = rect_offset + aligned(rects.size_bytes());
   const std::uint64_t needed = glyph_offset + glyphs.size_bytes();
-  FrameSlot* slot = acquire(gpu);
+  const auto acquired = acquire(gpu);
 
-  if (slot == nullptr) return std::unexpected("no frame slot came back from the GPU in time");
+  if (!acquired) return std::unexpected(acquired.error());
+  FrameSlot* slot = *acquired;
 
   if (!slot->buffer || slot->capacity < needed) replace_buffer(gpu, *slot, grown_capacity(needed));
 
@@ -123,7 +192,7 @@ std::expected<FrameBinding, std::string> FrameSlots::write(const GpuDevice& gpu,
   if (bytes == nullptr) return std::unexpected("cannot map a frame buffer: " + gpu.errors->first());
   copy_sections(bytes, globals, rects, glyphs, rect_offset, glyph_offset);
   wgpuBufferUnmap(slot->buffer.get());
-  *slot->mapped = false;
+  slot->state->mapped.store(false, std::memory_order_release);
   refresh_groups(gpu, pipelines, *slot);
 
   current_ = slot;
@@ -139,8 +208,10 @@ std::expected<FrameBinding, std::string> FrameSlots::write(const GpuDevice& gpu,
 }
 
 void FrameSlots::release() {
-  if (current_ == nullptr) return;
-  map_again(*std::exchange(current_, nullptr));
+  const FrameSlot* slot = std::exchange(current_, nullptr);
+
+  if (slot == nullptr || hold_) return;
+  map_again(*slot);
 }
 
 }  // namespace scx::gpu

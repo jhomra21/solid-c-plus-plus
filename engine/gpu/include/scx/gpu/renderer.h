@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "scx/core/color.h"
@@ -177,6 +178,16 @@ class Renderer {
 
   /** The first GPU validation or device-lost message since creation, or empty. */
   std::string first_error() const;
+
+  /**
+   * How per-frame instance data reaches the GPU: "mapped" (written straight into mapped buffers,
+   * Metal, D-53) or "write-buffer" (wgpuQueueWriteBuffer). macOS should say "mapped"; if a Dawn
+   * update drops the feature it falls back silently, and this is where that shows.
+   */
+  std::string_view upload_path() const;
+
+  /** How many frame buffers the mapped upload holds right now. Zero on "write-buffer". */
+  std::size_t upload_slots() const;
 
  private:
   struct Impl;

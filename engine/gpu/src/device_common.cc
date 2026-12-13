@@ -51,6 +51,22 @@ void ErrorLog::record(const std::string& message) {
   if (first_.empty()) first_ = message;
 }
 
+void ErrorLog::mark_lost(const std::string& message) {
+  {
+    const std::scoped_lock lock(mutex_);
+
+    lost_message_ = message;
+  }
+
+  lost_.store(true, std::memory_order_release);
+}
+
+std::string ErrorLog::lost_message() const {
+  const std::scoped_lock lock(mutex_);
+
+  return lost_message_;
+}
+
 std::string ErrorLog::first() const {
   const std::scoped_lock lock(mutex_);
 

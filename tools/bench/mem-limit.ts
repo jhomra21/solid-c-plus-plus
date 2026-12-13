@@ -47,6 +47,23 @@ function median(result: Result, label: string): number {
   return value;
 }
 
+/**
+ * Which way scx sends per-frame data to the GPU, asked of the same binary with a short headless run. On macOS it must be "mapped": if
+ * a Dawn update drops BufferMapExtendedUsages the app falls back to wgpuQueueWriteBuffer and the 72 MB, and the footprint alone would
+ * only show that after the fact (D-53, failure 15).
+ */
+async function uploadPathOf(exe: string, appArgs: readonly string[]): Promise<string> {
+  const out = join(REPO_ROOT, "artifacts", "bench", "mem-limit-upload-path.json");
+  const args = [exe, ...appArgs, "--headless", "--bench", "--bench-frames", "5", "--warmup", "1", "--no-batch-bench", "--perf-out", out];
+  const child = Bun.spawn(args, { stdout: "ignore", stderr: "inherit" });
+
+  if ((await child.exited) !== 0 || !existsSync(out)) throw new Error(`${exe} did not report its upload path`);
+  // SAFETY: scx-stress-daw writes this shape (examples/stress-daw/report.cc, perf_json).
+  const perf = JSON.parse(readFileSync(out, "utf8")) as { readonly uploadPath?: string };
+
+  return perf.uploadPath ?? "missing";
+}
+
 async function main(): Promise<number> {
   if (process.platform !== "darwin") {
     console.log("mem-limit: macOS only (D-53)");
@@ -63,6 +80,14 @@ async function main(): Promise<number> {
   const bare = join(bin, "scx-bare-metal-mac");
 
   for (const exe of [scx, bare]) if (!existsSync(exe)) throw new Error(`${exe} is not built: bun run build ${preset}`);
+
+  const path = await uploadPathOf(scx, appArgs);
+
+  if (path !== "mapped") {
+    console.log(`mem-limit: upload path is "${path}", not "mapped": the mapped upload is off or Dawn no longer offers BufferMapExtendedUsages (D-53): FAIL`);
+
+    return 1;
+  }
 
   const baseline = median(await bench("mem-limit-bare-metal", bare, runs, []), "bare Metal");
   const app = median(await bench("mem-limit-scx", scx, runs, appArgs), "scx");

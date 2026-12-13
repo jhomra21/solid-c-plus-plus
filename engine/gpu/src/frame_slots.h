@@ -1,8 +1,10 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -32,6 +34,19 @@ struct FrameBinding {
   WGPUBindGroup glyph_group = nullptr;
 };
 
+/**
+ * What the map callback tells the frame. Dawn runs the callback inside wgpuInstanceProcessEvents,
+ * on the thread that calls it. That is the renderer's thread today, so the atomics are not needed
+ * for correctness now; they keep the hand-off right (release store, acquire load) if a callback
+ * ever runs elsewhere.
+ */
+struct SlotState {
+  /** True while the buffer is mapped for writing, so the CPU owns it. */
+  std::atomic<bool> mapped{true};
+  /** The WGPUMapAsyncStatus of a map that did not succeed, or 0. Dawn's statuses start at 1. */
+  std::atomic<std::uint32_t> failed{0};
+};
+
 struct FrameSlot {
   BufferHandle buffer;
   std::uint64_t capacity = 0;
@@ -39,8 +54,8 @@ struct FrameSlot {
   BindGroupHandle glyph_group;
   std::uint64_t atlas_generation = 0;
   std::uint64_t last_used = 0;
-  /** True while the buffer is mapped for writing, so the CPU owns it. Set by the map callback. */
-  std::shared_ptr<bool> mapped = std::make_shared<bool>(true);
+  /** Each map callback owns one reference, so it outlives the slot and the renderer safely. */
+  std::shared_ptr<SlotState> state = std::make_shared<SlotState>();
 };
 
 /**
@@ -48,12 +63,17 @@ struct FrameSlot {
  * one buffer holding the viewport, the rect instances and the glyph instances, so a frame needs no
  * wgpuQueueWriteBuffer: on Metal that call encodes a blit, and a blit in every frame costs about
  * 72 MB of driver memory. A slot is mapped, written, unmapped for the frame's submit, and mapped
- * again with MapAsync, which Dawn resolves only after the GPU has finished with it. Not thread
- * safe; use it from the renderer's thread.
+ * again with MapAsync, which Dawn resolves only after the GPU has finished with it.
+ *
+ * The uploader belongs to the thread that submits frames (D-23), and only that thread pumps
+ * instance events (wgpuInstanceProcessEvents), so map callbacks run there. It is not thread safe.
  */
 class FrameSlots {
  public:
-  /** Writes one frame. Needs a device with mappable_instances. Waits only if every slot is busy. */
+  /**
+   * Writes one frame. Needs a device with mappable_instances. Fails at once if the device is lost
+   * or a map failed, and after 50 ms if every slot stays busy.
+   */
   std::expected<FrameBinding, std::string> write(const GpuDevice& gpu, const Pipelines& pipelines,
                                                  std::span<const float> globals,
                                                  std::span<const float> rects,
@@ -64,14 +84,21 @@ class FrameSlots {
 
   std::size_t size() const { return slots_.size(); }
 
+  /** Test hook (SCX_TEST_HOLD_SLOTS): release() leaves slots unmapped, so the ring runs dry. */
+  void hold_for_test(bool hold) { hold_ = hold; }
+
  private:
-  FrameSlot* acquire(const GpuDevice& gpu);
+  std::expected<FrameSlot*, std::string> acquire(const GpuDevice& gpu);
+  std::optional<std::string> check_health(const GpuDevice& gpu);
+  FrameSlot* most_recent_mapped();
+  void drop_idle(const FrameSlot* keep);
   static void replace_buffer(const GpuDevice& gpu, FrameSlot& slot, std::uint64_t capacity);
 
   // unique_ptr keeps each slot's address, and the map callbacks only hold its shared flag.
   std::vector<std::unique_ptr<FrameSlot>> slots_;
   FrameSlot* current_ = nullptr;
   std::uint64_t clock_ = 0;
+  bool hold_ = false;
 };
 
 }  // namespace scx::gpu

@@ -48,6 +48,12 @@
  * 17. The mapped per-frame upload (D-53, Metal) races the GPU, starves, or draws a stale slot -> the headless pictures at frames 0, 30 and
  *     400 equal those drawn with SCX_MAPPED_UPLOAD=off (wgpuQueueWriteBuffer), both variants; a windowed run of 400 frames ends with
  *     0 errors, all its frames measured and 0 repeated playheads (every slot cycled many times). Off Metal both sides take one path.
+ * 18. A lost device hangs the frame loop (every map aborts, 8 dead slots, then 20 s per frame) -> SCX_TEST_LOSE_DEVICE=5 makes the renderer
+ *     call wgpuDeviceForceLoss; the run exits 1 within 10 s naming the loss, with no slot wait (macOS).
+ * 19. The fallback to wgpuQueueWriteBuffer is silent -> perf.json says uploadPath: "mapped" by default on macOS and "write-buffer" with
+ *     SCX_MAPPED_UPLOAD=off (bench:mem-limit fails unless it is "mapped").
+ * 20. Every slot stays busy -> SCX_TEST_HOLD_SLOTS=1 never maps a slot again; frame 9 fails with "no frame slot came back within 50 ms".
+ * 21. A burst keeps the whole ring -> the slot count in perf.json stays within 1 to 8 over a 460-frame run.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -71,6 +77,8 @@ type Summary = { readonly count: number; readonly p50: number; readonly p95: num
 type Perf = {
   readonly type: string;
   readonly variant: string;
+  readonly uploadPath: string;
+  readonly uploadSlots: number;
   readonly mode: string;
   readonly presentMode: string;
   readonly nodes: number;
@@ -457,5 +465,53 @@ describe("per-frame upload path (D-53)", () => {
     expect(perf.measuredFrames).toBe(400);
     expect(perf.repeatedPlayheadFrames).toBe(0);
     expect(result.stderr).not.toContain("frame slot");
+  }, TIMEOUT_MS);
+
+  test("the upload path is named: mapped on macOS by default, write-buffer when SCX_MAPPED_UPLOAD=off (failure 15)", async () => {
+    const fast = ["--bench-frames", "10", "--warmup", "2"];
+    const normal = await benchWith("upload-path-default", fast);
+
+    expect(normal.uploadPath).toBe(process.platform === "darwin" ? "mapped" : "write-buffer");
+
+    if (process.platform !== "darwin") expect(normal.uploadSlots).toBe(0);
+
+    const out = join(ARTIFACT_DIR, "upload-path-off-perf.json");
+    const off = perfOf(await run(["--headless", "--meters", "live", "--bench", "--no-batch-bench", "--perf-out", out, ...fast], { SCX_MAPPED_UPLOAD: "off" }), out);
+
+    expect(off.uploadPath).toBe("write-buffer");
+    expect(off.uploadSlots).toBe(0);
+  }, TIMEOUT_MS);
+
+  // Both hooks drive the mapped path, which only macOS has.
+  const mappedOnly = process.platform === "darwin" ? test : test.skip;
+  const HEADLESS_BENCH = ["--headless", "--meters", "live", "--bench", "--bench-frames", "40", "--warmup", "5", "--no-batch-bench", "--perf-out", join(ARTIFACT_DIR, "upload-hook-perf.json")];
+
+  mappedOnly("a lost device fails the frame at once and does not wait for slots (failure 12)", async () => {
+    const started = performance.now();
+    const result = await run(HEADLESS_BENCH, { SCX_TEST_LOSE_DEVICE: "5" });
+    const seconds = (performance.now() - started) / 1000;
+
+    expect(result.code, result.stdout).toBe(1);
+    expect(result.stderr).toContain("the GPU device was lost");
+    expect(result.stderr).not.toContain("frame slot");
+    // Before the fix every frame past the eighth slept 20 s in pump_events.
+    expect(seconds).toBeLessThan(10);
+  }, TIMEOUT_MS);
+
+  mappedOnly("a ring that never gets a slot back fails in well under a second, not after 20 s (failure 16)", async () => {
+    const started = performance.now();
+    const result = await run(HEADLESS_BENCH, { SCX_TEST_HOLD_SLOTS: "1" });
+    const seconds = (performance.now() - started) / 1000;
+
+    expect(result.code, result.stdout).toBe(1);
+    expect(result.stderr).toContain("no frame slot came back within 50 ms (8 of 8 busy)");
+    expect(seconds).toBeLessThan(10);
+  }, TIMEOUT_MS);
+
+  mappedOnly("a long run never holds more than 8 slots (failure 17)", async () => {
+    const perf = await benchWith("upload-slots", ["--bench-frames", "400", "--warmup", "60"]);
+
+    expect(perf.uploadSlots).toBeGreaterThanOrEqual(1);
+    expect(perf.uploadSlots).toBeLessThanOrEqual(8);
   }, TIMEOUT_MS);
 });

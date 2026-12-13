@@ -130,6 +130,9 @@ struct Renderer::Impl {
   std::vector<float> rect_floats;
   std::vector<float> glyph_floats;
   PixelSize configured;
+  /** Test hooks, read once from the environment (SCX_TEST_LOSE_DEVICE). Zero is off. */
+  std::uint32_t lose_device_at = 0;
+  std::uint32_t frames_started = 0;
   RenderTiming timing;
   bool defer_capture = false;
   std::unique_ptr<PendingCapture> pending;
@@ -140,6 +143,7 @@ struct Renderer::Impl {
   BufferHandle copy_to_readback(WGPUCommandEncoder encoder, WGPUTexture texture,
                                 PixelSize size) const;
   std::expected<void, std::string> upload_instances(const Scene& scene);
+  void lose_device_for_test();
   InstanceSource source_for(DrawKind kind) const;
   void draw_run(WGPURenderPassEncoder pass, const DrawRun& run) const;
   void draw(WGPURenderPassEncoder pass, const Scene& scene) const;
@@ -421,6 +425,14 @@ std::int64_t present_surface(const GpuDevice& gpu, std::chrono::steady_clock::ti
 
 }  // namespace
 
+/** SCX_TEST_LOSE_DEVICE=N: the device is lost at the start of frame N, as a GPU reset would. */
+void Renderer::Impl::lose_device_for_test() {
+  if (lose_device_at == 0 || ++frames_started != lose_device_at) return;
+  wgpuDeviceForceLoss(gpu.device.get(), WGPUDeviceLostReason_Unknown,
+                      view_of("SCX_TEST_LOSE_DEVICE"));
+  wgpuInstanceProcessEvents(gpu.instance.get());
+}
+
 std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Scene& scene,
                                                                        bool capture) {
   const PixelSize size = scene.viewport;
@@ -428,6 +440,7 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   timing = {};
 
   if (size.width == 0 || size.height == 0) return std::optional<Image>{};
+  lose_device_for_test();
   const auto frame_start = std::chrono::steady_clock::now();
   auto target_texture = target(size);
   const auto acquired = std::chrono::steady_clock::now();
@@ -508,6 +521,17 @@ Renderer::Renderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 Renderer::~Renderer() = default;
 
+namespace {
+
+/** A non-negative number from a test hook's environment variable; unset or malformed is 0. */
+std::uint32_t test_count(const char* name) {
+  const char* value = std::getenv(name);
+
+  return value == nullptr ? 0 : static_cast<std::uint32_t>(std::strtoul(value, nullptr, 10));
+}
+
+}  // namespace
+
 std::expected<std::unique_ptr<Renderer::Impl>, std::string> Renderer::make_impl(
     GpuOptions options) {
   auto gpu = create_device(options);
@@ -520,6 +544,9 @@ std::expected<std::unique_ptr<Renderer::Impl>, std::string> Renderer::make_impl(
 
   if (!pipelines) return std::unexpected(pipelines.error());
   impl->pipelines = std::move(*pipelines);
+  impl->lose_device_at = test_count("SCX_TEST_LOSE_DEVICE");
+  impl->slots.hold_for_test(test_count("SCX_TEST_HOLD_SLOTS") != 0);
+  startup::tag("upload_path", impl->gpu.mappable_instances ? "mapped" : "write-buffer");
 
   return impl;
 }
@@ -634,6 +661,12 @@ std::expected<std::optional<Image>, std::string> Renderer::render(const Scene& s
 const RenderTiming& Renderer::last_timing() const { return impl_->timing; }
 
 std::string Renderer::first_error() const { return impl_->gpu.errors->first(); }
+
+std::string_view Renderer::upload_path() const {
+  return impl_->gpu.mappable_instances ? "mapped" : "write-buffer";
+}
+
+std::size_t Renderer::upload_slots() const { return impl_->slots.size(); }
 
 void Renderer::defer_capture(bool deferred) { impl_->defer_capture = deferred; }
 
