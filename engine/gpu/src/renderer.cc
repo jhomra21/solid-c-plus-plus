@@ -49,9 +49,9 @@ void append(std::vector<float>& out, std::initializer_list<float> values) {
   out.insert(out.end(), values.begin(), values.end());
 }
 
-std::vector<float> pack_rects(std::span<const RectInstance> rects) {
-  std::vector<float> floats;
-
+/** Packs into `floats`, which keeps its capacity from frame to frame. */
+void pack_rects(std::span<const RectInstance> rects, std::vector<float>& floats) {
+  floats.clear();
   floats.reserve(rects.size() * 12);
 
   for (const RectInstance& item : rects) {
@@ -70,13 +70,10 @@ std::vector<float> pack_rects(std::span<const RectInstance> rects) {
                        0,
                    });
   }
-
-  return floats;
 }
 
-std::vector<float> pack_glyphs(std::span<const GlyphInstance> glyphs) {
-  std::vector<float> floats;
-
+void pack_glyphs(std::span<const GlyphInstance> glyphs, std::vector<float>& floats) {
+  floats.clear();
   floats.reserve(glyphs.size() * 12);
 
   for (const GlyphInstance& item : glyphs) {
@@ -95,8 +92,6 @@ std::vector<float> pack_glyphs(std::span<const GlyphInstance> glyphs) {
                        item.color.a,
                    });
   }
-
-  return floats;
 }
 
 std::uint32_t padded_row_bytes(std::uint32_t width) {
@@ -122,6 +117,8 @@ struct Renderer::Impl {
   Pipelines pipelines;
   DynamicBuffer rect_buffer;
   DynamicBuffer glyph_buffer;
+  std::vector<float> rect_floats;
+  std::vector<float> glyph_floats;
   PixelSize configured;
   RenderTiming timing;
 
@@ -164,8 +161,8 @@ std::expected<WGPUSurfaceTexture, std::string> Renderer::Impl::acquire(PixelSize
 }
 
 void Renderer::Impl::upload_instances(const Scene& scene) {
-  const auto rect_floats = pack_rects(scene.rects);
-  const auto glyph_floats = pack_glyphs(scene.glyphs);
+  pack_rects(scene.rects, rect_floats);
+  pack_glyphs(scene.glyphs, glyph_floats);
 
   const std::array<float, 4> globals{
       static_cast<float>(scene.viewport.width),

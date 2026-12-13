@@ -51,3 +51,24 @@ Switches for measuring each step: `SCX_GPU_STARTUP=sync` (no worker), `SCX_SHADE
 | 7 | **A WARP fallback that is slower**, or is chosen by mistake. | WARP is used only when no hardware adapter answers, or when `SCX_GPU_ADAPTER=warp`. The hardware path never tries WARP first. The startup trace prints the adapter kind, and E2E checks that a normal run on a machine with a GPU says `discrete` or `integrated`, not `software`. The cache is keyed by adapter, so WARP's shaders never mix with the GPU's. Measured WARP cost is in the report, not hidden. |
 | 8 | **The LUID choice picks the wrong GPU** (a laptop's iGPU while a dGPU is on) or none. | It asks Windows for the high-performance GPU, as Dawn's `powerPreference` did; a software adapter or a failure falls back to Dawn's own enumeration. The adapter line printed at start shows the result. |
 | 9 | **The worker's format guess is wrong.** Pipelines are built before the surface exists, with BGRA8Unorm. | `finish()` picks the surface format and, if it is not the one the pipelines use, rebuilds them on the main thread. D3D and Metal always offer BGRA8Unorm, so this does not run today. |
+
+## macOS memory: what the 4 MB "graphics" regions are (M3 Pro, `mac-release`, stress scene)
+
+The stress scene's `phys_footprint` 8 s after start is 357 to 372 MB (limit 150 MB). `vmmap` shows about 187 MB as "Owned physical footprint (unmapped) (graphics)" in 4 MB regions. They are not mapped into the process, so `vmmap` does not list them one by one, and `footprint --unmapped` needs root.
+
+**The Dawn staging hypothesis is wrong.** Dawn's `DynamicUploader` has 4 MiB ring staging buffers (`kRingBufferSize`) that `wgpuQueueWriteBuffer` uses on Metal, and it frees them only when the completed serial advances (`Deallocate(lastCompletedSerial)`, run from the device tick). The frame loop never calls `wgpuDeviceTick`, so that looked like a leak. Tested, each change alone and together, none moved the 187 MB:
+
+| Experiment | Graphics regions |
+| --- | --- |
+| `wgpuDeviceTick` after every present | 187 MB, no change |
+| Replace `wgpuQueueWriteBuffer` with persistently mapped MapWrite buffers (3-slot ring, `BufferMapExtendedUsages`) | 187 MB, no change |
+| Wait for `wgpuQueueOnSubmittedWorkDone` every frame | no change |
+| Skip every draw and every buffer write (clear pass, submit, present) | about 106 MB, partly purgeable |
+| Skip the whole frame | 0 regions, 130 MB total |
+| Acquire and present only, no pass | 173 MB at 1 s, falls to 98 MB |
+| `--static` (no frames after the first) | 184 MB, purgeable after about 1 s idle, footprint settles at 141 MB |
+| Headless, offscreen, no drawable | 188 to 193 MB; scale 0.5/1/2/3 gives 185/193/270/351 MB |
+
+`MTLDevice.currentAllocatedSize` is only 68 MB, so the rest is driver-internal GPU memory that Metal resources do not account for. It appears within the first second of continuous submitted frames, it stays dirty while the GPU never goes idle, and it grows with the render target size. The exact owner is **unproven**; xctrace's Game Memory template hung and was killed. The tick and the persistent ring were not shipped: they changed nothing and cost code.
+
+**Drawable cap.** `SCX_MAX_DRAWABLES=2` (or `3`, the default the system already uses) sets `CAMetalLayer.maximumDrawableCount` in `surface_mac.mm`. Unset leaves the system value. It is off by default: two drawables can add latency or stall the present when the GPU is behind, which was measured only for memory (live: IOSurface 59 to 40 MB, footprint 368.3 to 348.1 MB; signals 372.2 to 366.9 MB, whose runs vary by 20 MB), not for frame pacing.

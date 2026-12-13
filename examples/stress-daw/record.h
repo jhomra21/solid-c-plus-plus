@@ -28,6 +28,10 @@ struct FrameRecord {
   std::uint32_t visited = 0;
   std::uint32_t culled = 0;
   std::uint32_t emitted = 0;
+  /** Subtrees skipped whole, and the nodes in them (visited + skipped_nodes is every node reached).
+   */
+  std::uint32_t skipped = 0;
+  std::uint32_t skipped_nodes = 0;
   std::uint32_t glyphs = 0;
   /** The text cache during the frame: lookups that hit and missed, evictions, atlas resets. */
   std::uint64_t text_hits = 0;

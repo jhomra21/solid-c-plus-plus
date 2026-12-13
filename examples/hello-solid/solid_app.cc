@@ -48,10 +48,11 @@ void print_paint(const headless::FrameRenderer& frames, const text::FontEngine& 
 
   std::cout
       << std::format(
-             R"({{"type":"paint","visited":{},"culled":{},"emitted":{},"glyphs":{},"textHits":{},)"
+             R"({{"type":"paint","visited":{},"culled":{},"emitted":{},"skipped":{},"skippedNodes":{},)"
+             R"("glyphs":{},"textHits":{},)"
              R"("textMisses":{},"atlasResets":{}}})",
-             paint.visited, paint.culled, paint.emitted, paint.glyphs, cache.hits, cache.misses,
-             cache.atlas_resets)
+             paint.visited, paint.culled, paint.emitted, paint.skipped, paint.skipped_nodes,
+             paint.glyphs, cache.hits, cache.misses, cache.atlas_resets)
       << '\n';
 }
 

@@ -60,7 +60,18 @@ class Painter {
 
     if (is_text) return;
 
-    for (const std::uint32_t child : node.children) paint_node(child, box.x, box.y);
+    if (!cull_) {
+      for (const std::uint32_t child : node.children) paint_node(child, box.x, box.y);
+
+      return;
+    }
+
+    // The kids hold each child's reach in one array, so a list of 10,000 rows is tested without
+    // loading 10,000 nodes.
+    for (const KidReach& kid : bounds_of(index).kids) {
+      if (!kid.walk && kid_outside(kid, box)) continue;
+      paint_node(kid.index, box.x, box.y);
+    }
   }
 
   const PaintStats& stats() const { return stats_; }
@@ -90,6 +101,142 @@ class Painter {
     return node.props.f32(prop);
   }
 
+  /** Whether the node's own translate is bound to a live slot. */
+  static bool live_translated(const Node& node) {
+    return std::ranges::any_of(node.bindings, [](const LiveBinding& binding) {
+      return binding.prop == PropId::kTranslateX || binding.prop == PropId::kTranslateY;
+    });
+  }
+
+  /**
+   * The reach of a text line from its box, in device pixels. The ink goes past the box by the
+   * face's glyph bounds, and a line can be wider than its box (a narrow column, a shrunk flex
+   * item), so the right edge uses the longer of the box and the most advance N bytes can add up to.
+   */
+  Span text_reach(const Node& node, const Rect& box, const text::FontMetrics& face,
+                  const TextOrigin& origin) const {
+    const float reach =
+        std::max(box.width * scale_, static_cast<float>(text_bytes(node)) * face.max_advance);
+
+    return {
+        .left = origin.x - face.ink_left - kCullSlack,
+        .top = origin.baseline - face.ink_up - kCullSlack,
+        .right = origin.x + reach + face.ink_right + kCullSlack,
+        .bottom = origin.baseline + face.ink_down + kCullSlack,
+    };
+  }
+
+  static void unite(SubtreeBounds& into, const Span& span) {
+    if (into.empty) {
+      into.left = span.left;
+      into.top = span.top;
+      into.right = span.right;
+      into.bottom = span.bottom;
+      into.empty = false;
+
+      return;
+    }
+
+    into.left = std::min(into.left, span.left);
+    into.top = std::min(into.top, span.top);
+    into.right = std::max(into.right, span.right);
+    into.bottom = std::max(into.bottom, span.bottom);
+  }
+
+  /**
+   * The cached reach of a node's subtree at this scale, made now when a change cleared it. It is
+   * made children first, so a node whose bounds are set has every descendant's set too.
+   */
+  const SubtreeBounds& bounds_of(std::uint32_t index) {
+    const Node& node = *tree_->node(index);
+    SubtreeBounds& made = node.bounds;
+
+    if (made.scale == scale_) return made;
+    made = {.scale = scale_, .nodes = 1};
+    const Rect local{.x = 0, .y = 0, .width = node.rect.width, .height = node.rect.height};
+    const bool has_fill = node.props.has(PropId::kFill);
+
+    if (has_fill) {
+      unite(made,
+            {.left = 0, .top = 0, .right = local.width * scale_, .bottom = local.height * scale_});
+      made.drawing = 1;
+    }
+
+    if (node.type == ElementType::kText) {
+      const auto weight = static_cast<std::uint32_t>(node.props.f32(PropId::kFontWeight));
+
+      const text::FontMetrics face =
+          font_->metrics(node.props.f32(PropId::kFontSize) * scale_, weight);
+
+      unite(made, text_reach(node, local, face, text_origin(node, local, face)));
+      made.drawing = 1;
+
+      return made;
+    }
+
+    made.kids.reserve(node.children.size());
+
+    for (const std::uint32_t child : node.children) {
+      const Node& below = *tree_->node(child);
+
+      if (live_translated(below)) {
+        made.live_below = true;
+        made.kids.push_back({.index = child, .walk = true});
+        continue;
+      }
+
+      const SubtreeBounds& reach = bounds_of(child);
+      const float shift_x = (below.rect.x + below.props.f32(PropId::kTranslateX)) * scale_;
+      const float shift_y = (below.rect.y + below.props.f32(PropId::kTranslateY)) * scale_;
+
+      made.live_below = made.live_below || reach.live_below;
+      made.nodes += reach.nodes;
+      made.drawing += reach.drawing;
+      made.kids.push_back({
+          .index = child,
+          .left = reach.left + shift_x,
+          .top = reach.top + shift_y,
+          .right = reach.right + shift_x,
+          .bottom = reach.bottom + shift_y,
+          .nodes = reach.nodes,
+          .drawing = reach.drawing,
+          .walk = reach.live_below,
+          .empty = reach.empty,
+      });
+
+      const KidReach& kid = made.kids.back();
+
+      if (!kid.empty)
+        unite(made, {.left = kid.left, .top = kid.top, .right = kid.right, .bottom = kid.bottom});
+    }
+
+    return made;
+  }
+
+  /**
+   * Skips a child's whole subtree when nothing it can draw is on the window; parent is the
+   * parent's absolute box. A child with a live-translated descendant is walked instead (its
+   * place is not in the bounds), and its own children then get this same test.
+   */
+  bool kid_outside(const KidReach& kid, const Rect& parent) {
+    const float x = parent.x * scale_;
+    const float y = parent.y * scale_;
+
+    if (!kid.empty && !outside({
+                          .left = x + kid.left - kCullSlack,
+                          .top = y + kid.top - kCullSlack,
+                          .right = x + kid.right + kCullSlack,
+                          .bottom = y + kid.bottom + kCullSlack,
+                      })) {
+      return false;
+    }
+
+    ++stats_.skipped;
+    stats_.skipped_nodes += kid.nodes;
+    stats_.culled += kid.drawing;
+
+    return true;
+  }
   /** True when nothing of `span` is on the window. */
   bool outside(const Span& span) const {
     return cull_ && (span.right <= 0 || span.bottom <= 0 ||
@@ -167,15 +314,7 @@ class Painter {
    */
   bool text_outside(const Node& node, const Rect& box, const text::FontMetrics& face,
                     const TextOrigin& origin) const {
-    const float reach =
-        std::max(box.width * scale_, static_cast<float>(text_bytes(node)) * face.max_advance);
-
-    return outside({
-        .left = origin.x - face.ink_left - kCullSlack,
-        .top = origin.baseline - face.ink_up - kCullSlack,
-        .right = origin.x + reach + face.ink_right + kCullSlack,
-        .bottom = origin.baseline + face.ink_down + kCullSlack,
-    });
+    return outside(text_reach(node, box, face, origin));
   }
 
   Emission paint_text(const Node& node, const Rect& box) {

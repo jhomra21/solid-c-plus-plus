@@ -58,6 +58,18 @@ Added with the text cache and per-node culling (D-46), before the code. "Text E2
 | 23 | **measure() and paint disagree** (layout sizes the line one way, paint draws another). | Both read one cache entry made by one shaping function and one rounding of the size to 26.6 units. Culling never trusts the layout width alone. |
 | 24 | **Culling hides a perf regression**: the faster number comes from drawing less, not from caching. | perf.json records culled and emitted counts and the cache hit counters. E2E: a static scene shapes 0 lines per frame; a run with `--no-cull` draws the same pixels. |
 
+Added with whole-subtree culling (cached subtree bounds). "Text E2E" is `tools/e2e/text-cache.test.ts`. Mutating the invalidation out (item 29) makes the stale-bounds Text E2E fail at 1x, 1.5x and 2x, which is how that test was shown to catch it.
+
+| # | Failure | Check or reason |
+| --- | --- | --- |
+| 25 | **A child overflowing its parent's rect** is skipped with the parent. | The bounds of a node are the union of its own box and every child's bounds, not the node's rect. Text E2E: a grandchild 440 pt right of a parent that is 100 pt wide and off the window is drawn, 1x, 1.5x, 2x. |
+| 26 | **A translated subtree** is skipped at its untranslated place. | A child's static translate is part of the parent's bounds; a node's own translate (static or live) is applied at paint time to its cached bounds. Text E2E: a child with `translateX` back into view under an off-window parent. stress-daw E2E: cull-on and cull-off pictures at the live scroll offsets. |
+| 27 | **A live-slot translate baked into a cache** goes stale on the next frame. | A child with a translate bound to a live slot is left out of its parent's bounds, and the parent and every ancestor get `live_below`, so they are walked, never skipped whole. Live values change no bounds, so no frame recomputes any. stress-daw E2E: the scroll content and the playhead are such nodes, and the pictures are byte-identical to `--no-cull` (item 20). |
+| 28 | **Text ink past the box, or a line wider than its column, in a skipped subtree.** | A text element's bounds use the same reach as the per-node test (face ink bounds, longest of box and `bytes * max_advance`) plus the 2 px slack, and the slack is added again when a subtree is tested. Text E2E: ink at each window edge with the parent off the window. |
+| 29 | **Bounds stale after a layout, text, font size, fill or translate change**, or after a rolled-back batch: a subtree that should now be visible stays skipped. | `Tree::invalidate_bounds` clears a node and its ancestors on a changed rect (layout write), any layout prop, a text change, an insert or remove, a fill or translate prop, and a binding; a rollback clears every restored path. Text E2E: a layout change, a longer text and a bigger font size each move an off-window subtree into view; the picture after equals a fresh process that starts with the new values, and cull-on equals cull-off. |
+| 30 | **Cost of keeping bounds**: recomputing per frame would cost more than the walk it saves. | Bounds are made lazily, only on a cleared path, children first. Live-slot values and `fill_level` change nothing in them and clear nothing. perf.json `paint` and `work` show the cost. |
+| 31 | **A change of scale** reuses bounds made at another scale. | Bounds store their scale; a different scale makes them again. stress-daw E2E: `--rescale-after` (item 16) equals a fresh process. |
+| 32 | **Counters lie**: `visited` dropping reads as a regression, or skipped nodes go uncounted. | perf.json has `skipped` (subtrees skipped whole) and `skippedNodes`; E2E: `visited + skippedNodes` is the `--no-cull` `visited`, and `--no-cull` skips none. |
 ## Results
 
 Windows 11, AMD Ryzen 9 9900X, NVIDIA RTX 5070 Ti (D3D11, discrete), V8 16.0.141.13, `win-release`, master 050d008 plus the D-46 change (uncommitted when measured), seed 1. Windowed runs: 1440x900 pt window at 120 dpi, surface 1800x1125 px (scale 1.25). 2,000 measured frames after 300 warm-up. Times are ms, p50 / p95 / p99.
@@ -90,7 +102,7 @@ Windows 11, AMD Ryzen 9 9900X, NVIDIA RTX 5070 Ti (D3D11, discrete), V8 16.0.141
 
 Cache counters over the whole run (warm-up included): labels, cull: 11,370 lines (4.83 MB, under the 8 MiB budget), 11,370 misses, 0 evictions, 0 atlas resets; misses while measured: 1,100 over 2,000 frames, at most 1 per frame (the rows that scroll into view for the first time). `bytesMax` 4,829,006.
 
-Stage of the `work` left (signals, labels, p50 of 1.10 ms): paint 0.66, submit 0.22, record 0.08, JS 0.08, apply 0.01, layout 0. Paint is still the largest stage: it visits all 22,160 nodes (the cull test is per node and the walk never skips a subtree, D-46).
+Stage of the `work` left (signals, labels, p50 of 1.10 ms): paint 0.66, submit 0.22, record 0.08, JS 0.08, apply 0.01, layout 0. Paint was still the largest stage at that point because it visited all 22,160 nodes; the next section skips whole subtrees.
 
 `present` is the wait for the display (4.9 to 5.1 ms p50), not engine cost.
 
@@ -135,9 +147,51 @@ The freeze is now the JS time plus about 2 ms (it was +31 ms, one slow frame). T
 
 The freeze is the JS time plus the one frame that draws after it. Both variants freeze for the same time: the live-slot variant is not protected, because the engine has one thread (D-23) and C++ writes the slots from the same thread that JS blocks. Protection from a stalled JS needs the slot writes and paint off the JS thread (Phase 4); it is not claimed here.
 
+## Results on the Mac, with whole-subtree culling
+
+Apple M3 Pro, macOS 27.2, `mac-release` (V8 16.0.141.13) and `mac-release-jsc` (JavaScriptCore), seed 1, windowed, Fifo, 1440x900 pt window at 2x, 2,000 measured frames after 300 warm-up, 3 runs per row; each cell is the median of the three runs' p50 / p95 / p99, in ms. The display runs at 120 Hz, so `frame` is held at 8.2 ms and `present`/`acquire` absorb the wait; the criteria are checked on `work` (D-46).
+
+| Run | work | frame | paint | JS | visited / culled / emitted nodes | subtrees skipped (nodes in them) |
+| --- | --- | --- | --- | --- | --- | --- |
+| V8, signals | 0.44 / 0.61 / 1.35 | 8.22 / 8.82 / 9.27 | 0.07 / 0.11 / 0.22 | 0.07 / 0.13 / 0.22 | 702 / 21,458 / 669 | 11,504 (21,458) |
+| V8, live | 0.34 / 0.74 / 1.40 | 8.23 / 8.68 / 8.87 | 0.07 / 0.17 / 0.35 | 0 | 702 / 21,458 / 669 | 11,504 (21,458) |
+| JSC, signals | 0.96 / 1.66 / 2.56 | 8.22 / 8.69 / 8.87 | 0.08 / 0.14 / 0.19 | 0.56 / 0.96 / 1.63 | 702 / 21,458 / 669 | 11,504 (21,458) |
+| JSC, live | 0.36 / 0.50 / 0.60 | 8.22 / 8.64 / 9.00 | 0.07 / 0.13 / 0.17 | 0 | 702 / 21,458 / 669 | 11,504 (21,458) |
+
+Before this change (per-node culling only, the whole tree walked: 22,160 nodes visited), the live-slot `work` p99 on this Mac was 4.13 ms (V8) and 4.15 ms (JSC). Visited nodes fall from 22,160 to 702 (a skipped subtree is not walked; `visited + skippedNodes` is 22,160 with `--no-cull`), and paint is 0.07 ms at p50 (no pre-change paint number was recorded on this Mac). The scroll content holds 10,000 rows, so each parent keeps the reach of its children in one array (`KidReach`) and tests them without loading the child nodes: the first version of this change, which loaded each child, left paint at 0.5 to 0.7 ms.
+
+The p99 of a single run varies more than the p50 on this machine (V8 live 0.54 to 1.87 ms over three runs, JSC signals 1.79 to 2.69 ms); every run's p99 is under 3 ms.
+
+### Criteria on the Mac (Phase 0), against `work`
+
+| Criterion | Target | V8 signals | V8 live | JSC signals | JSC live | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| Signal meters p50 | < 4 ms | 0.44 | | 0.96 | | pass on `work` |
+| Signal meters p95 | < 6 ms | 0.61 | | 1.66 | | pass on `work` |
+| Signal meters p99 | < 8.3 ms | 1.35 | | 2.56 | | pass on `work` |
+| Live-slot p99 | < 3 ms | | 1.40 | | 0.60 | **pass** |
+| JS p95 (signals) | < 2 ms | 0.13 | | 0.96 | | pass |
+| Live-slot idle JS | 0 calls | | 0 entries | | 0 entries | pass |
+| 10,000-op batch apply (median of 50) | < 1.5 ms | 0.46 | 0.48 | 0.50 | 0.44 | pass |
+
+On the plain `frame` reading the signals p50 is 8.22 ms against the old < 4 ms target, because Fifo holds a frame to the 120 Hz refresh. That is the display, not the engine (see D-46).
+### Memory on the Mac (Phase 0: < 150 MB) — still fails while animating
+
+`bun run bench` (`--runs 5`, `phys_footprint` read 8 s after start, median and range; peak is `ri_lifetime_max_phys_footprint`), `mac-release`, V8:
+
+| Run | Footprint | Peak | < 150 MB |
+| --- | --- | --- | --- |
+| live | 357.4 (356 to 358.6) | 472 (363 to 537; the high runs overlapped a lint run) | **fail** |
+| signals | 373.0 (372.3 to 373.6) | 379.6 (373.8 to 470.9) | **fail** |
+| `--static` | 145.5 (140.5 to 147.7) | 333.2 (328 to 342.6) | pass at 8 s, thin margin |
+| live, `SCX_MAX_DRAWABLES=2` (before the paint change) | 348.1 (347.4 to 348.3) | 366.8 | fail |
+| signals, `SCX_MAX_DRAWABLES=2` (before the paint change) | 366.9 (352.8 to 374.6) | 379.0 | fail |
+
+Top three contributors in the live run (vmmap, 8 s): driver "owned physical footprint (graphics)" about 187 MB; IOSurface drawables about 59 MB (40 MB with two drawables); malloc about 63 MB (V8 heap about 44 MB). The cause of the first is unproven; see `engine/gpu/README.md`.
 ## What is not verified
 
-- macOS (Metal, JSC): not run. See the Mac list in the milestone report.
+- Windows after the subtree-culling change: not built or run here; CI compiles it.
+- Mac memory: fails (see above); the cause of the driver-side regions is unproven.
 - Frame p50/p95/p99 against the old < 4 / < 6 / < 8.3 ms targets: the display holds frames at 6.04 ms, so these hold on `work` only.
 - Memory through `tools/bench`: it failed to start PresentMon capture in this session (also on hello-window); the numbers come from the Windows counter read by hand.
 - The cache budget (8 MiB) is sized from this scene. A scene with more distinct lines on screen than the budget holds would miss every frame.

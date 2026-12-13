@@ -222,6 +222,8 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   record.visited = painted.visited;
   record.culled = painted.culled;
   record.emitted = painted.emitted;
+  record.skipped = painted.skipped;
+  record.skipped_nodes = painted.skipped_nodes;
   record.glyphs = painted.glyphs;
   record.text_hits = text_after.hits - text_before.hits;
   record.text_misses = text_after.misses - text_before.misses;

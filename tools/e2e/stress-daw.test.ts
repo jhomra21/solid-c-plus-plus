@@ -113,7 +113,7 @@ type Counts = { readonly count: number; readonly p50: number; readonly max: numb
 
 type CullPerf = Perf & {
   readonly workDefinition: string;
-  readonly paint: { readonly cull: boolean; readonly visited: Counts; readonly culled: Counts; readonly emitted: Counts; readonly glyphs: Counts };
+  readonly paint: { readonly cull: boolean; readonly visited: Counts; readonly culled: Counts; readonly emitted: Counts; readonly skipped: Counts; readonly skippedNodes: Counts; readonly glyphs: Counts };
   readonly text: {
     readonly budgetBytes: number;
     readonly measured: { readonly hits: number; readonly misses: number; readonly evictions: number; readonly atlasResets: number; readonly bytesMax: number };
@@ -374,7 +374,11 @@ describe("culling and the text cache on the stress scene (D-46)", () => {
     expect(everything.paint.culled.max).toBe(0);
     expect(everything.paint.emitted.p50).toBeGreaterThan(culled.paint.emitted.p50 * 10);
     expect(everything.paint.glyphs.p50).toBeGreaterThan(culled.paint.glyphs.p50 * 10);
-    expect(culled.paint.visited.p50).toBe(everything.paint.visited.p50);
+    // A skipped subtree is not walked: the nodes walked and the nodes inside skipped subtrees are every node, with culling or without.
+    expect(everything.paint.skipped.max).toBe(0);
+    expect(culled.paint.skipped.p50).toBeGreaterThan(0);
+    expect(culled.paint.visited.p50 + culled.paint.skippedNodes.p50).toBe(everything.paint.visited.p50);
+    expect(culled.paint.visited.p50).toBeLessThan(everything.paint.visited.p50 / 10);
     expect(culled.paint.culled.p50 + culled.paint.emitted.p50).toBe(everything.paint.emitted.p50);
     expect(culled.text.measured.misses).toBe(0);
     expect(everything.text.measured.misses).toBe(0);

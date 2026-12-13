@@ -117,6 +117,18 @@ void Tree::rollback_batch() {
     nth(slots_, saved.index).generation = saved.generation;
   }
 
+  // A restored node may be clear or not while a changed ancestor between it and the root was
+  // cleared, so every restored path is cleared whole.
+  for (const Saved& saved : saved_) {
+    for (std::uint32_t at = saved.index; at != 0;) {
+      Node* current = nth(slots_, at).node.get();
+
+      if (current == nullptr) break;
+      current->bounds.scale = 0;
+      at = current->parent;
+    }
+  }
+
   live_count_ = start_.live_count;
   frame_seq_ = start_.frame_seq;
   dirty_.resize(start_.dirty_size);
@@ -147,8 +159,35 @@ Node& Tree::edit(std::uint32_t index) {
   return *nth(slots_, index).node;
 }
 
+namespace {
+
+/** The paint props that can change how far a subtree reaches: a fill makes a box draw, a translate
+ * moves it. */
+bool reaches(PropId prop) {
+  return prop == PropId::kFill || prop == PropId::kTranslateX || prop == PropId::kTranslateY;
+}
+
+}  // namespace
+
+// A clear node has clear ancestors (paint makes a node only after its children, and every change
+// clears the whole path), so the walk stops at the first clear one. Text nodes are never made by
+// paint, so they do not stop it.
+void Tree::invalidate_bounds(std::uint32_t index) {
+  while (index != 0) {
+    Node* current = nth(slots_, index).node.get();
+
+    if (current == nullptr) return;
+
+    if (current->bounds.scale == 0 && !current->is_text_node) return;
+    current->bounds.scale = 0;
+    index = current->parent;
+  }
+}
+
 void Tree::mark_dirty(std::uint32_t index) {
   Node& target = edit(index);
+
+  invalidate_bounds(index);
 
   layout_pending_ = true;
   target.text_ref = {};
@@ -243,18 +282,24 @@ void Tree::set_bits(std::uint32_t index, PropId prop, std::uint32_t bits) {
   clear_group(index, info);
 
   if (info.layout) mark_dirty(index);
+
+  if (reaches(prop)) invalidate_bounds(index);
 }
 
 void Tree::set_str(std::uint32_t index, PropId prop, std::string value) {
   edit(index).props.set_str(prop, std::move(value));
 
   if (prop_info(prop).layout) mark_dirty(index);
+
+  if (reaches(prop)) invalidate_bounds(index);
 }
 
 void Tree::unset(std::uint32_t index, PropId prop) {
   edit(index).props.unset(prop);
 
   if (prop_info(prop).layout) mark_dirty(index);
+
+  if (reaches(prop)) invalidate_bounds(index);
 }
 
 void Tree::set_text(std::uint32_t index, std::string text) {
@@ -275,9 +320,21 @@ void Tree::add_binding(std::uint32_t index, const LiveBinding& binding) {
   } else {
     *same = binding;
   }
+
+  invalidate_bounds(index);
 }
 
-void Tree::set_rect(std::uint32_t index, const Rect& rect) { nth(slots_, index).node->rect = rect; }
+void Tree::set_rect(std::uint32_t index, const Rect& rect) {
+  Node& target = *nth(slots_, index).node;
+
+  if (target.rect.x == rect.x && target.rect.y == rect.y && target.rect.width == rect.width &&
+      target.rect.height == rect.height) {
+    return;
+  }
+
+  target.rect = rect;
+  invalidate_bounds(index);
+}
 
 void Tree::clear_dirty() {
   for (const std::uint32_t index : dirty_) {

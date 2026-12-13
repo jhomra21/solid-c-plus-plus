@@ -12,12 +12,16 @@ namespace scx::tree {
 
 /** What one paint did. Nodes are counted by their own drawing: a fill, a text, or both. */
 struct PaintStats {
-  /** Nodes walked, drawn or not. */
+  /** Nodes walked, drawn or not; the nodes inside a skipped subtree are not counted. */
   std::uint32_t visited = 0;
   /** Nodes that have something of their own to draw and whose drawing was skipped as off-window. */
   std::uint32_t culled = 0;
   /** Nodes that have something of their own to draw and drew it (or tried to). */
   std::uint32_t emitted = 0;
+  /** Subtrees skipped whole because their cached bounds are off the window. */
+  std::uint32_t skipped = 0;
+  /** Nodes inside those subtrees. visited + skipped_nodes is every node paint reaches. */
+  std::uint32_t skipped_nodes = 0;
   /** Instances in the scene. */
   std::uint32_t rects = 0;
   std::uint32_t glyphs = 0;
@@ -45,8 +49,16 @@ struct PaintOptions {
  * the window, and for text the box grows by the font's ink bounds and by an upper bound on the
  * line's advance, since a line can be wider than its box. A node outside is not drawn, and its
  * children are still walked, so a child that overflows it or is translated into view is drawn.
- * The test comes before any text is shaped. Nothing is clipped. Text lines come from the font
- * engine's cache; if the glyph atlas was emptied while painting, the frame is painted once more.
+ * The test comes before any text is shaped. Nothing is clipped.
+ *
+ * Whole subtrees are skipped too: each node caches the reach of its own drawing and all its
+ * descendants' (SubtreeBounds in tree.h), in its own space before its own translate. Paint applies
+ * the node's current translate, live or static, to the cached reach and skips the subtree when
+ * all of it is off the window. A child with a live translate is not in its parent's bounds, and
+ * its ancestors are always walked (the walk then skips each static child). Only a change to the
+ * tree clears bounds, along one path, and paint makes them again; a frame with no change makes
+ * none. Text lines come from the font engine's cache; if the glyph atlas was emptied while
+ * painting, the frame is painted once more.
  */
 gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font,
                  PixelSize viewport, float scale, const Color& clear,

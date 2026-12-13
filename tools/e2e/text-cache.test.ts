@@ -15,6 +15,9 @@
  *     region.
  *  4. Culling that culls nothing, or everything, and so proves nothing -> the cull-on run culls at least the two parents that are
  *     off the window; the cull-off run culls none.
+ *  6. Stale subtree bounds (cached reach of a subtree, engine/tree paint): an off-window subtree is skipped whole, and after a layout
+ *     change, a longer text, and a bigger font size (each moves ink or boxes into view without a node of its own on the window
+ *     before) the picture still equals a fresh process that starts with the new values, and culling on and off draw the same.
  *  5. A glyph-atlas reset leaves stale quads (3) -> an 86 pixel atlas holds the first picture but not the first and the second
  *     together; the update empties it mid-frame; the picture still equals the fresh one, and the run reports the reset.
  */
@@ -41,6 +44,8 @@ type Paint = {
   readonly visited: number;
   readonly culled: number;
   readonly emitted: number;
+  readonly skipped: number;
+  readonly skippedNodes: number;
   readonly glyphs: number;
   readonly textHits: number;
   readonly textMisses: number;
@@ -105,7 +110,7 @@ describe("text cache and culling", () => {
   ensureDirectory(ARTIFACT_DIR);
 
   test("the fixtures build", async () => {
-    for (const name of ["change", "fresh", "cull"]) expect(await bundleApp(join(FIXTURES, `${name}.tsx`), bundleOf(name))).toBeGreaterThan(0);
+    for (const name of ["change", "fresh", "cull", "bounds", "bounds-fresh"]) expect(await bundleApp(join(FIXTURES, `${name}.tsx`), bundleOf(name))).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 
   describe.each([1, 1.5, 2].map((scale) => [String(scale), scale] as const))("at %sx", (_label, scale) => {
@@ -158,7 +163,50 @@ describe("text cache and culling", () => {
 
       for (const [label, box] of regions) expect(inkIn(image, box, scale), label).toBeGreaterThan(20);
     }, TIMEOUT_MS);
-  });
+
+    test("a subtree off the window is skipped whole, and drawn when a change brings it into view (bounds are not stale)", async () => {
+      const args = ["--scale", String(scale)];
+      const on = await hello("bounds", [...args, "--cull", "on", "--snap", `${stem("bounds-on-before")}.png`, "--after-snap", `${stem("bounds-on-after")}.png`]);
+      const off = await hello("bounds", [...args, "--cull", "off", "--snap", `${stem("bounds-off-before")}.png`, "--after-snap", `${stem("bounds-off-after")}.png`]);
+      const fresh = await hello("bounds-fresh", [...args, "--cull", "on", "--snap", `${stem("bounds-fresh")}.png`]);
+      const before = loadPng(`${stem("bounds-on-before")}.png`);
+      const after = loadPng(`${stem("bounds-on-after")}.png`);
+
+      // Culling on and off draw the same pixels before and after the change, and the changed picture is the fresh one.
+      expect(comparePixels(before, loadPng(`${stem("bounds-off-before")}.png`)).bytes).toBe(0);
+      expect(comparePixels(after, loadPng(`${stem("bounds-off-after")}.png`)).bytes).toBe(0);
+      expect(comparePixels(after, loadPng(`${stem("bounds-fresh")}.png`)).bytes).toBe(0);
+      expect(comparePixels(before, after).bytes).toBeGreaterThan(0);
+      expect(fresh.paints.length).toBe(1);
+
+      // Subtrees were skipped whole, and with culling off none were, so the nodes walked plus the nodes skipped are all of them.
+      expect(on.paints.every((paint) => paint.skipped >= 1)).toBe(true);
+      expect(off.paints.every((paint) => paint.skipped === 0)).toBe(true);
+      expect(last(on.paints).visited + last(on.paints).skippedNodes).toBe(last(off.paints).visited);
+      expect(last(on.paints).culled).toBeGreaterThanOrEqual(1);
+
+      const at = (image: Image, x: number, y: number) => pixelAt(image, Math.floor(x * scale), Math.floor(y * scale));
+
+      // Overflow and a static translate inside an off-window subtree are drawn both times.
+      for (const image of [before, after]) {
+        expect(at(image, 60, 15), "g: grandchild overflowing a parent that is off the window").toEqual([0xef, 0x44, 0x44, 255]);
+        expect(at(image, 70, 40), "h: child translated into view by its own translateX").toEqual([0x22, 0xc5, 0x5e, 255]);
+      }
+
+      // Layout, text and font size moved each of these subtrees into view: nothing before, ink after.
+      expect(at(before, 30, 70), "i: before the layout change").toEqual(BACKGROUND);
+      expect(at(after, 30, 70), "i: after the layout change").toEqual([0xea, 0xb3, 0x08, 255]);
+
+      const grown: readonly (readonly [string, Box])[] = [
+        ["j: text that grew", { left: 0, top: 90, right: 60, bottom: 120 }],
+        ["k: font size that grew", { left: 0, top: 130, right: 30, bottom: 190 }],
+      ];
+
+      for (const [label, box] of grown) {
+        expect(inkIn(before, box, scale), `${label}, before`).toBe(0);
+        expect(inkIn(after, box, scale), `${label}, after`).toBeGreaterThan(20);
+      }
+    }, TIMEOUT_MS);  });
 
   test("a glyph atlas that fills is emptied and the frame is made again", async () => {
     const stem = join(ARTIFACT_DIR, "small-atlas");

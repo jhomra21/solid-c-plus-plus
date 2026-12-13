@@ -49,6 +49,52 @@ struct LiveBinding {
   float offset = 0;
 };
 
+/** One child as its parent's bounds keep it, so a long list is tested without touching each child's
+ * node. */
+struct KidReach {
+  std::uint32_t index = 0;
+  /** The child's subtree reach in the parent's space (child rect and static translate applied). */
+  float left = 0;
+  float top = 0;
+  float right = 0;
+  float bottom = 0;
+  /** What skipping it would skip: the nodes paint walks in it, and those with a drawing of their
+   * own. */
+  std::uint32_t nodes = 0;
+  std::uint32_t drawing = 0;
+  /** The child, or something below it, has a live translate: it is always walked. */
+  bool walk = false;
+  /** Nothing in the child's counted part draws. */
+  bool empty = true;
+};
+
+/**
+ * Where a node's own drawing and all its descendants' can reach, in device pixels at one scale,
+ * measured from the node's own box origin and before the node's own translate (which paint
+ * applies, live or static, when it tests). A child's offset is its layout rect plus its static
+ * translate. A child with a translate bound to a live slot is left out, since its value changes
+ * every frame, and live_below says some descendant is such a child. Paint makes it lazily and the
+ * tree clears it, along the path to the root, whenever a change could alter it.
+ */
+struct SubtreeBounds {
+  float left = 0;
+  float top = 0;
+  float right = 0;
+  float bottom = 0;
+  /** The device scale it was made at. Zero means it has to be made again. */
+  float scale = 0;
+  /** Elements in the subtree that paint walks, the node included, without live-translated ones. */
+  std::uint32_t nodes = 0;
+  /** Of those, the ones with a fill or a text of their own. */
+  std::uint32_t drawing = 0;
+  /** Nothing in the counted part of the subtree draws. */
+  bool empty = true;
+  /** Some descendant is translated by a live slot. */
+  bool live_below = false;
+  /** The element children, in order. Empty for a text element. */
+  std::vector<KidReach> kids;
+};
+
 /** One element, or a text node (made by CREATE_TEXT, only ever a child of a text element).  Links
  * are slot indices, never ids, so they never go stale. */
 struct Node {
@@ -72,6 +118,8 @@ struct Node {
    * layout prop (font size, weight) changes, which is every change that can alter the line.
    */
   mutable text::TextRef text_ref;
+  /** The subtree's reach for culling. A cache paint fills through a const tree. */
+  mutable SubtreeBounds bounds;
 };
 
 /**
@@ -137,6 +185,7 @@ class Tree {
   void add_binding(std::uint32_t index, const LiveBinding& binding);
   void set_frame_seq(std::uint32_t seq) { frame_seq_ = seq; }
 
+  /** A rect that differs from the old one also clears the bounds of the node and its ancestors. */
   void set_rect(std::uint32_t index, const Rect& rect);
   void set_viewport(const Rect& viewport) { viewport_ = viewport; }
   /** Called when layout has rebuilt everything in dirty() and freed(). */
@@ -169,6 +218,8 @@ class Tree {
   void save(std::uint32_t index);
   void ensure_slot(std::uint32_t index);
   void mark_dirty(std::uint32_t index);
+  /** Clears the cached bounds of a node and of its ancestors, stopping at one already clear. */
+  void invalidate_bounds(std::uint32_t index);
   void kill(std::uint32_t index);
   void clear_group(std::uint32_t index, const PropInfo& info);
 
