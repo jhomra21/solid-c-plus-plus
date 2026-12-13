@@ -374,3 +374,22 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - A scene with more distinct visible lines than the budget holds would miss every frame.
   - The `bun run bench` memory read failed with a PresentMon ENOENT on this PC, so memory was read from the counter by hand.
   - macOS has not been measured after this change.
+
+**D-49. GPU-first startup in every Solid example; browser tests use the installed Helium.** (2026-12-12)
+- **GPU-first startup:** `hello-solid` and `stress-daw` now start the GPU on the worker thread first, the way `rune-hello-solid` does (D-42). They load the font and the JS while the GPU starts, create the window hidden, and show it after the first present.
+- **Windows results (win-release, median of 20 launches to the first frame):**
+
+  | App | Before | After |
+  | --- | --- | --- |
+  | hello-solid | 163 ms | 137 ms (passes 150 ms) |
+  | stress-daw | 275 ms | 188 ms (fails) |
+
+  `stress-daw` spends about 44 ms between the GPU being ready and the first frame, inside the app's setup. No mark covers that span yet.
+- **PresentMon on this PC:** it starts, exits 0 and writes no CSV, for every app. It worked earlier the same day, and the harness has not changed. The harness now reports PresentMon's exit code, stderr and rights state instead of ENOENT. The likely cause is the machine's ETW state, which a reboot may clear.
+- **Browser for the WASM work (user's instruction):** the only browser is the installed Helium (Chromium; 0.23.1.1 at `%LOCALAPPDATA%\imput\Helium\Application\chrome.exe`), driven over the Chrome DevTools Protocol. `puppeteer-core` or raw CDP is allowed. An environment variable may override the path.
+- **Not allowed:**
+  - downloading a browser (Playwright, Puppeteer, Chrome for Testing);
+  - using Edge;
+  - any dependency that fetches a browser when it installs.
+
+  Browsers already on the machine stay.
