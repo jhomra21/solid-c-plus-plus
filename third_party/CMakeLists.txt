@@ -11,6 +11,10 @@
 
 # Cleared so the project's /W4 does not apply to code we do not own.
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
+# Yoga's layout math feeds the cross-OS tree dump, so it must not fuse either (D-58). MSVC has no such flag and does not fuse.
+if(NOT MSVC)
+  add_compile_options(-ffp-contract=off)
+endif()
 
 function(scx_system_interface target source_dir)
   add_library(${target} INTERFACE)

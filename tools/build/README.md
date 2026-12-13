@@ -60,6 +60,8 @@ On macOS nothing needs copying: Dawn links the Metal, IOSurface, QuartzCore, Coc
 
 clang-tidy skips sources written for the other operating system (`platform-win/`, `platform-mac/`, `*_win.*`, `*_mac.*`) and prints their paths: they include headers that exist only there. Each platform's CI job lints its own; clang-format and anti-slop-cpp still check every file.
 
+**Floating point (D-58).** Every clang build (macOS and the Emscripten build) compiles with `-ffp-contract=off`: set in the top `CMakeLists.txt`, and again in `third_party/CMakeLists.txt`, which clears the directory's options, so Yoga, HarfBuzz and FreeType get it too. Clang's default (`on`) fuses `a*b+c` into an FMA on arm64, which would make layout and paint floats differ from Windows. MSVC x64 (SSE2, default `/fp:precise`) does not fuse, and has no flag to set. No fast-math flag is allowed anywhere (rule C).
+
 `SCX_GPU_ADAPTER=warp` (Windows only) makes `scx-hello-window` use the D3D12 software adapter. CI caches `build/<preset>/scx-downloads` keyed on the hash of `deps.lock.json`.
 
 ## CI and the macOS E2E

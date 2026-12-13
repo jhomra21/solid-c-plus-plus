@@ -27,6 +27,11 @@ if(MSVC)
   # Dawn publishes its static library only built with /MD (and a 1.4 GB /MDd one), so every Windows
   # configuration uses the release CRT. Debug builds still have full debug info.
   set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+else()
+  # Clang defaults to -ffp-contract=on, which fuses a*b+c into one FMA on arm64 and changes results bit for bit. x64 MSVC
+  # (SSE2, /fp:precise) never fuses, so layout and paint floats only match across the two OSes with fusing off (D-58).
+  # third_party/ clears this directory property and repeats the flag for the code it builds (Yoga, HarfBuzz, FreeType).
+  add_compile_options(-ffp-contract=off)
 endif()
 
 # Warnings become errors for our own targets only, never for third-party code.
