@@ -50,7 +50,10 @@ struct CachedLine {
  */
 class TextCache {
  public:
-  explicit TextCache(std::size_t budget_bytes) : budget_(budget_bytes) {}
+  explicit TextCache(std::size_t budget_bytes) : budget_(budget_bytes) {
+    by_key_.reserve(kInitialBuckets);
+    by_id_.reserve(kInitialBuckets);
+  }
 
   /** Counts a hit and makes the entry the most recent. */
   CachedLine* find(const TextKey& key);
@@ -69,6 +72,9 @@ class TextCache {
   TextCacheStats stats() const;
 
  private:
+  /** Enough for a few thousand lines with no rehash while a large scene is first laid out. */
+  static constexpr std::size_t kInitialBuckets = 16384;
+
   // PERF: the LRU moves an entry to the front on every hit with an O(1) splice, and both lookup
   // tables and every caller hold pointers or iterators into it that must survive that move. A
   // vector or deque would invalidate them.

@@ -216,6 +216,8 @@ struct Layout::Impl {
   std::vector<std::unique_ptr<Entry>> entries;
   const Tree* tree = nullptr;
   text::FontEngine* font = nullptr;
+  /** Reused by every measure call, so an unchanged text element allocates nothing. */
+  std::string scratch;
 
   Impl() { YGConfigSetPointScaleFactor(config.get(), 0.0F); }
 
@@ -223,7 +225,7 @@ struct Layout::Impl {
                              float height, YGMeasureMode height_mode);
 
   Entry& entry(std::uint32_t index);
-  YGSize measure(Entry& target) const;
+  YGSize measure(Entry& target);
   void sync_styles(const std::vector<std::uint32_t>& targets);
   void sync_children(std::uint32_t index);
   void write_back(Tree& target, std::uint32_t index);
@@ -261,7 +263,7 @@ Layout::Impl::Entry& Layout::Impl::entry(std::uint32_t index) {
   return *nth(entries, index);
 }
 
-YGSize Layout::Impl::measure(Entry& target) const {
+YGSize Layout::Impl::measure(Entry& target) {
   const Node& element = *tree->node(target.index);
   const float size = element.props.f32(PropId::kFontSize);
   const auto weight = static_cast<std::uint32_t>(element.props.f32(PropId::kFontWeight));
@@ -269,19 +271,19 @@ YGSize Layout::Impl::measure(Entry& target) const {
   const float line_height =
       element.props.has(PropId::kLineHeight) ? element.props.f32(PropId::kLineHeight) : 0.0F;
 
-  std::string content = text_content(*tree, element);
+  scratch.clear();
+
+  for (const std::uint32_t child : element.children) scratch += tree->node(child)->text;
   const TextCache& cache = target.cache;
 
-  if (!cache.valid || cache.font_size != size || cache.weight != weight || cache.text != content) {
-    auto extent = font->measure(content, size, weight);
+  if (!cache.valid || cache.font_size != size || cache.weight != weight || cache.text != scratch) {
+    auto extent = font->measure(scratch, size, weight);
 
-    target.cache = {
-        .text = std::move(content),
-        .font_size = size,
-        .weight = weight,
-        .valid = true,
-        .extent = extent ? *extent : text::TextExtent{},
-    };
+    target.cache.text = scratch;
+    target.cache.font_size = size;
+    target.cache.weight = weight;
+    target.cache.valid = true;
+    target.cache.extent = extent ? *extent : text::TextExtent{};
   }
 
   const text::TextExtent& extent = target.cache.extent;

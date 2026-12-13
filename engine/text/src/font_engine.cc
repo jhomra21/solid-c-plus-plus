@@ -80,6 +80,8 @@ std::uint32_t weight_distance(std::uint32_t a, std::uint32_t b) { return a > b ?
 /** One font file: its bytes, the FreeType face over them and the HarfBuzz font. */
 struct Face {
   std::uint32_t weight = 400;
+  /** The 26.6 size last given to FreeType and HarfBuzz for this face; 0 means none yet. */
+  std::uint32_t sized_units = 0;
   std::vector<std::uint8_t> bytes;
   std::unique_ptr<FT_FaceRec_, FtFaceDeleter> face;
   std::unique_ptr<hb_blob_t, HbBlobDeleter> blob;
@@ -107,17 +109,19 @@ struct FontEngine::Impl {
   float frame_scale = 0;
   bool reset_allowed = true;
   std::uint64_t atlas_resets = 0;
+  /** One buffer for every shape call; `hb_buffer_clear_contents` empties it. */
+  std::unique_ptr<hb_buffer_t, HbBufferDeleter> shaping{hb_buffer_create()};
+  hb_language_t english = hb_language_from_string("en", -1);
 
   std::expected<void, std::string> add_face(const FontFile& file);
   std::expected<void, std::string> add_bytes(std::vector<std::uint8_t> bytes, std::uint32_t weight,
                                              const std::string& label);
   std::size_t face_index(std::uint32_t weight) const;
-  std::expected<void, std::string> set_size(std::size_t index, float pixel_size) const;
+  std::expected<void, std::string> set_size(std::size_t index, float pixel_size);
   std::expected<CachedGlyph, std::string> glyph(std::size_t index, std::uint32_t id,
                                                 float pixel_size);
   std::expected<CachedGlyph, std::string> rasterize(std::size_t index, std::uint32_t id);
-  std::unique_ptr<hb_buffer_t, HbBufferDeleter> shape_buffer(std::size_t index,
-                                                             std::string_view utf8) const;
+  hb_buffer_t* shape_buffer(std::size_t index, std::string_view utf8);
   std::expected<CachedLine*, std::string> line_for(std::string_view utf8, float pixel_size,
                                                    std::uint32_t weight, TextRef* ref);
   std::expected<CachedLine*, std::string> shape_line(TextKey key, float pixel_size);
@@ -180,18 +184,22 @@ std::size_t FontEngine::Impl::face_index(std::uint32_t weight) const {
   return best;
 }
 
-std::expected<void, std::string> FontEngine::Impl::set_size(std::size_t index,
-                                                            float pixel_size) const {
-  const Face& target = *nth(faces, index);
-  const auto size = static_cast<FT_F26Dot6>(scaled_units(pixel_size));
+std::expected<void, std::string> FontEngine::Impl::set_size(std::size_t index, float pixel_size) {
+  Face& target = *nth(faces, index);
+  const std::uint32_t units = scaled_units(pixel_size);
 
-  if (FT_Set_Char_Size(target.face.get(), 0, size, 72, 72) != 0) {
+  if (target.sized_units == units) return {};
+
+  if (FT_Set_Char_Size(target.face.get(), 0, static_cast<FT_F26Dot6>(units), 72, 72) != 0) {
+    target.sized_units = 0;
+
     return std::unexpected("FT_Set_Char_Size failed");
   }
 
-  const int scale = static_cast<int>(scaled_units(pixel_size));
+  const int scale = static_cast<int>(units);
 
   hb_font_set_scale(target.hb_font.get(), scale, scale);
+  target.sized_units = units;
 
   return {};
 }
@@ -303,16 +311,17 @@ AtlasView FontEngine::atlas() const {
   };
 }
 
-std::unique_ptr<hb_buffer_t, HbBufferDeleter> FontEngine::Impl::shape_buffer(
-    std::size_t index, std::string_view utf8) const {
-  std::unique_ptr<hb_buffer_t, HbBufferDeleter> buffer(hb_buffer_create());
+hb_buffer_t* FontEngine::Impl::shape_buffer(std::size_t index, std::string_view utf8) {
+  hb_buffer_t* buffer = shaping.get();
 
-  hb_buffer_add_utf8(buffer.get(), utf8.data(), static_cast<int>(utf8.size()), 0,
+  // Clearing also resets direction, script and language, so they are set again every time.
+  hb_buffer_clear_contents(buffer);
+  hb_buffer_add_utf8(buffer, utf8.data(), static_cast<int>(utf8.size()), 0,
                      static_cast<int>(utf8.size()));
-  hb_buffer_set_direction(buffer.get(), HB_DIRECTION_LTR);
-  hb_buffer_set_script(buffer.get(), HB_SCRIPT_LATIN);
-  hb_buffer_set_language(buffer.get(), hb_language_from_string("en", -1));
-  hb_shape(nth(faces, index)->hb_font.get(), buffer.get(), nullptr, 0);
+  hb_buffer_set_direction(buffer, HB_DIRECTION_LTR);
+  hb_buffer_set_script(buffer, HB_SCRIPT_LATIN);
+  hb_buffer_set_language(buffer, english);
+  hb_shape(nth(faces, index)->hb_font.get(), buffer, nullptr, 0);
 
   return buffer;
 }
@@ -332,10 +341,10 @@ std::expected<CachedLine*, std::string> FontEngine::Impl::shape_line(TextKey key
   pixel_size = static_cast<float>(key.units) / kUnitsPerPixel;
 
   if (auto sized = set_size(index, pixel_size); !sized) return std::unexpected(sized.error());
-  const auto buffer = shape_buffer(index, key.text);
+  hb_buffer_t* const buffer = shape_buffer(index, key.text);
   unsigned int count = 0;
-  const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer.get(), &count);
-  const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer.get(), &count);
+  const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer, &count);
+  const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer, &count);
   const FT_FaceRec_& face = *nth(faces, index)->face;
   const auto em = static_cast<float>(face.units_per_EM);
 
