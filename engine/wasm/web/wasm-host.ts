@@ -1,0 +1,210 @@
+import type { Host, HostBuffers } from "../../../packages/solid/src/host.ts";
+
+import { APPLY, STAT } from "./scx-module.ts";
+import type { ScxModule } from "./scx-module.ts";
+
+/**
+ * The browser's Host (plan section 2): the five functions @scx/solid calls, over the engine in WebAssembly memory. The
+ * app bundles run unchanged: they write ops through OpWriter into typed arrays that are views of the module's own memory,
+ * so no op is copied.
+ *
+ * Ways this can give wrong results, written before the code (the list is also in engine/wasm/README.md, each with its E2E case in
+ * tools/e2e/wasm.test.ts):
+ *
+ *  1. Memory grows (a bigger tree, a larger string) and the ArrayBuffer under every view is detached, so a view reads as
+ *     empty or a write goes nowhere. buffers() builds views over the module's current buffer on every call, the module's
+ *     HEAPU8 is read fresh each time and never stored, and OpWriter asks again when a view's length is 0.
+ *  2. A pointer is read before the module is created, or after a failed create. The engine throws a message that names the
+ *     failing call instead of using pointer 0.
+ *  3. The engine refuses a batch (a bad op) and the page carries on as if it applied. apply() returns the status and the
+ *     page keeps the reason and detail of the first refusal, and the harness fails the run on it.
+ *  4. measure() is asked before anything was applied or laid out. The engine applies and lays out first, like the native bridge.
+ */
+
+const SCRATCH_DOUBLES = 16;
+
+export type Capture = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
+
+export type ApplyOutcome = { readonly status: number; readonly reason: string; readonly detail: string };
+
+export class WasmEngine {
+  private readonly module: ScxModule;
+  private created = false;
+  private frameWanted = false;
+  private firstRefusal: ApplyOutcome | undefined;
+
+  constructor(module: ScxModule) {
+    this.module = module;
+  }
+
+  private text(pointer: number): string {
+    return this.module.UTF8ToString(pointer);
+  }
+
+  private requireCreated(call: string): void {
+    if (!this.created) throw new Error(`${call} was called before the engine was created`);
+  }
+
+  /** The engine's last error message. */
+  error(): string {
+    return this.text(this.module._scx_error());
+  }
+
+  addFont(bytes: Uint8Array, weight: number): void {
+    const pointer = this.module._malloc(bytes.length);
+
+    // The malloc may have grown the memory: HEAPU8 is read after it.
+    this.module.HEAPU8.set(bytes, pointer);
+    const status = this.module._scx_add_font(pointer, bytes.length, weight);
+
+    this.module._free(pointer);
+
+    if (status !== 0) throw new Error(`scx_add_font failed: ${this.error()}`);
+  }
+
+  create(opWords: number, stringBytes: number, atlasSide: number, clearRgba: number, useGpu: boolean, widthPx: number, heightPx: number): void {
+    const status = this.module._scx_create(opWords, stringBytes, atlasSide, clearRgba, useGpu ? 1 : 0, widthPx, heightPx);
+
+    if (status !== 0) throw new Error(`scx_create failed: ${this.error()}`);
+    this.created = true;
+  }
+
+  /** The host @scx/solid finds as globalThis.__scx_host. */
+  host(): Host {
+    return {
+      buffers: () => this.buffers(),
+      flushChunk: () => this.module._scx_flush_chunk() === 1,
+      requestFrame: () => {
+        this.frameWanted = true;
+      },
+      measure: (id) => this.module._scx_measure(id),
+      onDispatch: () => undefined,
+    };
+  }
+
+  private buffers(): HostBuffers {
+    this.requireCreated("buffers()");
+    const heap = this.module.HEAPU8.buffer;
+
+    return {
+      ops: new Uint32Array(heap, this.module._scx_ops_ptr(), this.module._scx_ops_words()),
+      strings: new Uint8Array(heap, this.module._scx_strings_ptr(), this.module._scx_strings_bytes()),
+      scratch: new Float64Array(heap, this.module._scx_scratch_ptr(), SCRATCH_DOUBLES),
+      version: this.module._scx_protocol_version(),
+    };
+  }
+
+  /** True once since the last call if the app asked for a frame (Solid commits a batch). */
+  takeFrameRequest(): boolean {
+    const wanted = this.frameWanted;
+
+    this.frameWanted = false;
+
+    return wanted;
+  }
+
+  apply(): ApplyOutcome {
+    this.requireCreated("apply()");
+    const status = this.module._scx_apply();
+
+    const outcome: ApplyOutcome = status === APPLY.rejected
+      ? { status, reason: this.text(this.module._scx_apply_reason()), detail: this.text(this.module._scx_apply_detail()) }
+      : { status, reason: "none", detail: "" };
+
+    if (status === APPLY.rejected && this.firstRefusal === undefined) this.firstRefusal = outcome;
+
+    return outcome;
+  }
+
+  /** The first batch the engine refused, or undefined. */
+  refusal(): ApplyOutcome | undefined {
+    return this.firstRefusal;
+  }
+
+  setViewport(width: number, height: number, scale: number): void {
+    this.requireCreated("setViewport()");
+    this.module._scx_set_viewport(width, height, scale);
+  }
+
+  liveSet(slot: number, value: number): void {
+    this.module._scx_live_set(slot, value);
+  }
+
+  /** Lays out, paints and draws one frame. Throws the engine's message when it cannot. */
+  frame(): void {
+    this.requireCreated("frame()");
+
+    if (this.module._scx_frame() !== 0) throw new Error(`scx_frame failed: ${this.error()}`);
+  }
+
+  layout(): void {
+    this.requireCreated("layout()");
+    this.module._scx_layout();
+  }
+
+  /** Asks the next frame() to copy its render target into a buffer the engine maps (not through the canvas). */
+  requestCapture(): void {
+    this.requireCreated("requestCapture()");
+    this.module._scx_capture_request();
+  }
+
+  /** The captured frame as tightly packed RGBA8, or undefined while the GPU has not finished. */
+  capture(): Capture | undefined {
+    if (this.module._scx_capture_ready() === 0) return undefined;
+    const width = this.module._scx_capture_width();
+    const height = this.module._scx_capture_height();
+    const pointer = this.module._scx_capture_ptr();
+
+    return { width, height, rgba: this.module.HEAPU8.slice(pointer, pointer + width * height * 4) };
+  }
+
+  /** The tree as JSON, laid out for the current viewport. */
+  dump(): string {
+    this.requireCreated("dump()");
+
+    return this.text(this.module._scx_tree_dump());
+  }
+
+  /** The rect, relative to the parent, of the element with this key: [x, y, width, height]. */
+  keyRect(key: string): readonly number[] | undefined {
+    this.requireCreated("keyRect()");
+    const bytes = this.module.lengthBytesUTF8(key) + 1;
+    const pointer = this.module._malloc(bytes);
+
+    this.module.stringToUTF8(key, pointer, bytes);
+    const found = this.module._scx_key_rect(pointer);
+
+    this.module._free(pointer);
+
+    if (found === 0) return undefined;
+    const scratch = new Float64Array(this.module.HEAPU8.buffer, this.module._scx_scratch_ptr(), SCRATCH_DOUBLES);
+
+    return [scratch[0] ?? 0, scratch[1] ?? 0, scratch[2] ?? 0, scratch[3] ?? 0];
+  }
+
+  /** What the last frame cost, in nanoseconds (counts for visited, culled, emitted, glyphs). */
+  stat(which: keyof typeof STAT): number {
+    return this.module._scx_stat(STAT[which]);
+  }
+
+  adapter(): string {
+    return this.text(this.module._scx_adapter());
+  }
+
+  gpuError(): string {
+    return this.text(this.module._scx_gpu_error());
+  }
+
+  /** Allocates and frees a block, which grows the module's memory when it does not fit (the old buffer is detached). */
+  forceGrowth(bytes: number): void {
+    const pointer = this.module._malloc(bytes);
+
+    if (pointer === 0) throw new Error(`the module could not allocate ${bytes} bytes`);
+    this.module._free(pointer);
+  }
+
+  /** Bytes of memory the module has now: it only grows. */
+  memoryBytes(): number {
+    return this.module.HEAPU8.buffer.byteLength;
+  }
+}

@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
+import { emscriptenEnvironment } from "./emsdk.ts";
 import { findCmake, hostEnvironment, requireNinja } from "./toolchain.ts";
 
 import type { Environment } from "./msvc.ts";
@@ -17,7 +18,14 @@ export function defaultPreset(platform: string): string {
   return platform === "win32" ? "win-debug" : "mac-debug";
 }
 
+/** The browser build: Emscripten from build/emsdk compiles it on any host, and it needs no MSVC environment. */
+export function isWasmPreset(preset: string): boolean {
+  return preset.startsWith("wasm-");
+}
+
 export function presetIsForHost(preset: string, platform: string): boolean {
+  if (isWasmPreset(preset)) return true;
+
   return platform === "win32" ? preset.startsWith("win-") : preset.startsWith("mac-") || preset === "spike-jsc";
 }
 
@@ -39,8 +47,20 @@ function smokePath(preset: string): string {
   return join("build", preset, "bin", process.platform === "win32" ? "scx-smoke.exe" : "scx-smoke");
 }
 
+/** Emscripten's compiler and Python, ahead of the host's PATH. */
+async function wasmEnvironment(): Promise<Environment> {
+  const base: Environment = {};
+
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value !== undefined) base[name] = value;
+  }
+
+  return emscriptenEnvironment(base);
+}
+
 async function execute(command: Command, preset: string): Promise<number> {
-  const environment = await hostEnvironment();
+  const wasm = isWasmPreset(preset);
+  const environment = wasm ? await wasmEnvironment() : await hostEnvironment();
 
   if (command === "smoke") return run([smokePath(preset)], environment);
   const cmake = await findCmake();
@@ -50,7 +70,8 @@ async function execute(command: Command, preset: string): Promise<number> {
   if (command === "build") return run([cmake, "--build", join("build", preset)], environment);
   const code = await run([cmake, "--preset", preset], environment);
 
-  if (code === 0) publishCompileDatabase(preset);
+  // The browser build's database holds emcc commands: clang-tidy keeps reading the native one (D-25).
+  if (code === 0 && !wasm) publishCompileDatabase(preset);
 
   return code;
 }
@@ -64,6 +85,8 @@ async function main(argv: readonly string[]): Promise<number> {
   if (!presetIsForHost(preset, process.platform)) throw new Error(`preset ${preset} cannot run on ${process.platform}.`);
 
   if (command === "build" && !existsSync(join("build", preset, "CMakeCache.txt"))) throw new Error(`build/${preset} is not configured. Run bun run configure ${preset} first.`);
+
+  if (command === "smoke" && isWasmPreset(preset)) throw new Error("the browser build has no smoke executable; run bun run test:e2e for the WASM checks.");
 
   if (command === "smoke" && !existsSync(smokePath(preset))) throw new Error(`${smokePath(preset)} is missing. Run bun run build ${preset} first.`);
 

@@ -47,6 +47,20 @@
       "url": "https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz",
       "sha256": "87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9",
       "note": "Only stb_image_write.h is used (public domain or MIT)."
+    },
+    "emsdk": {
+      "version": "7.0.5",
+      "url": "https://github.com/emscripten-core/emsdk/archive/5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd.tar.gz",
+      "sha256": "42c2dc85cde8c0ad47da168611365a880d9a8911f6d0a7b64fd9356fec1460a8",
+      "provides": ["emsdk.py", "emsdk_env.bat"],
+      "note": "emsdk commit 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd (tag 7.0.5, the newest in emscripten-releases-tags.json when pinned). Installs Emscripten 7.0.5 (releases build 0c579737e35d4ae5609d3984dbda51ac113f7dff) with 'emsdk install 7.0.5'. emdawnwebgpu needs Emscripten 4.0.7 or newer."
+    },
+    "emdawnwebgpu": {
+      "version": "v20261210.185708",
+      "url": "https://github.com/google/dawn/releases/download/v20261210.185708/emdawnwebgpu_pkg-v20261210.185708.zip",
+      "sha256": "4caa105ecc62260454e1302618a7d47938fe5f77fbab1fc88f0ce5b22e9ea473",
+      "provides": ["emdawnwebgpu.port.py", "webgpu/include/webgpu/webgpu.h"],
+      "note": "The emdawnwebgpu Emscripten port from the same Dawn release as dawn_windows_x64 (commit 012d339b80be5c3eed5222a915f866ab0c15958f), so its webgpu.h matches the native one. Use it with --use-port=<dir>/emdawnwebgpu_pkg/emdawnwebgpu.port.py."
     }
   }
 }

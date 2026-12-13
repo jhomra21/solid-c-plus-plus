@@ -1,4 +1,4 @@
-import { installedHost } from "./host.ts";
+import { installedHost, scratchView } from "./host.ts";
 import type { Host } from "./host.ts";
 import type { SceneNode } from "./shadow-tree.ts";
 
@@ -14,7 +14,7 @@ export function measure(node: SceneNode, host: Host | undefined = installedHost(
   if (host === undefined || node.kind === "marker") return undefined;
 
   if (host.measure(node.id) === 0) return undefined;
-  const scratch = new Float64Array(host.buffers().scratch);
+  const scratch = scratchView(host.buffers());
 
   return { x: scratch[0] ?? 0, y: scratch[1] ?? 0, width: scratch[2] ?? 0, height: scratch[3] ?? 0 };
 }

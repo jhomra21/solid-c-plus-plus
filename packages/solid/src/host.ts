@@ -3,16 +3,35 @@
  * nothing else: this is the whole surface JS sees. engine/js-host/src/host_bridge.cc defines them.
  */
 
-/** Views over native memory. Their byteLength becomes 0 when the engine replaces the buffers. */
+/**
+ * Views over native memory. Their byteLength becomes 0 when the engine replaces the buffers.
+ *
+ * A native host hands each buffer as its own ArrayBuffer. The browser host (engine/wasm/web) cannot:
+ * the buffers live inside the WebAssembly module's one memory, so it hands typed arrays that start at
+ * the buffer's offset in it. Memory growth detaches that memory's ArrayBuffer, and these views then
+ * report a length of 0 like a replaced native buffer does.
+ */
 export type HostBuffers = {
   /** The op buffer: header words, then ops (schema/ops.json). */
-  readonly ops: ArrayBuffer;
+  readonly ops: ArrayBuffer | Uint32Array;
   /** The string arena the ops point into. */
-  readonly strings: ArrayBuffer;
+  readonly strings: ArrayBuffer | Uint8Array;
   /** Eight doubles the engine writes read-call results into (measure). */
-  readonly scratch: ArrayBuffer;
+  readonly scratch: ArrayBuffer | Float64Array;
   readonly version: number;
 };
+
+export function opsView(buffers: HostBuffers): Uint32Array {
+  return buffers.ops instanceof Uint32Array ? buffers.ops : new Uint32Array(buffers.ops);
+}
+
+export function stringsView(buffers: HostBuffers): Uint8Array {
+  return buffers.strings instanceof Uint8Array ? buffers.strings : new Uint8Array(buffers.strings);
+}
+
+export function scratchView(buffers: HostBuffers): Float64Array {
+  return buffers.scratch instanceof Float64Array ? buffers.scratch : new Float64Array(buffers.scratch);
+}
 
 export type Host = {
   buffers(): HostBuffers;

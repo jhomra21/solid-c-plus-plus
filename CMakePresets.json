@@ -7,7 +7,7 @@
   },
   "vendor": {
     "scx": {
-      "note": "The plan's wasm-release preset is not here yet (M4, D-26). The headless preset was never needed (see tools/build/README.md). spike-jsc, mac-debug-jsc and mac-release-jsc build on the system JavaScriptCore and need no V8 download (M3b)."
+      "note": "wasm-release builds the browser engine with the Emscripten SDK that bun run configure wasm-release installs under build/emsdk (M4c). The headless preset was never needed (see tools/build/README.md). spike-jsc, mac-debug-jsc and mac-release-jsc build on the system JavaScriptCore and need no V8 download (M3b)."
     }
   },
   "configurePresets": [
@@ -98,6 +98,15 @@
       "name": "spike-jsc",
       "inherits": "mac-release-jsc",
       "displayName": "The plan's spike preset: Release on JavaScriptCore, for the V8 versus JavaScriptCore comparison"
+    },
+    {
+      "name": "wasm-release",
+      "inherits": "base",
+      "displayName": "WebAssembly Release (Emscripten from build/emsdk, emdawnwebgpu)",
+      "toolchainFile": "${sourceDir}/build/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "win-debug",

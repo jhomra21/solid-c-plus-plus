@@ -23,7 +23,7 @@ export {
 
 export { OpWriter, f32Bits, makeId } from "./op-writer.ts";
 
-export { installedHost } from "./host.ts";
+export { installedHost, opsView, scratchView, stringsView } from "./host.ts";
 
 export { measure } from "./measure.ts";
 

@@ -38,31 +38,6 @@ struct GpuDevice {
   WGPUCompositeAlphaMode alpha_mode = WGPUCompositeAlphaMode_Auto;
 };
 
-/**
- * Dawn's RequestAdapterOptionsLUID (a C++ struct in dawn/native/D3DBackend.h, absent from webgpu.h)
- * with the same layout: a chained struct followed by a Windows LUID.
- */
-struct AdapterLuidChain {
-  WGPUChainedStruct chain{.next = nullptr, .sType = WGPUSType_RequestAdapterOptionsLUID};
-  std::uint32_t luid_low = 0;
-  std::int32_t luid_high = 0;
-};
-
-/**
- * Defined per platform: points the options at the operating system software adapter (WARP on
- * Windows), because Dawn D3D12 backend returns nothing for forceFallbackAdapter. False when the
- * platform has none.
- */
-bool select_software_adapter(WGPURequestAdapterOptions& options, AdapterLuidChain& storage);
-
-/**
- * Defined per platform: points the options at the one hardware GPU the operating system prefers for
- * a high-performance app, found without loading any GPU driver. Dawn then examines only that
- * adapter, not every GPU in the machine. False when the platform cannot say (macOS, or no
- * hardware adapter): the caller then lets Dawn enumerate.
- */
-bool select_hardware_adapter(WGPURequestAdapterOptions& options, AdapterLuidChain& storage);
-
 /** Defined per platform: wraps the window's native handle in a Dawn surface. */
 SurfaceHandle create_native_surface(WGPUInstance instance, const platform::NativeHandle& window);
 
@@ -81,7 +56,15 @@ std::expected<void, std::string> attach_surface(GpuDevice& gpu,
  */
 void configure_surface(const GpuDevice& gpu, PixelSize size);
 
-/** Runs Dawn's event loop until `done` becomes true. False on timeout. */
+/**
+ * Defined per platform: shows the frame just submitted. Native surfaces present here; the browser
+ * presents a canvas by itself when the animation-frame callback returns, and
+ * emdawnwebgpu aborts on wgpuSurfacePresent, so the web version does nothing.
+ */
+void present_frame(const GpuDevice& gpu);
+
+/** Runs Dawn's event loop until `done` becomes true. False on timeout. On the web nothing can
+ * block for a callback, so it only reports whether `done` is already true. */
 bool pump_events(WGPUInstance instance, const bool& done, int timeout_ms);
 
 std::string to_string(WGPUStringView text);

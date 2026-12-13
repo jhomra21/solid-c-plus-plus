@@ -110,6 +110,13 @@ struct MapRequest {
   WGPUMapAsyncStatus status = WGPUMapAsyncStatus_Error;
 };
 
+/** A frame copied to a buffer whose mapping has been asked for and has not been taken yet. */
+struct PendingCapture {
+  BufferHandle buffer;
+  PixelSize size;
+  MapRequest request;
+};
+
 }  // namespace
 
 struct Renderer::Impl {
@@ -121,6 +128,8 @@ struct Renderer::Impl {
   std::vector<float> glyph_floats;
   PixelSize configured;
   RenderTiming timing;
+  bool defer_capture = false;
+  std::unique_ptr<PendingCapture> pending;
 
   std::expected<WGPUSurfaceTexture, std::string> acquire(PixelSize size) const;
   /** The window's next texture, or a fresh offscreen texture when there is no surface. */
@@ -130,6 +139,9 @@ struct Renderer::Impl {
   void upload_instances(const Scene& scene);
   void draw_run(WGPURenderPassEncoder pass, const DrawRun& run);
   void draw(WGPURenderPassEncoder pass, const Scene& scene);
+  static void start_map(const BufferHandle& buffer, PixelSize size, MapRequest& request,
+                        WGPUCallbackMode mode);
+  std::expected<Image, std::string> unpack(const BufferHandle& buffer, PixelSize size) const;
   std::expected<Image, std::string> read_back(const BufferHandle& buffer, PixelSize size) const;
   std::expected<std::optional<Image>, std::string> frame(const Scene& scene, bool capture);
 };
@@ -228,17 +240,16 @@ void Renderer::Impl::draw(WGPURenderPassEncoder pass, const Scene& scene) {
   }
 }
 
-std::expected<Image, std::string> Renderer::Impl::read_back(const BufferHandle& buffer,
-                                                            PixelSize size) const {
-  MapRequest request;
-  const std::uint32_t row_bytes = padded_row_bytes(size.width);
-  const std::size_t total = static_cast<std::size_t>(row_bytes) * size.height;
+void Renderer::Impl::start_map(const BufferHandle& buffer, PixelSize size, MapRequest& request,
+                               WGPUCallbackMode mode) {
+  const std::size_t total = static_cast<std::size_t>(padded_row_bytes(size.width)) * size.height;
 
   const WGPUBufferMapCallbackInfo callback{
-      .mode = WGPUCallbackMode_AllowProcessEvents,
+      .mode = mode,
       .callback =
           [](WGPUMapAsyncStatus status, WGPUStringView /*message*/, auto* user1, auto* /*user2*/) {
-            // SAFETY: userdata1 is the MapRequest on the caller's stack, alive until it is done.
+            // SAFETY: userdata1 is a MapRequest that outlives the callback: on the caller's stack
+            // for a blocking read, owned by the Renderer for a deferred one.
             auto* result = static_cast<MapRequest*>(user1);
 
             result->status = status;
@@ -248,11 +259,12 @@ std::expected<Image, std::string> Renderer::Impl::read_back(const BufferHandle& 
   };
 
   wgpuBufferMapAsync(buffer.get(), WGPUMapMode_Read, 0, total, callback);
+}
 
-  if (!pump_events(gpu.instance.get(), request.done, kMapTimeoutMs) ||
-      request.status != WGPUMapAsyncStatus_Success) {
-    return std::unexpected("cannot map the readback buffer: " + gpu.errors->first());
-  }
+std::expected<Image, std::string> Renderer::Impl::unpack(const BufferHandle& buffer,
+                                                         PixelSize size) const {
+  const std::uint32_t row_bytes = padded_row_bytes(size.width);
+  const std::size_t total = static_cast<std::size_t>(row_bytes) * size.height;
 
   // SAFETY: the buffer is mapped for reading and holds total bytes.
   const auto* mapped =
@@ -280,6 +292,20 @@ std::expected<Image, std::string> Renderer::Impl::read_back(const BufferHandle& 
   wgpuBufferUnmap(buffer.get());
 
   return image;
+}
+
+std::expected<Image, std::string> Renderer::Impl::read_back(const BufferHandle& buffer,
+                                                            PixelSize size) const {
+  MapRequest request;
+
+  start_map(buffer, size, request, WGPUCallbackMode_AllowProcessEvents);
+
+  if (!pump_events(gpu.instance.get(), request.done, kMapTimeoutMs) ||
+      request.status != WGPUMapAsyncStatus_Success) {
+    return std::unexpected("cannot map the readback buffer: " + gpu.errors->first());
+  }
+
+  return unpack(buffer, size);
 }
 
 std::expected<TextureHandle, std::string> Renderer::Impl::target(PixelSize size) {
@@ -337,7 +363,7 @@ namespace {
 /** Presents the window's frame and returns how long the call took; offscreen it does nothing. */
 std::int64_t present_surface(const GpuDevice& gpu, std::chrono::steady_clock::time_point since) {
   if (!gpu.surface) return 0;
-  wgpuSurfacePresent(gpu.surface.get());
+  present_frame(gpu);
 
   return nanoseconds_between(since, std::chrono::steady_clock::now());
 }
@@ -377,7 +403,7 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   draw(pass.get(), scene);
   wgpuRenderPassEncoderEnd(pass.get());
 
-  const BufferHandle readback =
+  BufferHandle readback =
       capture ? copy_to_readback(encoder.get(), texture.get(), size) : BufferHandle();
 
   const CommandBufferHandle commands(wgpuCommandEncoderFinish(encoder.get(), nullptr));
@@ -398,6 +424,17 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   if (startup::enabled() && gpu.cache) startup::tag("shader_cache", gpu.cache->summary());
 
   if (!capture) return std::optional<Image>{};
+
+  if (defer_capture) {
+    // The web cannot block on a mapping: the page returns to the event loop and takes the image
+    // later.
+    pending = std::make_unique<PendingCapture>(
+        PendingCapture{.buffer = std::move(readback), .size = size});
+    start_map(pending->buffer, size, pending->request, WGPUCallbackMode_AllowSpontaneous);
+
+    return std::optional<Image>{};
+  }
+
   auto image = read_back(readback, size);
 
   if (!image) return std::unexpected(image.error());
@@ -535,5 +572,22 @@ std::expected<std::optional<Image>, std::string> Renderer::render(const Scene& s
 const RenderTiming& Renderer::last_timing() const { return impl_->timing; }
 
 std::string Renderer::first_error() const { return impl_->gpu.errors->first(); }
+
+void Renderer::defer_capture(bool deferred) { impl_->defer_capture = deferred; }
+
+std::expected<std::optional<Image>, std::string> Renderer::take_capture() {
+  if (!impl_->pending || !impl_->pending->request.done) return std::optional<Image>{};
+  const std::unique_ptr<PendingCapture> pending = std::move(impl_->pending);
+
+  if (pending->request.status != WGPUMapAsyncStatus_Success) {
+    return std::unexpected("cannot map the readback buffer: " + impl_->gpu.errors->first());
+  }
+
+  auto image = impl_->unpack(pending->buffer, pending->size);
+
+  if (!image) return std::unexpected(image.error());
+
+  return std::optional<Image>(std::move(*image));
+}
 
 }  // namespace scx::gpu

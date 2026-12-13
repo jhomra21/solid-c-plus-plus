@@ -84,23 +84,26 @@ async function tidyEnvironment(): Promise<Environment | undefined> {
 
 /**
  * Sources written for the other operating system (a platform-win/ or platform-mac/ directory, or a _win/_mac
- * suffix) are not in this host's compile database and include headers that only exist there, so clang-tidy
+ * suffix; _wasm files on every host) are not in this host's compile database and include headers that only exist there, so clang-tidy
  * cannot parse them. The other platform's CI job lints them; the skipped paths are printed.
  */
 const WINDOWS_ONLY_SOURCES = /(^|\/)platform-win\/|_win\.(cc|mm|h)$/u;
 const MAC_ONLY_SOURCES = /(^|\/)platform-mac\/|_mac\.(cc|mm|h)$/u;
 
-function otherPlatformPattern(platform: string): RegExp | undefined {
-  if (platform === "darwin") return WINDOWS_ONLY_SOURCES;
+/** The WebAssembly build's sources (engine/wasm, _wasm files) include the Emscripten port's webgpu.h and emscripten headers and are not in a native compile database; the CI wasm job compiles them. */
+const WASM_ONLY_SOURCES = /(^|\/)platform-wasm\/|_wasm\.(cc|h)$|(^|\/)engine\/wasm\/(src|include)\//u;
 
-  return platform === "win32" ? MAC_ONLY_SOURCES : undefined;
+function otherPlatformPattern(platform: string): RegExp {
+  if (platform === "darwin") return new RegExp(`${WINDOWS_ONLY_SOURCES.source}|${WASM_ONLY_SOURCES.source}`, "u");
+
+  return platform === "win32" ? new RegExp(`${MAC_ONLY_SOURCES.source}|${WASM_ONLY_SOURCES.source}`, "u") : WASM_ONLY_SOURCES;
 }
 
 type PlatformSplit = { readonly own: string[]; readonly other: string[] };
 
 function splitOtherPlatform(files: readonly string[]): PlatformSplit {
   const pattern = otherPlatformPattern(process.platform);
-  const other = pattern === undefined ? [] : files.filter((file) => pattern.test(file));
+  const other = files.filter((file) => pattern.test(file));
   const split: PlatformSplit = { own: files.filter((file) => !other.includes(file)), other };
 
   return split;

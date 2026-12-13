@@ -105,6 +105,14 @@ struct FontFile {
   std::uint32_t weight = 400;
 };
 
+/** A font already in memory (the web has no files to open) and the weight it stands for. */
+struct FontData {
+  std::vector<std::uint8_t> bytes;
+  std::uint32_t weight = 400;
+  /** Names the font in an error message. */
+  std::string label;
+};
+
 /**
  * Loads font files, shapes Latin text with HarfBuzz and rasterizes glyphs with FreeType into an
  * atlas (D-15). Hinting is off, so the same font and size give the same pixels on every platform.
@@ -143,6 +151,10 @@ class FontEngine {
    */
   static std::expected<FontEngine, std::string> load_family(
       std::span<const FontFile> files, std::uint32_t atlas_side = kDefaultAtlasSide);
+
+  /** Like load_family, from bytes the caller already has. Fails when the list is empty. */
+  static std::expected<FontEngine, std::string> load_family_from_memory(
+      std::vector<FontData> faces, std::uint32_t atlas_side = kDefaultAtlasSide);
 
   FontEngine(FontEngine&&) noexcept;
   FontEngine& operator=(FontEngine&&) noexcept;

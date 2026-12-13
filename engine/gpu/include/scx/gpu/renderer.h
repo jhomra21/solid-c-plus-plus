@@ -158,6 +158,16 @@ class Renderer {
    */
   std::expected<std::optional<Image>, std::string> render(const Scene& scene, bool capture);
 
+  /**
+   * Makes render(scene, true) start the readback and return at once instead of waiting for it
+   * (the web cannot block on a buffer mapping). The image is then taken with take_capture() after
+   * the event loop has run.
+   */
+  void defer_capture(bool deferred);
+
+  /** The deferred capture once its mapping has finished, or an empty optional while it has not. */
+  std::expected<std::optional<Image>, std::string> take_capture();
+
   /** The time split of the most recent render() call. */
   const RenderTiming& last_timing() const;
 

@@ -38,7 +38,20 @@ elseif(APPLE)
   add_library(scx::dawn ALIAS scx-dawn)
 endif()
 
-if(SCX_JS_BACKEND STREQUAL "v8")
+if(EMSCRIPTEN)
+  # emdawnwebgpu: the browser's WebGPU behind webgpu.h, from the same Dawn release as the native pin.
+  # The port is a Python file Emscripten reads at compile and link time; scx-wasm repeats the flag at link.
+  scx_dependency(emdawnwebgpu)
+  set(SCX_EMDAWN_PORT "--use-port=${scx_emdawnwebgpu_SOURCE_DIR}/emdawnwebgpu.port.py" CACHE INTERNAL "")
+  add_library(scx-dawn INTERFACE)
+  # The dependency scanner (emscan-deps) does not read --use-port, so the header's directory is also named.
+  target_include_directories(scx-dawn SYSTEM INTERFACE "${scx_emdawnwebgpu_SOURCE_DIR}/webgpu/include")
+  target_compile_options(scx-dawn INTERFACE "${SCX_EMDAWN_PORT}")
+  target_link_options(scx-dawn INTERFACE "${SCX_EMDAWN_PORT}")
+  add_library(scx::dawn ALIAS scx-dawn)
+endif()
+
+if(SCX_JS_BACKEND STREQUAL "v8" AND NOT EMSCRIPTEN)
   # V8: the monolith from this repository's release (D-28). The two defines are part of V8's ABI for the build in
   # args.gn (pointer compression in the shared cage, D-29); an embedder that leaves them out reads objects at the
   # wrong offsets. Only scx-js-v8 links this target, and the headers are SYSTEM so they stay out of our warnings.

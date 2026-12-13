@@ -106,6 +106,8 @@ struct FontEngine::Impl {
   std::uint64_t atlas_resets = 0;
 
   std::expected<void, std::string> add_face(const FontFile& file);
+  std::expected<void, std::string> add_bytes(std::vector<std::uint8_t> bytes, std::uint32_t weight,
+                                             const std::string& label);
   std::size_t face_index(std::uint32_t weight) const;
   std::expected<void, std::string> set_size(std::size_t index, float pixel_size) const;
   std::expected<CachedGlyph, std::string> glyph(std::size_t index, std::uint32_t id,
@@ -126,6 +128,12 @@ std::expected<void, std::string> FontEngine::Impl::add_face(const FontFile& file
 
   if (!bytes) return std::unexpected(bytes.error());
 
+  return add_bytes(std::move(*bytes), file.weight, file.path.string());
+}
+
+std::expected<void, std::string> FontEngine::Impl::add_bytes(std::vector<std::uint8_t> bytes,
+                                                             std::uint32_t weight,
+                                                             const std::string& label) {
   if (!library) {
     FT_Library raw_library = nullptr;
 
@@ -135,13 +143,13 @@ std::expected<void, std::string> FontEngine::Impl::add_face(const FontFile& file
 
   auto made = std::make_unique<Face>();
 
-  made->weight = file.weight;
-  made->bytes = std::move(*bytes);
+  made->weight = weight;
+  made->bytes = std::move(bytes);
   FT_Face raw_face = nullptr;
 
   if (FT_New_Memory_Face(library.get(), made->bytes.data(),
                          static_cast<FT_Long>(made->bytes.size()), 0, &raw_face) != 0) {
-    return std::unexpected("FreeType cannot parse the font " + file.path.string());
+    return std::unexpected("FreeType cannot parse the font " + label);
   }
 
   made->face.reset(raw_face);
@@ -263,6 +271,22 @@ std::expected<FontEngine, std::string> FontEngine::load_family(std::span<const F
 
   for (const FontFile& file : files) {
     if (auto done = impl->add_face(file); !done) return std::unexpected(done.error());
+  }
+
+  return FontEngine(std::move(impl));
+}
+
+std::expected<FontEngine, std::string> FontEngine::load_family_from_memory(
+    std::vector<FontData> faces, std::uint32_t atlas_side) {
+  if (faces.empty()) return std::unexpected("no font data given");
+
+  if (atlas_side == 0) return std::unexpected("the glyph atlas needs a positive size");
+  auto impl = std::make_unique<Impl>(atlas_side);
+
+  for (FontData& face : faces) {
+    if (auto done = impl->add_bytes(std::move(face.bytes), face.weight, face.label); !done) {
+      return std::unexpected(done.error());
+    }
   }
 
   return FontEngine(std::move(impl));

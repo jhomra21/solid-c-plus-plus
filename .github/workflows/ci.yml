@@ -124,3 +124,55 @@ jobs:
       - run: bun run typecheck
       - run: bun run test:lint-rules
       - run: bun run test:build
+
+  # The WebAssembly build (M4c, D-09) on one OS. Ubuntu has Chrome and no GPU: this job builds the module and runs the E2E
+  # cases that need no GPU (SCX_WASM_GPU=0). It cannot cover WebGPU rendering, the PNG comparison with native, the tree
+  # comparison with native (no native build here) or any timing; those run on the developer machine (engine/wasm/README.md).
+  wasm:
+    name: wasm (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2.2.0
+        with:
+          cmake-version: ${{ env.CMAKE_VERSION }}
+
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - run: bun install --frozen-lockfile
+
+      - name: Cache dependency downloads and emsdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/wasm-release/scx-downloads
+            build/emsdk
+          key: wasm-${{ hashFiles('deps.lock.json') }}
+
+      - run: bun run configure wasm-release
+      - run: bun run build wasm-release
+      - run: bun run web:build
+      - run: bun test tools/build/emsdk.test.ts
+
+      - name: E2E without a GPU
+        env:
+          SCX_WASM_GPU: "0"
+          SCX_WASM_HEADLESS: "1"
+          SCX_BROWSER_ARGS: "--no-sandbox"
+        run: bun test tools/e2e/wasm.test.ts
+
+      - name: Payload
+        run: cat artifacts/e2e/wasm/report.json
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-report
+          path: artifacts/e2e/wasm
+          if-no-files-found: ignore

@@ -1,4 +1,4 @@
-#include "device.h"
+#include "adapter.h"
 
 namespace scx::gpu {
 

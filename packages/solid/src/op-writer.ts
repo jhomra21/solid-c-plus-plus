@@ -1,5 +1,6 @@
 import { HEADER_WORDS, Opcode, PROTOCOL_MAGIC, PROTOCOL_VERSION } from "../../../schema/generated/schema.ts";
 
+import { opsView, stringsView } from "./host.ts";
 import type { Host } from "./host.ts";
 import { encodeUtf8, utf8Length } from "./utf8.ts";
 
@@ -119,8 +120,8 @@ export type StyleBits = readonly [prop: number, bits: number];
 export class OpWriter {
   private readonly host: Host;
   private readonly ids = new IdAllocator();
-  private words = new Uint32Array(0);
-  private strings = new Uint8Array(0);
+  private words: Uint32Array = new Uint32Array(0);
+  private strings: Uint8Array = new Uint8Array(0);
   private failure: WriteError = "none";
   private frameSeq = 0;
 
@@ -151,8 +152,8 @@ export class OpWriter {
       throw new Error(`the engine speaks op protocol ${buffers.version}, this writer ${PROTOCOL_VERSION}`);
     }
 
-    this.words = new Uint32Array(buffers.ops);
-    this.strings = new Uint8Array(buffers.strings);
+    this.words = opsView(buffers);
+    this.strings = stringsView(buffers);
 
     if (this.word(HEADER_MAGIC_WORD) !== PROTOCOL_MAGIC || this.word(HEADER_VERSION_WORD) !== PROTOCOL_VERSION) {
       throw new Error("the op buffer header is not an scx header");

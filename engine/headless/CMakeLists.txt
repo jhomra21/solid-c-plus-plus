@@ -5,6 +5,7 @@ target_link_libraries(scx-headless PUBLIC scx::core scx::tree scx::gpu scx::text
 target_compile_features(scx-headless PUBLIC cxx_std_23)
 scx_target_defaults(scx-headless)
 
+if(NOT EMSCRIPTEN)
 add_executable(scx-ops-replay ops_replay.cc)
 target_link_libraries(scx-ops-replay PRIVATE scx::headless scx::tree scx::text)
 target_compile_definitions(scx-ops-replay PRIVATE
@@ -12,4 +13,5 @@ target_compile_definitions(scx-ops-replay PRIVATE
 scx_target_defaults(scx-ops-replay)
 if(WIN32)
   scx_copy_d3d_runtime(scx-ops-replay)
+endif()
 endif()

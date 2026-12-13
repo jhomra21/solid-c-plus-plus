@@ -54,12 +54,13 @@ struct NativeInstance;
 
 /** What the GPU needs to create a surface. The pointers are owned by the window. */
 struct NativeHandle {
-  enum class Kind : std::uint8_t { kWin32, kCocoaView };
+  enum class Kind : std::uint8_t { kWin32, kCocoaView, kWebCanvas };
 
   Kind kind = Kind::kWin32;
   /** An HWND on Windows, an NSView on macOS. */
   NativeWindow* window = nullptr;
-  /** An HINSTANCE on Windows, unused on macOS. */
+  /** An HINSTANCE on Windows, unused on macOS. A web canvas is named by the GPU layer
+   * (#scx-canvas), so both are unused there. */
   NativeInstance* instance = nullptr;
 };
 

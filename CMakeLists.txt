@@ -35,6 +35,10 @@ function(scx_target_defaults target)
     target_compile_options(${target} PRIVATE /WX)
   else()
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    if(EMSCRIPTEN)
+      # The code leaves trailing fields of designated initializers to their defaults on purpose.
+      target_compile_options(${target} PRIVATE -Wno-missing-designated-field-initializers)
+    endif()
   endif()
 endfunction()
 
@@ -54,9 +58,20 @@ endif()
 
 add_subdirectory(third_party)
 add_subdirectory(engine/core)
-add_subdirectory(engine/image)
 add_subdirectory(engine/platform)
 add_subdirectory(engine/text)
+
+# The browser build (D-09): the engine library without the native window, the JS engines and the examples.
+# The page's JS plays the part of the JS engine, so only the tree, text, GPU and the wasm exports are built.
+if(EMSCRIPTEN)
+  add_subdirectory(engine/gpu)
+  add_subdirectory(engine/tree)
+  add_subdirectory(engine/headless)
+  add_subdirectory(engine/wasm)
+  return()
+endif()
+
+add_subdirectory(engine/image)
 add_subdirectory(examples/smoke)
 
 # Dawn, the window layer for the host platform, and the window example. Each platform layer defines

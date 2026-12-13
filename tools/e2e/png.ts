@@ -1,4 +1,4 @@
-import { inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 export type Image = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
 
@@ -100,4 +100,33 @@ export function pixelAt(image: Image, x: number, y: number): Pixel {
   const offset = (y * image.width + x) * BYTES_PER_PIXEL;
 
   return [image.rgba[offset] ?? 0, image.rgba[offset + 1] ?? 0, image.rgba[offset + 2] ?? 0, image.rgba[offset + 3] ?? 0];
+}
+
+function chunk(type: string, data: Uint8Array): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const head = Buffer.alloc(4);
+  const tail = Buffer.alloc(4);
+
+  head.writeUInt32BE(data.length);
+  tail.writeUInt32BE(crc32(body));
+
+  return Buffer.concat([head, body, tail]);
+}
+
+/** An 8-bit RGBA PNG of the image, for the artifacts a test writes. */
+export function encodePng(image: Image): Buffer {
+  const header = Buffer.alloc(13);
+  const stride = image.width * 4;
+  const raw = Buffer.alloc((stride + 1) * image.height);
+
+  header.writeUInt32BE(image.width, 0);
+  header.writeUInt32BE(image.height, 4);
+  header.writeUInt8(8, 8);
+  header.writeUInt8(6, 9);
+
+  for (let row = 0; row < image.height; row += 1) {
+    raw.set(image.rgba.subarray(row * stride, (row + 1) * stride), row * (stride + 1) + 1);
+  }
+
+  return Buffer.concat([Buffer.from(SIGNATURE), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array(0))]);
 }
