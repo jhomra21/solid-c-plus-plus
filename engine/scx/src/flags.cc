@@ -92,7 +92,7 @@ Applied set_scale(Flags& flags, std::string_view value) {
         "--scale expects a number above 0 and at most {}, not \"{}\"", kMaxScale, value));
   }
 
-  flags.scale = *scale;
+  flags.scale = scale;
 
   return {};
 }
@@ -179,10 +179,11 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
 });
 
 const FlagDef* find_flag(std::string_view name) {
-  const auto found =
-      std::ranges::find_if(kFlagTable, [name](const FlagDef& def) { return def.name == name; });
+  for (const FlagDef& def : kFlagTable) {
+    if (def.name == name) return &def;
+  }
 
-  return found == kFlagTable.end() ? nullptr : &*found;
+  return nullptr;
 }
 
 std::string known_scenes(const AppConfig& config) {
