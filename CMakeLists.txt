@@ -62,6 +62,13 @@ if(SCX_JS_BACKEND STREQUAL "jsc" AND NOT APPLE)
 endif()
 
 add_subdirectory(third_party)
+
+# macOS executables export only main. The V8 executables otherwise export about 47,000 symbols, and dyld spends about 25 ms
+# on that export trie and its weak binds at every launch (D-58). Nothing looks symbols up in the executable by name. Set after
+# third_party so only our own executables take it; CMAKE_EXE_LINKER_FLAGS never reaches libraries.
+if(APPLE)
+  string(APPEND CMAKE_EXE_LINKER_FLAGS " -Wl,-exported_symbols_list,${CMAKE_SOURCE_DIR}/cmake/macos-exports.txt")
+endif()
 add_subdirectory(engine/core)
 add_subdirectory(engine/platform)
 add_subdirectory(engine/text)

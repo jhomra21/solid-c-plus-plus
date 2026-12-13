@@ -64,6 +64,10 @@ clang-tidy skips sources written for the other operating system (`platform-win/`
 
 `SCX_GPU_ADAPTER=warp` (Windows only) makes `scx-hello-window` use the D3D12 software adapter. CI caches `build/<preset>/scx-downloads` keyed on the hash of `deps.lock.json`.
 
+## macOS export list (D-58)
+
+Every macOS executable is linked with `-Wl,-exported_symbols_list,cmake/macos-exports.txt`, which lists only `_main`. Without it the V8 executables export about 47,000 symbols, and dyld spends about 25 ms on their export trie and weak binds at each launch. The flag is added to `CMAKE_EXE_LINKER_FLAGS` in the top-level `CMakeLists.txt`, after `third_party`, so it reaches our executables and no library. Nothing in the repo looks up symbols in the executable by name (the one `dlsym` call, in `scx-bench-mac`, asks the system frameworks). If you add a plugin or callback that must be found by name, add its symbol to the list. Check with `nm -gU build/<preset>/bin/<exe>`: it prints only `_main`. A change to the list does not relink by itself; touch the executable's sources or delete it.
+
 ## CI and the macOS E2E
 
 CI builds, lints and runs `bun run test:e2e` on both runners. The macOS arm64 runner is a virtual machine with a paravirtualized Metal device: [actions/runner-images#14836](https://github.com/actions/runner-images/issues/14836) (October 2026) reports Metal workloads running cleanly on `macos-15` and `macos-26` arm64, and GitHub reproduced a related fault there (a process that exits with GPU work in flight can fault the shared GPU channel; the e2e run waits for its last frame's readback, so it does not do that). [#7085](https://github.com/actions/runner-images/issues/7085) (2023) closed "GPU passthrough (Metal)" as not possible, and is older than that report. There is no software adapter on macOS, so if a runner ever has no Metal device the job fails loudly with "no GPU adapter" instead of passing. Whether the runner can create the device was researched from those issues and not run: this change was not pushed to CI.
