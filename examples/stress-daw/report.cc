@@ -188,6 +188,33 @@ std::string stall_json(const Options& options, const Run& run) {
       options.stall_ms, at, freeze_ms, stalled_ms, js_ms, longest_other, resumed);
 }
 
+/** An acquire this long is not vsync back-pressure (one refresh is 8 to 17 ms). */
+constexpr double kSlowAcquireMs = 100.0;
+
+/**
+ * The slowest acquire over every frame drawn, warm-up included (the percentiles cover only the
+ * measured ones), with its index and its time since the first frame started, and the number of
+ * frames over kSlowAcquireMs.
+ */
+std::string acquire_all_json(const Run& run) {
+  const auto& all = run.records();
+
+  if (all.empty()) return "null";
+  const FrameRecord* worst = &all.front();
+  std::size_t slow = 0;
+
+  for (const FrameRecord& frame : all) {
+    if (frame.acquire_ns > worst->acquire_ns) worst = &frame;
+
+    if (static_cast<double>(frame.acquire_ns) / kNsPerMs > kSlowAcquireMs) ++slow;
+  }
+
+  return std::format(
+      R"({{"frames":{},"maxMs":{:.3f},"maxFrameIndex":{},"maxAtMsSinceFirstFrame":{:.3f},"overSlowThreshold":{},"slowThresholdMs":{:.0f}}})",
+      all.size(), static_cast<double>(worst->acquire_ns) / kNsPerMs, worst->index,
+      static_cast<double>(worst->start_ns - all.front().start_ns) / kNsPerMs, slow, kSlowAcquireMs);
+}
+
 std::string batch_json(const BatchResult* batch) {
   if (batch == nullptr) return "null";
 
@@ -289,7 +316,7 @@ std::string perf_json(const Options& options, const Stress& stress, const Run& r
       R"("measuredFrames":{},"repeatedPlayheadFrames":{},"errors":{},)"
       R"("observed":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f},"lowest":{:.1f}}},)"
       R"("extents":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f}}},)"
-      R"("jsEntries":{},"workDefinition":"{}","ms":{{{}}},"paint":{},"text":{},"batch":{},"stall":{}}})",
+      R"("jsEntries":{},"workDefinition":"{}","ms":{{{}}},"acquireAll":{},"paint":{},"text":{},"batch":{},"stall":{}}})",
       options.live ? "live" : "signals", stress.renderer().adapter().backend,
       stress.renderer().adapter().description, stress.renderer().upload_path(),
       stress.renderer().upload_slots(), stress.renderer().upload_busy_fallbacks(),
@@ -298,8 +325,8 @@ std::string perf_json(const Options& options, const Stress& stress, const Run& r
       frames.size(), repeated_frames(frames), stress.error_count(), seen.playhead, seen.scroll_x,
       seen.scroll_y, seen.lowest, stress.extents().playhead, stress.extents().scroll_x,
       stress.extents().scroll_y, entries_json(frames), kWorkDefinition, stages_json(frames),
-      paint_json(options, frames), text_json(options, stress, frames), batch_json(batch),
-      stall_json(options, run));
+      acquire_all_json(run), paint_json(options, frames), text_json(options, stress, frames),
+      batch_json(batch), stall_json(options, run));
 }
 
 }  // namespace scx::stress_daw

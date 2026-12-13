@@ -22,6 +22,8 @@ Flags: `--meters signals|live`, `--headless`, `--no-labels`, `--no-cull` (paint 
 
 **Windowed or headless?** The numbers that count are windowed: `--bench` without `--headless` draws to the real swap chain and times each frame from before the tick to after `present`, so Fifo/vsync is in it. `--headless` draws to an offscreen texture (no present, no vsync) on the same GPU; it is only for the E2E test and for a run with no display. The 8 s memory read goes through `tools/bench` (`bun run bench -- --exe ... --args --meters live`), which starts the windowed app and reads private working set and GPU memory from the Windows counters. `tools/bench` runs it for the memory rows only; frame timing is this program's own, because tools/bench measures launch and idle, not per-frame cost.
 
+perf.json's `acquireAll` covers every frame drawn, warm-up included (the percentiles cover only the measured ones): the slowest acquire, its frame index and time since the first frame, and the count over 100 ms. The 1 s Mac acquire stall of D-53 did not reproduce on 1dc9ea6 (19 windowed runs, none over 34 ms), so its cause is open.
+
 ## Ways this can fail
 
 Written before the code. "E2E" is `tools/e2e/stress-daw.test.ts`.
