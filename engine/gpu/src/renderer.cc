@@ -439,9 +439,12 @@ std::int64_t present_surface(const GpuDevice& gpu, std::chrono::steady_clock::ti
 /** SCX_TEST_LOSE_DEVICE=N: the device is lost at the start of frame N, as a GPU reset would. */
 void Renderer::Impl::lose_device_for_test() {
   if (lose_device_at == 0 || ++frames_started != lose_device_at) return;
+#ifndef __EMSCRIPTEN__
+  // emdawnwebgpu has no wgpuDeviceForceLoss: the hook does nothing in the browser.
   wgpuDeviceForceLoss(gpu.device.get(), WGPUDeviceLostReason_Unknown,
                       view_of("SCX_TEST_LOSE_DEVICE"));
   wgpuInstanceProcessEvents(gpu.instance.get());
+#endif
 }
 
 std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Scene& scene,
