@@ -461,3 +461,22 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **User's choice on the upload cost:** investigate Dawn's `WriteBuffer` cost now, starting with a mapped buffer ring in a bare Dawn loop to isolate it, then fix scx if it helps. Rejected: leaving it for Phase 4.
 - **Three drawables stay** (`SCX_MAX_DRAWABLES` stays off by default). With two, an unloaded frame waits about 15 ms for a drawable, so the app runs at 60 fps on a 120 Hz display (frame p50 16.4 ms against 8.0 ms). The saving is only 5 to 8 MB.
 - **Open:** every Mac windowed run shows one 1-second acquire stall per run, with either drawable count. Not investigated.
+
+**D-54. Per-frame data is written into mapped buffers on Metal.** (2026-12-13)
+- **What:** on Metal with unified memory, the renderer writes the viewport, rect and glyph data into one `Vertex|Uniform|MapWrite` buffer per frame slot, with no `wgpuQueueWriteBuffer`. Any blit encoder per frame costs about 72 MB of driver memory there; the cause is unknown. Rune hit the same Metal blit cost and removed it the same way: it writes idle Shared buffers in place (its changelog, `2026-12-09-metal-zero-blit-texture-uploads.md`, at 3b47d28). Windows and WASM keep `wgpuQueueWriteBuffer`.
+- **Unsafe API:** this needs Dawn's `BufferMapExtendedUsages`, an unsafe feature with no narrower alternative on Metal, so the macOS instance enables `allow_unsafe_apis`. No other unsafe API may be used. scx compiles only its own WGSL.
+- **Threading and failures:**
+  - The uploader belongs to the thread that submits, and only that thread pumps instance events. The slot flags are atomics.
+  - A lost device or a failed map fails the frame at once.
+  - When all 8 slots stay busy for 50 ms, that one frame uses `WriteBuffer` and is counted as `uploadBusyFallbacks`.
+  - The most recently used slot is preferred, and slots idle for 120 frames are dropped.
+- **Visibility:** the active path is reported as `upload_path` in the startup trace and `uploadPath` in perf.json. `bun run bench:mem-limit` fails on macOS unless it is `mapped`, and `SCX_MAPPED_UPLOAD=off` restores the old path.
+- **Results:** on the Mac, scx is 83 to 100 MB above a bare Metal window (the D-53 limit is 150 MB), and stress-daw `work` is unchanged. On Windows the path is unchanged: `work` 0.61/0.92/1.05 ms and private working set 91 MB.
+- **Reviewed by Fable.** Rejected:
+  - a staging ring with `CopyBufferToBuffer`, which still blits, as wgpu's `StagingBelt` does;
+  - the same path on D3D or WASM, where the feature is UMA-only or absent;
+  - failing the frame when every slot is busy, because headless CI frames outrun the runner's GPU.
+- **Follow-ups:**
+  - one `FrameBinding` type that both upload strategies return, so `draw_run` has no branch;
+  - measure whether requesting `CopySrc` only when capturing (Dawn then keeps `framebufferOnly`) lowers the footprint;
+  - find out whether the 72 MB is a one-time pool, by varying the drawable size and by stopping the blits after N frames.
