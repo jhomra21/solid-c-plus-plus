@@ -22,6 +22,11 @@ Objective-C and Objective-C++ (`.m`, `.mm`) are not parsed by tree-sitter-cpp, s
 | `no-runtime-type-inspection` | `typeid` and `dynamic_cast`. |
 | `no-accumulate-copy` | `std::accumulate` or `std::reduce` started from a container or string. |
 | `no-mocking-framework` | gmock includes and mock macros. |
+| `no-inline-assembly` | Inline assembly anywhere, and intrinsic headers outside `engine/simd/` (D-58 B). |
+| `require-perf-comment-for-hot-path-types` | `std::list`, `map`, `set`, `function`, `shared_ptr` in a hot-path file with no `PERF:` comment (D-58 E). |
+| `require-perf-comment-for-branch-hint` | `[[likely]]`, `[[unlikely]]`, `__builtin_expect` with no `PERF:` comment that cites a profile (D-58 G). |
+| `restrict-concurrency-primitives` | A thread, atomic or lock in a file that is not on the allow-list (D-58 H). |
+| `require-size-static-assert` | A struct in `engine/gpu/include/` with no `static_assert(sizeof(...) == N)` (D-58 D). |
 
 ### complexity
 
@@ -56,7 +61,7 @@ Reports the outermost named cast (`static_cast`, `const_cast`, `reinterpret_cast
 
 ### no-unknown-types
 
-Flags `void*` (any `const` or `volatile`, any depth) and `std::any` as a function parameter type, a function return type (leading or trailing), the target of `using` or `typedef`, and the mapped type of `std::map`, `std::unordered_map` and `std::flat_map`. The message names the position. `void*` inside a template argument (`std::vector<void*>`) or as a map key is allowed. A callback type such as `std::function<void(void*)>` is flagged, because its parameter is a parameter. Variables and members of type `void*` are not flagged.
+Flags `void*` (any `const` or `volatile`, any depth) and `std::any` as a function parameter type, a function return type (leading or trailing), the target of `using` or `typedef`, and the mapped type of `std::map`, `std::unordered_map` and `std::flat_map`. The message names the position. `void*` inside a template argument (`std::vector<void*>`) or as a map key is allowed. A callback type such as `std::function<void(void*)>` is flagged, because its parameter is a parameter. Variables and members of type `void*` are not flagged. The replaceable global `operator new`, `operator new[]`, `operator delete` and `operator delete[]` are not flagged either: the standard fixes their `void*` signatures (`examples/stress-daw/alloc/alloc_counter.cc` replaces them).
 
 ### no-runtime-type-inspection
 
@@ -69,6 +74,16 @@ Every `typeid` expression and every `dynamic_cast`.
 ### no-mocking-framework
 
 `#include` of `gmock/...`, and the identifiers `MOCK_METHOD`, `MOCK_METHODn`, `MOCK_CONST_METHOD*`, `EXPECT_CALL` and `ON_CALL`. Comments and strings are ignored.
+
+### The D-58 performance rules
+
+Five rules for D-58 (rules B, D, E, G and H; rule C is the `build-flags` step, see [tools/lint/README.md](../README.md#performance-rules-d-58)). They scan the text of the file with comments, strings and character literals blanked, so a name in a comment or a string is never a use. Each rule says its fix in its message.
+
+- **`no-inline-assembly`.** `asm`, `__asm`, `__asm__` and `_asm`, as a statement or a Microsoft `__asm { }` block, in any file. An assembler label (`void f() __asm__("_name");`, a declaration that renames a symbol and runs no code) is allowed; `engine/js-jsc/src/jsc_runtime_mac.cc` has one. Includes of the x86 `*intrin.h` family (`immintrin.h`, `xmmintrin.h`, `avx2intrin.h`, `intrin.h`), `arm_*.h` (`arm_neon.h`, `arm_sve.h`), `wasm_simd128.h` and `altivec.h` are reported unless the path is under `engine/simd/`. Assembly is banned under `engine/simd/` too; only the headers are allowed there. A compiler built-in used without its header is not seen.
+- **`require-perf-comment-for-hot-path-types`.** In the files of `HOT_PATH_FILES` (in the rule's source): the layout, decoder, document (op apply), op buffer, paint and tree files, the renderer, frame slots and pipelines, and the font engine, text cache and atlas. Each `std::list`, `std::map`, `std::set`, `std::function`, `std::shared_ptr`, `std::make_shared` and `std::allocate_shared` needs `PERF:` and a reason, in a comment on the same line or in the unbroken run of comment lines directly above it (a blank line or code ends the run). `std::unordered_map` and `std::unique_ptr` are not reported. A type alias that carries the comment covers the uses of the alias, which is the way to justify a name used many times. Add a new hot-path file to the list.
+- **`require-perf-comment-for-branch-hint`.** `[[likely]]`, `[[unlikely]]` (also `[[gnu::likely]]` and `[[clang::unlikely]]`), `__builtin_expect`, `__builtin_expect_with_probability` and `__builtin_unpredictable`. The `PERF:` comment, placed as above, must contain the word "profile" or a path under `artifacts/`.
+- **`restrict-concurrency-primitives`.** `std::thread`, `jthread`, `async`, `atomic` (and `atomic_flag`, `atomic_ref`, the fences), the mutex family, `condition_variable`, semaphores, `latch` and `barrier` are reported in any file that is not in `CONCURRENCY_ALLOW_LIST`. Each entry there names the decision that allowed it. Adding a file takes a decision in `docs/decisions.md` first. Locks like `std::scoped_lock` and `std::this_thread` are not listed: they need a mutex or are not a new thread. Platform calls (`pthread_create`, `CreateThread`, `dispatch_async`) are not seen; no file uses them today.
+- **`require-size-static-assert`.** In files under `engine/gpu/include/`, each `struct` that has a body needs `static_assert(sizeof(Name) == N)` in the same file (the name may be qualified). A struct is not asked for one when a field has a type whose size differs between Windows, macOS and WebAssembly: a library type other than the fixed-width integers (`std::string`, `std::vector`), a pointer or reference, `size_t`, `long`, `wchar_t`, or `auto`. `class` is not checked. A struct with such a field and no static_assert today: `Scene`, `AdapterInfo`, `Image`.
 
 ## JS rule to C++ mapping
 
@@ -91,4 +106,4 @@ C++ has no equivalent, so these JS rules have no C++ rule: `no-reflect-apply`, `
 
 ## Tests
 
-`bun run test:lint-rules` runs the real CLI as a subprocess on the fixtures and compares its output exactly. Each rule has a directory under `fixtures/` with C++ inputs and an `expected.txt`. The fixtures were written first and cover the false positives as well: nested lambdas, `else if` chains, macros, templates, comments between statements, a `switch` with 15 cases, chained and parenthesized casts, and `void*` inside templates. For the spacing rule there is also an expected `--fix` result (`input.fixed.cpp`), a check that a second `--fix` changes nothing, and the clang-format round trip. `fixtures/` is excluded from the lint run.
+`bun run test:lint-rules` runs the real CLI as a subprocess on the fixtures and compares its output exactly. Each rule has a directory under `fixtures/` with C++ inputs and an `expected.txt`. The fixtures were written first and cover the false positives as well: nested lambdas, `else if` chains, macros, templates, comments between statements, a `switch` with 15 cases, chained and parenthesized casts, and `void*` inside templates. For the spacing rule there is also an expected `--fix` result (`input.fixed.cpp`), a check that a second `--fix` changes nothing, and the clang-format round trip. `fixtures/` is excluded from the lint run. The D-58 rules depend on the path of the file, so their fixtures are small trees (`fixtures/<rule>/engine/gpu/src/renderer.cc`) and the test runs the CLI inside the rule's directory, where a path like `engine/tree/src/layout.cc` is the repository-relative one.

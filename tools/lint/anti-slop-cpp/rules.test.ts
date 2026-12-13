@@ -21,6 +21,11 @@ const CASES: readonly FixtureCase[] = [
   { rule: "no-runtime-type-inspection", files: ["input.cpp"] },
   { rule: "no-accumulate-copy", files: ["input.cpp"] },
   { rule: "no-mocking-framework", files: ["input.cpp"] },
+  { rule: "no-inline-assembly", files: ["input.cpp", "engine/simd/kernel.cpp", "engine/simd_not/other.cpp"] },
+  { rule: "require-perf-comment-for-hot-path-types", files: ["engine/tree/src/layout.cc", "engine/text/src/text_cache.h", "engine/tree/src/not_hot.cc"] },
+  { rule: "require-perf-comment-for-branch-hint", files: ["input.cpp"] },
+  { rule: "restrict-concurrency-primitives", files: ["input.cpp", "engine/gpu/src/renderer.cc", "engine/gpu/src/renderer_new.cc"] },
+  { rule: "require-size-static-assert", files: ["engine/gpu/include/scx/gpu/layouts.h", "engine/tree/layouts.h"] },
 ];
 
 async function runCli(cwd: string, args: readonly string[]): Promise<CliResult> {

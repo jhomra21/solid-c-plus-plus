@@ -5,6 +5,7 @@
 #include <chrono>
 #include <string_view>
 
+#include "alloc/alloc_counter.h"
 #include "scx/core/color.h"
 #include "scx/core/nth.h"
 #include "scx/core/startup_trace.h"
@@ -188,6 +189,7 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   FrameRecord& record = result.record;
 
   const text::TextCacheStats text_before = font_.cache_stats();
+  const std::uint64_t allocs_before = allocation_count();
 
   record.index = frames_;
   record.start_ns = now_ns();
@@ -205,6 +207,7 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   });
 
   record.end_ns = now_ns();
+  record.allocs = allocation_count() - allocs_before;
 
   if (!drawn) return std::unexpected(drawn.error());
   const headless::FrameTimes& times = frames_renderer_.last_times();

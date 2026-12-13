@@ -1,0 +1,14 @@
+input.cpp:1:1  anti-slop-cpp(no-inline-assembly): Intrinsic headers are allowed only in engine/simd/ (D-58 B).
+input.cpp:2:1  anti-slop-cpp(no-inline-assembly): Intrinsic headers are allowed only in engine/simd/ (D-58 B).
+input.cpp:3:1  anti-slop-cpp(no-inline-assembly): Intrinsic headers are allowed only in engine/simd/ (D-58 B).
+input.cpp:4:1  anti-slop-cpp(no-inline-assembly): Intrinsic headers are allowed only in engine/simd/ (D-58 B).
+input.cpp:5:1  anti-slop-cpp(no-inline-assembly): Intrinsic headers are allowed only in engine/simd/ (D-58 B).
+input.cpp:6:1  anti-slop-cpp(no-inline-assembly): Intrinsic headers are allowed only in engine/simd/ (D-58 B).
+input.cpp:18:3  anti-slop-cpp(no-inline-assembly): Inline assembly (`asm`) is banned (D-58 B). Use portable C++, or an intrinsic in engine/simd/ with a scalar reference.
+input.cpp:19:3  anti-slop-cpp(no-inline-assembly): Inline assembly (`asm`) is banned (D-58 B). Use portable C++, or an intrinsic in engine/simd/ with a scalar reference.
+input.cpp:20:3  anti-slop-cpp(no-inline-assembly): Inline assembly (`__asm__`) is banned (D-58 B). Use portable C++, or an intrinsic in engine/simd/ with a scalar reference.
+input.cpp:21:3  anti-slop-cpp(no-inline-assembly): Inline assembly (`__asm`) is banned (D-58 B). Use portable C++, or an intrinsic in engine/simd/ with a scalar reference.
+input.cpp:22:3  anti-slop-cpp(no-inline-assembly): Inline assembly (`_asm`) is banned (D-58 B). Use portable C++, or an intrinsic in engine/simd/ with a scalar reference.
+input.cpp:25:1  anti-slop-cpp(no-inline-assembly): Inline assembly (`asm`) is banned (D-58 B). Use portable C++, or an intrinsic in engine/simd/ with a scalar reference.
+engine/simd/kernel.cpp:5:3  anti-slop-cpp(no-inline-assembly): Inline assembly (`asm`) is banned (D-58 B). Use portable C++, or an intrinsic in engine/simd/ with a scalar reference.
+engine/simd_not/other.cpp:1:1  anti-slop-cpp(no-inline-assembly): Intrinsic headers are allowed only in engine/simd/ (D-58 B).

@@ -41,6 +41,8 @@ struct FrameRecord {
   /** The cache's size at the end of the frame. */
   std::uint64_t text_bytes = 0;
   std::uint64_t text_entries = 0;
+  /** Calls to operator new on the frame thread during the frame (alloc_counter.h). */
+  std::uint64_t allocs = 0;
   /** Entries into the JS engine during the frame. */
   std::uint64_t js_entries = 0;
   /** The first meter slot and the playhead slot as the frame drew them. */

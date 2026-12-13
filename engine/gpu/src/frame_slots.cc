@@ -25,17 +25,26 @@ std::uint64_t aligned(std::uint64_t bytes) {
   return (bytes + kSectionAlignment - 1) / kSectionAlignment * kSectionAlignment;
 }
 
+// PERF: shared ownership is the point. A map callback can run after its slot, or the renderer, is
+// gone and must keep the flags alive. The cost is one heap cell per map_again call, once per frame
+// on Metal.
+using SharedSlotState = std::shared_ptr<SlotState>;
+
+SharedSlotState make_slot_state() {
+  // PERF: see SharedSlotState; this runs when a slot gets a new buffer, not per frame.
+  return std::make_shared<SlotState>();
+}
+
 void map_again(const FrameSlot& slot) {
   // The callback owns one reference to the state, so it is safe even if the renderer is gone first.
-  auto* state = new std::shared_ptr<SlotState>(slot.state);
+  auto* state = new SharedSlotState(slot.state);
 
   const WGPUBufferMapCallbackInfo callback{
       .mode = WGPUCallbackMode_AllowProcessEvents,
       .callback =
           [](WGPUMapAsyncStatus status, WGPUStringView /*message*/, auto* user1, auto* /*user2*/) {
             // SAFETY: userdata1 is the heap shared_ptr made above; this is its one and only call.
-            const std::unique_ptr<std::shared_ptr<SlotState>> owner(
-                static_cast<std::shared_ptr<SlotState>*>(user1));
+            const std::unique_ptr<SharedSlotState> owner(static_cast<SharedSlotState*>(user1));
             SlotState& slot_state = **owner;
 
             if (status == WGPUMapAsyncStatus_Success) {
@@ -79,7 +88,7 @@ void reset_failed(FrameSlot& slot) {
   slot.capacity = 0;
   slot.rect_group.reset();
   slot.glyph_group.reset();
-  slot.state = std::make_shared<SlotState>();
+  slot.state = make_slot_state();
 }
 
 }  // namespace
@@ -96,7 +105,7 @@ void FrameSlots::replace_buffer(const GpuDevice& gpu, FrameSlot& slot, std::uint
   slot.rect_group.reset();
   slot.glyph_group.reset();
   slot.atlas_generation = 0;
-  slot.state = std::make_shared<SlotState>();
+  slot.state = make_slot_state();
 }
 
 /** A lost device or a failed map cannot recover by waiting, so the frame fails at once. */

@@ -22,6 +22,10 @@ struct RectInstance {
   Color color;
 };
 
+// Rect 16 + radius 4 + Color 16, all 4-byte floats, so no padding. renderer.cc packs it into 12
+// floats (pipelines.h kInstanceStride); a new field changes this number and that packing.
+static_assert(sizeof(RectInstance) == 36);
+
 /**
  * A textured quad reading the glyph atlas as coverage, tinted by `color`. Each pixel reads the
  * atlas texel under its center, with no filter, so a glyph's pixels do not depend on its place in
@@ -34,6 +38,10 @@ struct GlyphInstance {
   Color color;
 };
 
+// rect 16 + uv 16 + Color 16, no padding: the same 48 bytes as pipelines.h kInstanceStride, which
+// is the 12 floats renderer.cc packs for a glyph.
+static_assert(sizeof(GlyphInstance) == 48);
+
 enum class DrawKind : std::uint8_t { kRects, kGlyphs };
 
 /** A slice of one instance list. Runs are drawn in order, so rects and glyphs can interleave. */
@@ -42,6 +50,10 @@ struct DrawRun {
   std::uint32_t first = 0;
   std::uint32_t count = 0;
 };
+
+// kind 1 + 3 bytes of padding to align first, then first 4 and count 4. Put a new 1-byte field
+// after `kind` to use the padding.
+static_assert(sizeof(DrawRun) == 12);
 
 /** Everything one frame draws. It is engine-owned data: painting reads nothing else (D-23). */
 struct Scene {
@@ -82,6 +94,9 @@ struct GpuOptions {
   bool background = true;
 };
 
+// Three 1-byte fields, no padding.
+static_assert(sizeof(GpuOptions) == 3);
+
 /** Which adapter Dawn gave us. */
 struct AdapterInfo {
   std::string description;
@@ -109,6 +124,9 @@ struct RenderTiming {
   /** The present call. */
   std::int64_t present_ns = 0;
 };
+
+// Four 8-byte fields, no padding.
+static_assert(sizeof(RenderTiming) == 32);
 
 /** Tightly packed RGBA8, row 0 at the top, no row padding. */
 struct Image {

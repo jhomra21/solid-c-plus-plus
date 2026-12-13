@@ -66,6 +66,7 @@ class Document final : public ChunkSink {
    * Called after each applied batch that changed something, on the thread that applied it. The
    * owner of the window invalidates it here, so a tree change always gets a frame. A batch that
    * holds only a COMMIT, or none that ran, does not call it.
+   * PERF: std::function is fine here: one indirect call per applied batch, never per op.
    */
   void set_change_listener(std::function<void()> listener) {
     change_listener_ = std::move(listener);
@@ -88,6 +89,7 @@ class Document final : public ChunkSink {
   Layout layout_;
   std::vector<Chunk> chunks_;
   Rejection chunk_error_;
+  // PERF: called once per applied batch (see set_change_listener), not per op.
   std::function<void()> change_listener_;
 };
 

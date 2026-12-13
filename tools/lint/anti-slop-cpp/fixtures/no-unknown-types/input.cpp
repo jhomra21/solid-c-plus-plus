@@ -43,3 +43,13 @@ int ok_body(int a) {
   std::any local_any;
   return a;
 }
+
+void* operator new(std::size_t size);
+void* operator new[](std::size_t size);
+void operator delete(void* block) noexcept;
+void operator delete[](void* block, std::size_t size) noexcept;
+void* operator()(void* p);
+void* operator+(void* p);
+void* new_helper(void* p);
+
+void* operator new(std::size_t size) { return nullptr; }

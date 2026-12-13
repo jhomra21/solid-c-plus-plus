@@ -54,7 +54,11 @@ struct FrameSlot {
   BindGroupHandle glyph_group;
   std::uint64_t atlas_generation = 0;
   std::uint64_t last_used = 0;
-  /** Each map callback owns one reference, so it outlives the slot and the renderer safely. */
+  /**
+   * Each map callback owns one reference, so it outlives the slot and the renderer safely.
+   * PERF: shared ownership is the point (see map_again in frame_slots.cc); this one is made once
+   * per slot, not per frame.
+   */
   std::shared_ptr<SlotState> state = std::make_shared<SlotState>();
 };
 

@@ -69,6 +69,9 @@ class TextCache {
   TextCacheStats stats() const;
 
  private:
+  // PERF: the LRU moves an entry to the front on every hit with an O(1) splice, and both lookup
+  // tables and every caller hold pointers or iterators into it that must survive that move. A
+  // vector or deque would invalidate them.
   using Lines = std::list<CachedLine>;
 
   void touch(Lines::iterator entry);

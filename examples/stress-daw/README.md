@@ -24,6 +24,24 @@ Flags: `--meters signals|live`, `--headless`, `--no-labels`, `--no-cull` (paint 
 
 perf.json's `acquireAll` covers every frame drawn, warm-up included (the percentiles cover only the measured ones): the slowest acquire, its frame index and time since the first frame, and the count over 100 ms. The 1 s Mac acquire stall of D-53 did not reproduce on 1dc9ea6 (19 windowed runs, none over 34 ms), so its cause is open.
 
+## Allocations per frame (D-58 F)
+
+`perf.json` has `allocsPerFrame`: how many times the frame thread called `operator new` during each measured frame, as `all`, `firstQuarter` and `lastQuarter` summaries (count, p50, p95, p99, max, mean). The quarters are the first and last quarter of the measured frames, after the warm-up.
+
+**How it is counted.** `alloc/alloc_counter.cc` replaces the global `operator new` and `operator delete` (all forms, including the aligned ones) with `malloc` and `free` and a thread-local counter. It is compiled into `scx-stress-daw` only (and has its own `.clang-tidy` in `alloc/`, which turns off `cppcoreguidelines-no-malloc` and the parameter-name check for those two files, each with its reason), so the engine libraries (tree, text, GPU, JS host, V8) are counted exactly as they ship, and no other executable changes. A frame's count is the difference of the counter before the tick and after the draw call returns, on the thread that runs the frame. Not counted: allocations on other threads (the GPU startup worker, Dawn's and the driver's threads), `malloc` called directly, and work after `draw` returns (filling the frame record, which is reserved up front). The count includes JS: V8's own `new` calls in the signals variant.
+
+**What the E2E checks.** `tools/e2e/stress-daw.test.ts` runs 100 warm-up and 400 measured frames headless in each variant and asserts that the counter counts something and that the last quarter's p50 and mean are no more than 5% (plus 1) above the first quarter's. A frame that makes a buffer anew, a container that is never cleared, or a leak makes more allocations the longer it runs, and fails that. A mutation that added `frame_index / 20` allocations to each frame moved the live variant's quarter means from 101.3 to 116.3, past the limit. A constant waste, however large, is not caught: the check is that the count does not grow. The numbers below are the record of the constant part.
+
+**Numbers** (Windows 11, `win-debug`, the default preset, V8, seed 1, 300 warm-up and 600 measured frames, per frame):
+
+| Run | p50 | p95 | p99 | max | first quarter p50 / mean | last quarter p50 / mean |
+| --- | --- | --- | --- | --- | --- | --- |
+| live, headless | 97 | 97 | 97 | 97 | 97 / 94.32 | 97 / 94.28 |
+| signals, headless | 239 | 240 | 275 | 441 | 239 / 238.24 | 239 / 237.82 |
+| live, windowed (Fifo) | 98 | 98 | 98 | 98 | 98 / 93.47 | 98 / 93.53 |
+
+The live variant never calls JS on a frame, so its 97 to 98 allocations per frame are the engine's: apply, layout, paint, record and submit. The signals variant adds about 140: the JS call each frame and the ops it writes. The live variant's mean is a little under its p50, so a few frames allocate slightly fewer than the usual 97; their cause was not looked into. On macOS the mapped upload (D-54) adds one `new` per frame in `map_again` (frame_slots.cc); that path does not run on Windows. These counts are not yet reduced by any change; they are the baseline for the first-layout work in D-58.
+
 ## Ways this can fail
 
 Written before the code. "E2E" is `tools/e2e/stress-daw.test.ts`.
@@ -72,6 +90,15 @@ Added with whole-subtree culling (cached subtree bounds). "Text E2E" is `tools/e
 | 30 | **Cost of keeping bounds**: recomputing per frame would cost more than the walk it saves. | Bounds are made lazily, only on a cleared path, children first. Live-slot values and `fill_level` change nothing in them and clear nothing. perf.json `paint` and `work` show the cost. |
 | 31 | **A change of scale** reuses bounds made at another scale. | Bounds store their scale; a different scale makes them again. stress-daw E2E: `--rescale-after` (item 16) equals a fresh process. |
 | 32 | **Counters lie**: `visited` dropping reads as a regression, or skipped nodes go uncounted. | perf.json has `skipped` (subtrees skipped whole) and `skippedNodes`; E2E: `visited + skippedNodes` is the `--no-cull` `visited`, and `--no-cull` skips none. |
+Added with the allocation count (D-58 F). "E2E" is `tools/e2e/stress-daw.test.ts`.
+
+| # | Failure | Check or reason |
+| --- | --- | --- |
+| 33 | **A frame allocates more the longer the run goes** (a buffer made again each frame, a container never cleared, a leak). | E2E: last quarter of the measured frames is no more than 5% (plus 1) above the first quarter, in both variants. Shown to fail with an added per-frame allocation that grows with the frame index. |
+| 34 | **The counter counts nothing** (the replaced `operator new` is not the one linked). | E2E: the p50 allocations per frame is above 0. |
+| 35 | **The counter changes what it measures** (time spent counting, or a slower allocator than the default). | The count is one add to a thread-local. The storage is `malloc`, which is what the default `operator new` calls on the MSVC runtime. Not measured: the `work` time with and without the counter. |
+| 36 | **Allocations on other threads are missed.** | Counted on the frame thread only, by design (a count that mixes threads is not repeatable). The GPU worker finishes before the first frame. Not counted: Dawn's and the driver's threads. |
+
 ## Results
 
 Windows 11, AMD Ryzen 9 9900X, NVIDIA RTX 5070 Ti (D3D11, discrete), V8 16.0.141.13, `win-release`, master 050d008 plus the D-46 change (uncommitted when measured), seed 1. Windowed runs: 1440x900 pt window at 120 dpi, surface 1800x1125 px (scale 1.25). 2,000 measured frames after 300 warm-up. Times are ms, p50 / p95 / p99.

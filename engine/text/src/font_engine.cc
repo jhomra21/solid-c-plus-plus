@@ -96,6 +96,9 @@ struct FontEngine::Impl {
   std::vector<std::unique_ptr<Face>> faces;
   Atlas atlas;
   std::uint32_t atlas_side;
+  // PERF: no profile backs this choice. It is looked up once per glyph when a line's quads are made
+  // (a cached line keeps them), not per frame; a flat hash map is the change if a profile of the
+  // first layout shows these lookups.
   std::map<GlyphKey, CachedGlyph> glyphs;
   TextCache lines{FontEngine::kDefaultTextCacheBytes};
   /** Moves on when cached glyph quads stop being trustworthy; starts at 1 so 0 means "none". */

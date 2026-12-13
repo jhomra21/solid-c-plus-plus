@@ -5,6 +5,8 @@ import { EMSDK_DIRECTORY } from "../build/emsdk.ts";
 import { msvcEnvironment } from "../build/msvc.ts";
 import { LLVM_BIN_ENV, requireLlvmTool } from "./llvm.ts";
 
+import { checkBuildFlags } from "./build-flags.ts";
+
 import type { Environment } from "../build/msvc.ts";
 import type { LlvmTool } from "./llvm.ts";
 
@@ -66,6 +68,11 @@ export function antiSlopCppStep(fix: boolean, files: readonly string[]): Step {
     name: "anti-slop-cpp",
     run: async () => (files.length === 0 ? NO_CPP : runInChunks([process.execPath, CLI, ...(fix ? ["--fix"] : [])], files)),
   };
+}
+
+/** D-58 C: no fast-math flag in CMakeLists.txt, cmake/ or the presets. */
+export function buildFlagsStep(): Step {
+  return { name: "build-flags", run: () => checkBuildFlags() };
 }
 
 export function clangFormatStep(fix: boolean, files: readonly string[]): Step {

@@ -1,3 +1,5 @@
+import { lineOfIndex } from "./lines.ts";
+
 import type { CppNode, Diagnostic, SourceFile } from "./types.ts";
 
 /** One-based line and column of the start of a node. */
@@ -5,6 +7,13 @@ export function diagnosticAt(rule: string, node: CppNode, message: string): Diag
   const { start } = node.range();
 
   return { line: start.line + 1, column: start.column + 1, rule, message };
+}
+
+/** A diagnostic at a character index of the file text, for rules that scan text. */
+export function diagnosticAtIndex(file: SourceFile, rule: string, index: number, message: string): Diagnostic {
+  const line = lineOfIndex(file, index);
+
+  return { line: line + 1, column: index - (file.lineStarts[line] ?? 0) + 1, rule, message };
 }
 
 export function nodesOfKind(file: SourceFile, kinds: ReadonlySet<string>): CppNode[] {

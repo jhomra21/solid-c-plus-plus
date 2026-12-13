@@ -1,0 +1,10 @@
+# The replacement operator new and delete of alloc_counter.cc, which this directory holds alone (D-58 F).
+InheritParentConfig: true
+Checks: >
+  -cppcoreguidelines-no-malloc,
+  -readability-inconsistent-declaration-parameter-name
+
+# Disabled for this directory only, one reason each:
+#  cppcoreguidelines-no-malloc                  A replacement operator new has to get its memory from malloc: it cannot call itself.
+#  readability-inconsistent-declaration-parameter-name  The toolchain's <new> names the parameters _Size and _Block (MSVC) or __sz (libc++),
+#                                               which are reserved identifiers that the naming and reserved-identifier checks reject.

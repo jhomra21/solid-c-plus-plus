@@ -1,5 +1,5 @@
 import { listCppFiles } from "./files.ts";
-import { antiSlopCppStep, clangFormatStep, clangTidyStep, oxlintStep, wasmClangTidyStep } from "./steps.ts";
+import { antiSlopCppStep, buildFlagsStep, clangFormatStep, clangTidyStep, oxlintStep, wasmClangTidyStep } from "./steps.ts";
 
 import type { Step, StepOutcome } from "./steps.ts";
 
@@ -18,7 +18,7 @@ function parseOptions(argv: readonly string[]): Options {
 function cppSteps(fix: boolean, files: readonly string[]): Step[] {
   const steps = [antiSlopCppStep(fix, files), clangFormatStep(fix, files)];
 
-  return fix ? steps : [...steps, clangTidyStep(files), wasmClangTidyStep(files)];
+  return fix ? steps : [...steps, buildFlagsStep(), clangTidyStep(files), wasmClangTidyStep(files)];
 }
 
 async function buildSteps(options: Options): Promise<Step[]> {

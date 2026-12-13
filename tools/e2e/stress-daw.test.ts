@@ -55,6 +55,12 @@
  * 20. Every slot stays busy -> SCX_TEST_HOLD_SLOTS=1 never maps a slot again; after 50 ms each frame goes through wgpuQueueWriteBuffer, the
  *     picture equals the unheld one, and perf.json counts the fallbacks (uploadBusyFallbacks) instead of failing or waiting 20 s.
  * 21. A burst keeps the whole ring -> the slot count in perf.json stays within 1 to 8 over a 460-frame run.
+ *
+ * Added with the per-frame allocation count (D-58 F):
+ * 22. A frame allocates more and more as it runs (a buffer that is made again, a container that is never cleared, a leak) -> the
+ *     operator new calls per frame (alloc_counter.cc, in perf.json as allocsPerFrame) of the last quarter of the measured frames are no
+ *     more than those of the first quarter, in both variants, after 100 warm-up frames.
+ * 23. The counter counts nothing (the replaced operator new is not the one linked) -> a measured frame has at least one allocation.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -123,6 +129,12 @@ function perfOf(result: Run, path: string): Perf {
 }
 
 type Counts = { readonly count: number; readonly p50: number; readonly max: number };
+
+type AllocPerf = Perf & {
+  readonly allocsPerFrame: { readonly counter: string; readonly all: AllocSummary; readonly firstQuarter: AllocSummary; readonly lastQuarter: AllocSummary };
+};
+
+type AllocSummary = Counts & { readonly mean: number };
 
 type CullPerf = Perf & {
   readonly workDefinition: string;
@@ -449,6 +461,29 @@ describe("culling and the text cache on the stress scene (D-46)", () => {
     expect(perf.workDefinition).toContain("vsync");
     expect(perf.ms["work"]?.p50 ?? Infinity).toBeLessThanOrEqual(perf.ms["frame"]?.p50 ?? 0);
   }, TIMEOUT_MS);
+});
+
+describe("allocations per frame (D-58 F)", () => {
+  const FRAMES = 400;
+  // Allocations of the warm-up fill the caches (text, glyph atlas, the buffers that grow to their size), so they are not measured.
+  const WARMUP = 100;
+
+  describe.each(VARIANTS)("the %s variant", (variant) => {
+    test("a frame at the end of the run allocates no more than one at the start", async () => {
+      const out = join(ARTIFACT_DIR, `allocs-${variant}-perf.json`);
+      const result = await run(["--headless", "--meters", variant, "--bench", "--bench-frames", String(FRAMES), "--warmup", String(WARMUP), "--no-batch-bench", "--perf-out", out]);
+      // SAFETY: perfOf returns the perf.json this program wrote, whose allocsPerFrame is the object AllocPerf lists (report.cc, allocs_json).
+      const { allocsPerFrame: allocs } = perfOf(result, out) as AllocPerf;
+
+      expect(allocs.all.count).toBe(FRAMES);
+      expect(allocs.firstQuarter.count).toBe(FRAMES / 4);
+      expect(allocs.lastQuarter.count).toBe(FRAMES / 4);
+      expect(allocs.all.p50, "the counter counts nothing").toBeGreaterThan(0);
+      // Equal in practice (the live variant makes 97 every frame); the margin only keeps a stray cache miss from failing a run.
+      expect(allocs.lastQuarter.p50).toBeLessThanOrEqual(allocs.firstQuarter.p50 * 1.05 + 1);
+      expect(allocs.lastQuarter.mean).toBeLessThanOrEqual(allocs.firstQuarter.mean * 1.05 + 1);
+    }, TIMEOUT_MS);
+  });
 });
 
 describe("per-frame upload path (D-53)", () => {

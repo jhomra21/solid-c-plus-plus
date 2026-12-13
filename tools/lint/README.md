@@ -4,13 +4,13 @@
 
 | Command | What it runs |
 | --- | --- |
-| `bun run lint` | Oxlint, anti-slop-cpp, clang-format `--dry-run --Werror`, clang-tidy |
+| `bun run lint` | Oxlint, anti-slop-cpp, clang-format `--dry-run --Werror`, build-flags, clang-tidy |
 | `bun run lint:js` | Oxlint only |
-| `bun run lint:cpp` | anti-slop-cpp, clang-format, clang-tidy, clang-tidy (wasm) |
+| `bun run lint:cpp` | anti-slop-cpp, clang-format, build-flags, clang-tidy, clang-tidy (wasm) |
 | `bun run lint:wasm` | clang-tidy on the WebAssembly sources only (see [WebAssembly sources](#webassembly-sources)) |
 | `bun run lint:fix` | `oxlint --fix`, `anti-slop-cpp --fix`, `clang-format -i` |
 | `bun run typecheck` | `tsc` over `tools/lint/**/*.ts` |
-| `bun run test:lint-rules` | The fixture tests of anti-slop-cpp |
+| `bun run test:lint-rules` | The fixture tests of anti-slop-cpp, and the tests of the build-flags step |
 
 The runner is `tools/lint/run.ts`.
 
@@ -27,6 +27,45 @@ The runner is `tools/lint/run.ts`.
 ## C++ files
 
 The files are the output of `git ls-files -co --exclude-standard` with the extensions `.h .hh .hpp .hxx .c .cc .cpp .cxx .mm .m`. Paths under `node_modules/`, `build/`, `third_party/`, `tools/oxlint/anti-slop/` and `tools/lint/anti-slop-cpp/fixtures/` are skipped. With no C++ files the C++ steps pass and print "no C++ files". anti-slop-cpp skips `.m` and `.mm`; the two LLVM tools do not.
+
+## Performance rules (D-58)
+
+D-58 accepted nine performance rules. A, F and I are about how a number is measured and are checked in review or by the stress-daw E2E. B, C, D, E, G and H are enforced here. Rules B, D, E, G and H are anti-slop-cpp rules (their details are in the [anti-slop-cpp README](anti-slop-cpp/README.md#the-d-58-performance-rules)); C is its own step. All of them run in `bun run lint` and `bun run lint:cpp`, and fail it.
+
+| D-58 rule | Enforced by | What fails |
+| --- | --- | --- |
+| B. No inline assembly; intrinsics only in `engine/simd/` | `no-inline-assembly` | `asm`, `__asm`, `__asm__` anywhere (also in `engine/simd/`), or an intrinsic header (`immintrin.h`, `xmmintrin.h`, `arm_neon.h`, `wasm_simd128.h`, ...) outside `engine/simd/`. A symbol-renaming asm label is not inline assembly. |
+| C. No fast-math | `build-flags` step (`tools/lint/build-flags.ts`) | `-ffast-math`, `-Ofast`, `/fp:fast`, `-ffp-contract=fast`, `-funsafe-math-optimizations`, and also `-ffp-model=fast`, `-ffinite-math-only`, `-fassociative-math`, `-freciprocal-math`, in any `CMakeLists.txt`, `*.cmake`, `cmake/` file or preset file. A CMake `#` comment is not read, so a comment can explain the ban. `-ffp-contract=off` and `/fp:precise` pass. |
+| D. Size static asserts on GPU-facing structs | `require-size-static-assert` | A struct in `engine/gpu/include/` with no `static_assert(sizeof(X) == N)` in the same file, unless a field's size depends on the target (see the anti-slop-cpp README). |
+| E. Hot-path containers need a reason | `require-perf-comment-for-hot-path-types` | `std::list`, `map`, `set`, `function`, `shared_ptr` in a hot-path file without a `// PERF: reason` on the same line or just above. |
+| G. Branch hints need a profile | `require-perf-comment-for-branch-hint` | `[[likely]]`, `[[unlikely]]`, `__builtin_expect` without a `// PERF:` comment that says "profile" or names a path under `artifacts/`. |
+| H. Concurrency needs a decision | `restrict-concurrency-primitives` | `std::thread`, `atomic`, `mutex`, `condition_variable` and relatives in a file that is not in `CONCURRENCY_ALLOW_LIST`. |
+
+How they are tested: `bun run test:lint-rules` runs the anti-slop-cpp CLI on fixture trees (one per rule, with the exact expected output, false positives included) and `build-flags.test.ts` for rule C (every banned flag, the safe neighbours, comments, JSON presets, the CLI exit code, and this repository's own files).
+
+### Maintaining the lists
+
+- **Hot-path files (E):** `HOT_PATH_FILES` in `tools/lint/anti-slop-cpp/rules/require-perf-comment-for-hot-path-types.ts`. Add a file when it holds per-frame, per-op or per-glyph code.
+- **Concurrency allow-list (H):** `CONCURRENCY_ALLOW_LIST` in `tools/lint/anti-slop-cpp/rules/restrict-concurrency-primitives.ts`, one entry per file with the decision that allowed it:
+
+| File | Decision |
+| --- | --- |
+| `engine/gpu/src/renderer.cc` | D-42, D-23: the GPU startup worker thread |
+| `engine/gpu/src/device.h`, `device_common.cc` | D-42: error and device-lost state written by Dawn's callbacks |
+| `engine/gpu/src/shader_cache.h`, `shader_cache.cc` | D-42: the shader cache |
+| `engine/gpu/src/frame_slots.h` | D-54: the slot flags a map callback sets |
+| `engine/core/src/startup_trace.cc` | D-42: startup marks written from the GPU worker |
+| `engine/platform/include/scx/platform/window.h` | D-40: `invalidate()` for the draw-on-demand loop |
+| `engine/tree/include/scx/tree/live_slots.h` | D-23: live slots for the planned render thread |
+| `engine/js-v8/src/platform.cc`, `v8_runtime.cc` | D-43: the process-wide V8 platform, runtime ids |
+| `engine/js-jsc/src/jsc_runtime_mac.cc` | D-44: JavaScriptCore host registry and counters |
+| `engine/js-jsc/src/memory_watchdog_mac.h`, `.cc` | D-44: the memory watchdog thread |
+
+Files with `.mm` suffix (`tools/bench/darwin/bare_metal_mac.mm` has a `std::atomic`) are not parsed by anti-slop-cpp, so none of these rules sees them.
+
+### Rule F (allocations per frame)
+
+Not a lint: `perf.json` of `scx-stress-daw` reports `allocsPerFrame`, and `tools/e2e/stress-daw.test.ts` checks it does not grow. See [examples/stress-daw/README.md](../../examples/stress-daw/README.md#allocations-per-frame-d-58-f).
 
 ## WebAssembly sources
 

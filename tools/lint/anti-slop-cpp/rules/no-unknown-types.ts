@@ -13,6 +13,22 @@ const RETURN = "a function return type";
 const ALIAS = "a type alias target";
 const MAPPED = "a map mapped type";
 
+/** The standard fixes the `void*` signatures of a replaced global `operator new` and `operator delete`, so they cannot name a concrete type. */
+const ALLOCATION_FUNCTION = /^(?:::)?operator\s*(?:new|delete)\s*(?:\[\s*\])?$/u;
+
+function isAllocationFunction(functionDeclarator: CppNode | null): boolean {
+  return functionDeclarator !== null && FUNCTION_DECLARATORS.has(functionDeclarator.kind()) && ALLOCATION_FUNCTION.test(functionDeclarator.field("declarator")?.text() ?? "");
+}
+
+/** The function declarator of a declaration, below any pointer or reference declarators of its return type. */
+function functionDeclaratorOf(declaration: CppNode): CppNode | null {
+  for (let current = declaration.field("declarator"); current !== null; current = declaratorOf(current)) {
+    if (FUNCTION_DECLARATORS.has(current.kind())) return current;
+  }
+
+  return null;
+}
+
 /** The declarator reaches a pointer before it reaches a function: `void* p`, but not `void (*f)(int)`. */
 function pointsThrough(declarator: CppNode | null): boolean {
   for (let current = declarator; current !== null; current = declaratorOf(current)) {
@@ -65,11 +81,13 @@ function returnsPointer(declaration: CppNode): boolean | null {
 function reportReturn(declaration: CppNode): Diagnostic[] {
   const pointer = returnsPointer(declaration);
 
-  return pointer === null ? [] : report(declaration.field("type"), pointer, RETURN);
+  if (pointer === null || isAllocationFunction(functionDeclaratorOf(declaration))) return [];
+
+  return report(declaration.field("type"), pointer, RETURN);
 }
 
 function reportParameter(parameter: CppNode): Diagnostic[] {
-  if (parameter.parent()?.kind() !== "parameter_list") return [];
+  if (parameter.parent()?.kind() !== "parameter_list" || isAllocationFunction(parameter.parent()?.parent() ?? null)) return [];
 
   return report(parameter.field("type"), pointsThrough(parameter.field("declarator")), PARAMETER);
 }

@@ -131,6 +131,21 @@ std::string text_json(const Options& options, const Stress& stress,
       total.bytes);
 }
 
+/**
+ * Allocations per frame (D-58 F) over the measured frames, and over the first and the last quarter
+ * of them. The steady-state E2E compares the quarters: a frame that keeps a buffer of its own
+ * makes the same number of allocations every time, and one that leaks or regrows makes more.
+ */
+std::string allocs_json(std::span<const FrameRecord> frames) {
+  const auto pick = [](const FrameRecord& f) { return static_cast<double>(f.allocs); };
+  const std::size_t quarter = frames.size() / 4;
+
+  return std::format(
+      R"({{"counter":"operator new calls on the frame thread","all":{},"firstQuarter":{},"lastQuarter":{}}})",
+      count_json(frames, pick), count_json(frames.first(quarter), pick),
+      count_json(frames.last(quarter), pick));
+}
+
 std::string entries_json(std::span<const FrameRecord> frames) {
   std::uint64_t total = 0;
   std::uint64_t most = 0;
@@ -316,7 +331,7 @@ std::string perf_json(const Options& options, const Stress& stress, const Run& r
       R"("measuredFrames":{},"repeatedPlayheadFrames":{},"errors":{},)"
       R"("observed":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f},"lowest":{:.1f}}},)"
       R"("extents":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f}}},)"
-      R"("jsEntries":{},"workDefinition":"{}","ms":{{{}}},"acquireAll":{},"paint":{},"text":{},"batch":{},"stall":{}}})",
+      R"("jsEntries":{},"workDefinition":"{}","ms":{{{}}},"acquireAll":{},"paint":{},"text":{},"allocsPerFrame":{},"batch":{},"stall":{}}})",
       options.live ? "live" : "signals", stress.renderer().adapter().backend,
       stress.renderer().adapter().description, stress.renderer().upload_path(),
       stress.renderer().upload_slots(), stress.renderer().upload_busy_fallbacks(),
@@ -326,7 +341,7 @@ std::string perf_json(const Options& options, const Stress& stress, const Run& r
       seen.scroll_y, seen.lowest, stress.extents().playhead, stress.extents().scroll_x,
       stress.extents().scroll_y, entries_json(frames), kWorkDefinition, stages_json(frames),
       acquire_all_json(run), paint_json(options, frames), text_json(options, stress, frames),
-      batch_json(batch), stall_json(options, run));
+      allocs_json(frames), batch_json(batch), stall_json(options, run));
 }
 
 }  // namespace scx::stress_daw
