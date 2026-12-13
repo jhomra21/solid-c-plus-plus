@@ -21,10 +21,14 @@ struct RectInstance {
   Color color;
 };
 
-/** A textured quad sampling the glyph atlas as coverage, tinted by `color`. */
+/**
+ * A textured quad reading the glyph atlas as coverage, tinted by `color`. Each pixel reads the
+ * atlas texel under its center, with no filter, so a glyph's pixels do not depend on its place in
+ * the atlas (D-50). Glyphs drawn 1:1 read their own texels exactly.
+ */
 struct GlyphInstance {
   Rect rect;
-  /** Normalized atlas coordinates. */
+  /** Normalized atlas coordinates: the glyph's first texel over the atlas side. */
   Rect uv;
   Color color;
 };

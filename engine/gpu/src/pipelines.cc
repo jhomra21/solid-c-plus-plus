@@ -98,16 +98,13 @@ BindGroupHandle make_glyph_group(const GpuDevice& gpu, const Pipelines& pipeline
 
   WGPUBindGroupEntry uniform = WGPU_BIND_GROUP_ENTRY_INIT;
   WGPUBindGroupEntry texture = WGPU_BIND_GROUP_ENTRY_INIT;
-  WGPUBindGroupEntry sampler = WGPU_BIND_GROUP_ENTRY_INIT;
 
   uniform.binding = 0;
   uniform.buffer = pipelines.globals.get();
   uniform.size = kGlobalsSize;
   texture.binding = 1;
   texture.textureView = pipelines.atlas_view.get();
-  sampler.binding = 2;
-  sampler.sampler = pipelines.sampler.get();
-  const std::array<WGPUBindGroupEntry, 3> entries{uniform, texture, sampler};
+  const std::array<WGPUBindGroupEntry, 2> entries{uniform, texture};
   WGPUBindGroupDescriptor descriptor = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
 
   descriptor.layout = layout.get();
@@ -115,18 +112,6 @@ BindGroupHandle make_glyph_group(const GpuDevice& gpu, const Pipelines& pipeline
   descriptor.entries = entries.data();
 
   return BindGroupHandle(wgpuDeviceCreateBindGroup(gpu.device.get(), &descriptor));
-}
-
-SamplerHandle make_sampler(const GpuDevice& gpu) {
-  WGPUSamplerDescriptor descriptor = WGPU_SAMPLER_DESCRIPTOR_INIT;
-
-  descriptor.addressModeU = WGPUAddressMode_ClampToEdge;
-  descriptor.addressModeV = WGPUAddressMode_ClampToEdge;
-  descriptor.magFilter = WGPUFilterMode_Linear;
-  descriptor.minFilter = WGPUFilterMode_Linear;
-  descriptor.mipmapFilter = WGPUMipmapFilterMode_Nearest;
-
-  return SamplerHandle(wgpuDeviceCreateSampler(gpu.device.get(), &descriptor));
 }
 
 BufferHandle make_globals(const GpuDevice& gpu) {
@@ -159,14 +144,13 @@ std::expected<Pipelines, std::string> create_pipelines(const GpuDevice& gpu) {
   };
 
   pipelines.globals = make_globals(gpu);
-  pipelines.sampler = make_sampler(gpu);
   startup::mark("gpu_pipelines_begin");
   pipelines.rect = make_pipeline(gpu, rect_shader(), "rect pipeline", rect_attributes);
   startup::mark("gpu_rect_pipeline");
   pipelines.glyph = make_pipeline(gpu, glyph_shader(), "glyph pipeline", glyph_attributes);
   startup::mark("gpu_glyph_pipeline");
 
-  if (!pipelines.rect || !pipelines.glyph || !pipelines.globals || !pipelines.sampler) {
+  if (!pipelines.rect || !pipelines.glyph || !pipelines.globals) {
     return std::unexpected("cannot create the render pipelines: " + gpu.errors->first());
   }
 

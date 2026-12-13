@@ -52,6 +52,20 @@ Switches for measuring each step: `SCX_GPU_STARTUP=sync` (no worker), `SCX_SHADE
 | 8 | **The LUID choice picks the wrong GPU** (a laptop's iGPU while a dGPU is on) or none. | It asks Windows for the high-performance GPU, as Dawn's `powerPreference` did; a software adapter or a failure falls back to Dawn's own enumeration. The adapter line printed at start shows the result. |
 | 9 | **The worker's format guess is wrong.** Pipelines are built before the surface exists, with BGRA8Unorm. | `finish()` picks the surface format and, if it is not the one the pipelines use, rebuilds them on the main thread. D3D and Metal always offer BGRA8Unorm, so this does not run today. |
 
+## Glyph pixels and atlas placement (D-50)
+
+Written before the change. A glyph's pixels must not depend on where it sits in the atlas. Glyph quads are placed on whole pixels and drawn 1:1, and the atlas has a 1 px padding around every glyph. The glyph shader reads one texel per fragment with `textureLoad` at integer coordinates (no sampler), so no filter weights are involved.
+
+| # | How it fails | What stops it, and the test |
+| --- | --- | --- |
+| 1 | **A glyph at a fractional position.** The nearest texel is taken at the pixel center, so a glyph moved by a fraction of a pixel would shift by a whole texel. | Paint rounds every glyph origin to a whole device pixel (`text_origin`, `shape_line`), so no quad is fractional. The E2E pictures compare glyphs at whole positions only. A fractional case is not covered by an E2E yet. |
+| 2 | **A scale other than 1.** A glyph is rasterized at font size times scale, so its quad is 1:1 in device pixels at any scale. A quad drawn at another size would take the nearest texel, not a blend. | Quad size equals the texel size by construction. E2E: the decoy and fresh pictures are compared at 1, 1.5 and 2x (`text-cache.test.ts`). Scales 1.25 and 1.5 were also checked by hand (probe). |
+| 3 | **The atlas texel size.** UVs are stored as `x / side`. The vertex shader rounds `uv * size` to recover `x`, where `size` is the uploaded texture's `textureDimensions`, so the side must match the texture. | The engine fixes the side when it loads and never changes it; the texture is made at that size. E2E: atlas sides 160, 256 and 1024 (probe), and the 86 px reset test. |
+| 4 | **A reset or a full atlas.** Quads made before a reset point at texels that are gone. | Epoch and retry logic (D-46). E2E: `a glyph atlas that fills is emptied and the frame is made again`. |
+| 5 | **Sampling into the padding.** A glyph's edge texel is next to padding. A filter at the edge mixes in the neighbour, and an exact read with a rounding error would step into it. | Each fragment reads the texel under its center, clamped to the atlas. The padding is never a fragment's own texel. |
+| 6 | **D3D11 and D3D12 rasterization.** Pixel centers are at +0.5 and vertices are on whole pixels, so the centers hit texel centers exactly. The filtered read quantized its weights, so a UV a rounding error away from a texel center moved weight to a neighbour, and the rounding depended on the atlas position. | No filter, so no weights. E2E: the decoy history on D3D11 and D3D12, hardware and WARP, at 1, 1.5 and 2x. On this PC the old filtered read showed no difference in any of 24 probe cases (sides 160, 256 and 1024, four scales, D3D11 and D3D12), so the CI failure in D-50 is not reproduced here. |
+| 7 | **Metal rasterization.** The same pixel-center rule applies, and its filter precision differs. | The same exact read. Covered by the E2E case in CI on the macOS runner, not on this PC. |
+
 ## macOS memory: what the 4 MB "graphics" regions are (M3 Pro, `mac-release`, stress scene)
 
 The stress scene's `phys_footprint` 8 s after start is 357 to 372 MB (limit 150 MB). `vmmap` shows about 187 MB as "Owned physical footprint (unmapped) (graphics)" in 4 MB regions. They are not mapped into the process, so `vmmap` does not list them one by one, and `footprint --unmapped` needs root.

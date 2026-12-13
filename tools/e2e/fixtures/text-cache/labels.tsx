@@ -13,9 +13,16 @@ export const AFTER: LabelValues = { text: "alpha beta 42", size: 30, weight: 600
 
 const WHITE: Color = "#ffffff";
 
-export function Labels(props: { readonly text: () => string; readonly size: () => number; readonly weight: () => number }) {
+export function Labels(props: {
+  readonly text: () => string;
+  readonly size: () => number;
+  readonly weight: () => number;
+  /** A line drawn first, before the labels, so its glyphs take the first places of the atlas (history.tsx). */
+  readonly decoy?: () => string;
+}) {
   return (
     <view key="page" style={{ widthPercent: 100, heightPercent: 100, fill: "#16181d" }}>
+      <text key="decoy" style={{ positionType: "absolute", left: 10, top: 170, fontSize: 16, textColor: WHITE }}>{props.decoy?.() ?? ""}</text>
       <text key="changing-text" style={{ positionType: "absolute", left: 10, top: 10, fontSize: 18, textColor: WHITE }}>{props.text()}</text>
       <text key="changing-size" style={{ positionType: "absolute", left: 10, top: 60, fontSize: props.size(), textColor: WHITE }}>size Wg</text>
       <text key="changing-weight" style={{ positionType: "absolute", left: 10, top: 130, fontSize: 24, fontWeight: props.weight(), textColor: WHITE }}>weight Wg</text>

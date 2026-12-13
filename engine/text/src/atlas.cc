@@ -6,7 +6,7 @@ namespace scx::text {
 
 namespace {
 
-/** One empty pixel around every glyph keeps linear filtering from bleeding neighbours together. */
+/** One empty pixel around every glyph, so no glyph's texels touch its neighbour's. */
 constexpr std::uint32_t kPadding = 1;
 
 }  // namespace

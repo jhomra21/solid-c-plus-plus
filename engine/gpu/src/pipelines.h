@@ -18,7 +18,6 @@ struct Pipelines {
   RenderPipelineHandle glyph;
   BufferHandle globals;
   BindGroupHandle rect_group;
-  SamplerHandle sampler;
   TextureHandle atlas;
   TextureViewHandle atlas_view;
   BindGroupHandle glyph_group;

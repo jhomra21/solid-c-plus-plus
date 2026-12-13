@@ -7,6 +7,7 @@
 
 #include "scx/core/color.h"
 #include "scx/core/nth.h"
+#include "scx/core/startup_trace.h"
 #include "scx/tree/live_slots.h"
 
 namespace scx::stress_daw {
@@ -126,6 +127,7 @@ std::expected<void, std::string> Stress::prepare(const FrameGeometry& geometry) 
   app_->set_layout_sync(
       [this] { app_->document().update_layout(font_, geometry_.width, geometry_.height); });
   app_->document().update_layout(font_, geometry.width, geometry.height);
+  startup::mark("layout_prepared");
 
   const auto extents = read_extents(app_->document().tree());
 
@@ -176,6 +178,8 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
     if (auto ready = prepare(geometry); !ready) return std::unexpected(ready.error());
   }
 
+  startup::mark("frame_prepared");
+
   const auto js_before = app_->js_time();
   const auto entries_before = app_->js_entries();
   const auto apply_before = app_->document().apply_time();
@@ -189,6 +193,7 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   record.start_ns = now_ns();
   tick();
   record.tick_ns = now_ns() - record.start_ns;
+  startup::mark("frame_ticked");
 
   auto drawn = frames_renderer_.draw({
       .width = geometry.width,

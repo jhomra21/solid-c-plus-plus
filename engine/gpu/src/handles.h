@@ -44,7 +44,6 @@ using SurfaceHandle = Owned<WGPUSurface, wgpuSurfaceRelease>;
 using BufferHandle = Owned<WGPUBuffer, wgpuBufferRelease>;
 using TextureHandle = Owned<WGPUTexture, wgpuTextureRelease>;
 using TextureViewHandle = Owned<WGPUTextureView, wgpuTextureViewRelease>;
-using SamplerHandle = Owned<WGPUSampler, wgpuSamplerRelease>;
 using BindGroupHandle = Owned<WGPUBindGroup, wgpuBindGroupRelease>;
 using BindGroupLayoutHandle = Owned<WGPUBindGroupLayout, wgpuBindGroupLayoutRelease>;
 using ShaderModuleHandle = Owned<WGPUShaderModule, wgpuShaderModuleRelease>;

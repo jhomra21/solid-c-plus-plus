@@ -58,8 +58,8 @@ function bundleOf(name: string): string {
   return join(ARTIFACT_DIR, `${name}.js`);
 }
 
-async function hello(name: string, args: readonly string[]): Promise<Shot> {
-  const result = await runExecutable(EXECUTABLE, ["--bundle", bundleOf(name), "--size", SIZE, "--bold-font", BOLD_FONT, ...args]);
+async function hello(name: string, args: readonly string[], environment: Readonly<Record<string, string>> = {}): Promise<Shot> {
+  const result = await runExecutable(EXECUTABLE, ["--bundle", bundleOf(name), "--size", SIZE, "--bold-font", BOLD_FONT, ...args], environment);
 
   expect(result.code, result.stderr).toBe(0);
   expect(result.stderr).not.toContain("GPU error");
@@ -218,4 +218,47 @@ describe("text cache and culling", () => {
     expect(last(small.paints).atlasResets).toBeGreaterThanOrEqual(1);
     expect(comparePixels(loadPng(`${stem}-after.png`), loadPng(`${stem}-fresh.png`)).bytes).toBe(0);
   }, TIMEOUT_MS);
+});
+
+/** The GPU runs the glyph E2E covers: Direct3D 11 and 12, each on the hardware adapter and on WARP (Metal on macOS). */
+const GLYPH_RUNS: readonly (readonly [string, Readonly<Record<string, string>>])[] =
+  process.platform === "darwin"
+    ? [["Metal", {}]]
+    : [
+        ["D3D11 hardware", { SCX_GPU_BACKEND: "d3d11" }],
+        ["D3D12 hardware", { SCX_GPU_BACKEND: "d3d12" }],
+        ["D3D11 WARP", { SCX_GPU_BACKEND: "d3d11", SCX_GPU_ADAPTER: "warp" }],
+        ["D3D12 WARP", { SCX_GPU_BACKEND: "d3d12", SCX_GPU_ADAPTER: "warp" }],
+      ];
+
+describe("glyph pixels do not depend on atlas placement (D-50)", () => {
+  ensureDirectory(ARTIFACT_DIR);
+
+  test("the history fixture builds", async () => {
+    expect(await bundleApp(join(FIXTURES, "history.tsx"), bundleOf("history"))).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  describe.each(GLYPH_RUNS)("on %s", (label, environment) => {
+    const slug = label.replaceAll(" ", "-").toLowerCase();
+
+    describe.each([1, 1.5, 2])("at %sx", (scale) => {
+      test("text drawn after a decoy has filled the atlas matches the same text drawn into a fresh atlas", async () => {
+        const stem = (name: string): string => join(ARTIFACT_DIR, `glyphs-${slug}-${scale}x-${name}`);
+        const args = ["--scale", String(scale)];
+        const fresh = await hello("fresh", [...args, "--snap", `${stem("fresh")}.png`], environment);
+        const history = await hello("history", [...args, "--snap", `${stem("before")}.png`, "--after-snap", `${stem("after")}.png`], environment);
+        const after = loadPng(`${stem("after")}.png`);
+
+        expect(fresh.paints.length).toBe(1);
+        expect(history.paints.length).toBeGreaterThan(0);
+        // The decoy was drawn before the change, so the labels changed; the change is not a no-op.
+        expect(comparePixels(loadPng(`${stem("before")}.png`), after).bytes).toBeGreaterThan(0);
+        expect(comparePixels(after, loadPng(`${stem("fresh")}.png`)).bytes).toBe(0);
+
+        for (const region of [{ left: 0, top: 0, right: 320, bottom: 50 }, { left: 0, top: 50, right: 320, bottom: 120 }, { left: 0, top: 120, right: 320, bottom: 200 }]) {
+          expect(inkIn(after, region, scale)).toBeGreaterThan(20);
+        }
+      }, TIMEOUT_MS);
+    });
+  });
 });

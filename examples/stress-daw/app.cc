@@ -135,6 +135,7 @@ void StressApp::finish(platform::Window& window) {
 }
 
 void StressApp::on_frame(platform::Window& window) {
+  startup::mark("frame_callback");
   const platform::WindowMetrics metrics = window.metrics();
 
   in_frame_ = true;
@@ -194,6 +195,12 @@ int run_windowed(const Options& options) {
 
   if (!window) return fail(window.error());
   startup::mark("window_created");
+  // The first layout shapes every text line of the scene, about 47 ms (D-49). It needs the tree,
+  // the font and the window's size, not the renderer, so it runs while the GPU worker starts. The
+  // first frame lays out again only when the size differs, since Layout::compute checks it.
+  const platform::WindowMetrics metrics = (*window)->metrics();
+  parts->app->document().update_layout(parts->font, metrics.logical_width, metrics.logical_height);
+  startup::mark("pre_layout_done");
   auto renderer = gpu_start.finish((*window)->native_handle(), (*window)->metrics().pixels);
 
   if (!renderer) return fail(renderer.error());
@@ -204,6 +211,7 @@ int run_windowed(const Options& options) {
             << stress->renderer().adapter().kind << ", " << stress->renderer().adapter().backend
             << ")\n";
   StressApp app(options, std::move(stress));
+  startup::mark("app_created");
 
   platform::run(**window, app);
 
