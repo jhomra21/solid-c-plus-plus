@@ -514,3 +514,23 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - The thin Mac startup margin: add startup marks in M1, measure, and fix only our own code. Rejected: cutting Cocoa cost now; changing the limit.
   - Opacity multiplies into descendants, with no isolated groups. Rejected: offscreen group layers.
 - **Accepted proposals:** the 2 ms paint limit is checked on `work` without JS, on a forced redraw of a release build, windowed, on both machines. Layout stays in `scx-tree` (D-35 overrides the plan's `scx-layout`). New criteria: nothing from Phase 0 regresses (stress-daw `work` p95 within 10% of D-50), and one script gives the same tree dump, ids included, on Windows and the Mac. `examples/hello` is `rune-hello` rebuilt on `scx::run`; `hello-window` and `hello-tree` go once the new suites cover them.
+
+**D-58. Performance rules and the first performance work.** (2026-12-13)
+- **Source:** `plans/research/cpp-performance.md` (a53c6dc). Every large win so far came from doing less work (text cache, culling, mapped upload, GPU-first startup); the remaining costs are startup and first layout, not frame `work`.
+- **Work now (user's choice):**
+  - First layout of stress-daw (about 47 ms): profile it, then remove the waste on one thread (a HarfBuzz buffer per shape call, repeated `FT_Set_Char_Size` and `hb_font_set_scale` at an unchanged size, the text string rebuilt per measure call, allocations per cached line).
+  - Mac time before `main` (34.5 ms with V8 against 9.3 ms with JSC): profile with Instruments App Launch and `dyld_info`; fix only what is ours.
+  - `-ffp-contract=off` on Apple clang, so floating point matches the Windows build for the cross-OS tree dump (D-57).
+  - The rest folds into Phase 1: instance packing in M2, incremental layout write-back when Phase 3 needs it.
+- **Threads:** text shaping may move to a worker pool later, only if the single-thread fixes are not enough, after FreeType and HarfBuzz thread safety is checked, and with its own decision (this extends D-23).
+- **Rules (all nine accepted):**
+  - A. A performance claim states before and after, p50/p95/p99 and max, N fresh-process runs, interleaved A and B, machine and flags, with the artifact in `artifacts/`.
+  - B. No inline assembly. Intrinsics only in `engine/simd/`, each with a scalar reference and an E2E comparing both.
+  - C. No fast-math: no `-ffast-math`, `-Ofast`, `/fp:fast` or `-ffp-contract=fast`.
+  - D. GPU-facing and hot structs carry a `static_assert` on their size.
+  - E. In hot-path files, `std::list`, `std::map`, `std::set`, `std::function` and `std::shared_ptr` need a `// PERF:` comment that says why.
+  - F. Per-frame code reuses its buffers; `perf.json` reports allocations per frame and the steady-state E2E checks they do not grow.
+  - G. No `[[likely]]`, `[[unlikely]]` or `__builtin_expect` without a `// PERF:` comment that points to a profile.
+  - H. A new thread, atomic or lock outside the GPU worker needs a decision; no lock-free structure unless a profile shows the lock.
+  - I. Microbenchmarks are scratch files: never committed and never the evidence for a decision.
+  B, C, D, E, G and H are enforced by `bun run lint` where a rule can check them.
