@@ -42,7 +42,7 @@ int write_outputs(const std::optional<std::filesystem::path>& snap,
 }
 
 /** What paint culled and what the text cache did, as one JSON line. */
-void print_paint(const headless::FrameRenderer& frames, const text::FontEngine& font) {
+void print_paint(const FrameRenderer& frames, const text::FontEngine& font) {
   const tree::PaintStats& paint = frames.last_paint();
   const text::TextCacheStats cache = font.cache_stats();
 
@@ -57,9 +57,8 @@ void print_paint(const headless::FrameRenderer& frames, const text::FontEngine& 
 }
 
 // Draws one frame and writes its outputs; 0 when it worked.
-int capture(headless::FrameRenderer& frames, const text::FontEngine& font,
-            const headless::FrameSpec& spec, const tree::Document& document,
-            const std::optional<std::filesystem::path>& snap,
+int capture(FrameRenderer& frames, const text::FontEngine& font, const FrameSpec& spec,
+            const tree::Document& document, const std::optional<std::filesystem::path>& snap,
             const std::optional<std::filesystem::path>& tree_path) {
   const auto drawn = frames.draw(spec);
 
@@ -94,9 +93,8 @@ std::expected<std::unique_ptr<js_app::JsApp>, std::string> make_app(const Option
 namespace {
 
 /** The first picture and tree, then the ones after the reactive update when it was asked for. */
-int capture_scenes(js_app::JsApp& app, headless::FrameRenderer& frames,
-                   const text::FontEngine& font, const headless::FrameSpec& spec,
-                   const Options& options) {
+int capture_scenes(js_app::JsApp& app, FrameRenderer& frames, const text::FontEngine& font,
+                   const FrameSpec& spec, const Options& options) {
   if (const int code = capture(frames, font, spec, app.document(), options.snap, options.tree);
       code != 0) {
     return code;
@@ -120,8 +118,8 @@ int capture_scenes(js_app::JsApp& app, headless::FrameRenderer& frames,
  * The same frame as a window's, without a capture: JS handler, flush, drain, apply, layout, draw.
  * One line of timings goes to stdout.
  */
-void run_bench(js_app::JsApp& app, headless::FrameRenderer& frames, headless::FrameSpec spec,
-               std::string_view function, std::uint32_t count) {
+void run_bench(js_app::JsApp& app, FrameRenderer& frames, FrameSpec spec, std::string_view function,
+               std::uint32_t count) {
   spec.capture = false;
 
   const auto frames_run = app.bench_updates(function, count, [&] {
@@ -152,9 +150,9 @@ int run_headless(const Options& options) {
   std::string error;
 
   if (!(*app)->load(error)) return fail(error);
-  headless::FrameRenderer frames(&(*app)->document(), &*font, renderer->get());
+  FrameRenderer frames(&(*app)->document(), &*font, renderer->get());
 
-  const headless::FrameSpec spec{
+  const FrameSpec spec{
       .width = options.width,
       .height = options.height,
       .scale = options.scale,
@@ -184,7 +182,7 @@ SolidApp::SolidApp(Options options, std::unique_ptr<gpu::Renderer> renderer, tex
       app_(std::move(app)) {}
 
 void SolidApp::ready(platform::Window& window) {
-  frames_ = std::make_unique<headless::FrameRenderer>(&app_->document(), &font_, renderer_.get());
+  frames_ = std::make_unique<FrameRenderer>(&app_->document(), &font_, renderer_.get());
   // Every applied batch asks the window for a frame, except while a frame is already being made.
   app_->document().set_change_listener([this, &window] {
     if (!in_frame_) window.invalidate();

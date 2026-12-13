@@ -4,8 +4,8 @@
 #include <string>
 
 #include "options.h"
+#include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
-#include "scx/headless/frame_renderer.h"
 #include "scx/js_app/js_app.h"
 #include "scx/platform/run_loop.h"
 #include "scx/text/font_engine.h"
@@ -43,7 +43,7 @@ class SolidApp final : public platform::FrameHandler {
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
   std::unique_ptr<js_app::JsApp> app_;
-  std::unique_ptr<headless::FrameRenderer> frames_;
+  std::unique_ptr<FrameRenderer> frames_;
   std::uint32_t frames_drawn_ = 0;
   bool in_frame_ = false;
   int exit_code_ = 0;

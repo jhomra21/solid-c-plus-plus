@@ -11,7 +11,7 @@
 #include "scx/tree/document.h"
 #include "scx/tree/paint.h"
 
-namespace scx::headless {
+namespace scx {
 
 /** One frame of a document: its logical size, the device scale and the clear color. */
 struct FrameSpec {
@@ -64,4 +64,4 @@ class FrameRenderer {
 /** The device size of a logical size: each side rounded to whole pixels, at least one. */
 PixelSize device_size(float width, float height, float scale);
 
-}  // namespace scx::headless
+}  // namespace scx

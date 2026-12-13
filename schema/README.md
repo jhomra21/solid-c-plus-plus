@@ -1,12 +1,13 @@
 # schema
 
-The one source of truth for the op buffer and the element props (plan section 2). Two JSON files are generated into C++ and TypeScript, and both generated files are checked in.
+The one source of truth for the op buffer and the element props (plan section 2). Two JSON files are generated into C++, TypeScript and a JSON Schema for the tree dump; the generated files are checked in.
 
 | File | What it holds |
 | --- | --- |
 | `props.json` | Element types, enums, and every prop: id, kind (`f32`, `u32`, `enum`, `color`, `str`), whether it affects layout, range, default, and an optional `group`. Props in one group set a single underlying value, so setting `width` removes `width_percent` (last write wins). |
 | `ops.json` | Magic, protocol version, header size, limits, the 17 ops with typed arguments, the event bits and the commands. |
 | `generated/schema.ts` | Generated TS constants and tables (`Opcode`, `Prop`, `ENUMS`, `OPS`, ...). The M3 writer and `@scx/tokens` import it. |
+| `generated/tree-dump.schema.json` | Generated JSON Schema (draft 2020-12) of the tree dump that `--tree` writes (`tools/schema/tree-dump.ts`). `tools/e2e/hello.test.ts` validates real dumps against it with Ajv, and checks that six broken dumps are refused. |
 
 The C++ side is `engine/tree/include/scx/tree/schema.h`, generated next to the code that includes it.
 

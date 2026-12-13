@@ -1,6 +1,6 @@
 /**
  * Generates the C++ header (engine/tree/include/scx/tree/schema.h) and the TS module
- * (schema/generated/schema.ts) from schema/props.json and schema/ops.json.
+ * (schema/generated/schema.ts) and the tree-dump JSON Schema (schema/generated/tree-dump.schema.json) from schema/props.json and schema/ops.json.
  *
  *   bun tools/schema/generate.ts           write both files
  *   bun tools/schema/generate.ts --check   exit 1 when a checked-in file differs from the output
@@ -16,10 +16,12 @@ import { requireLlvmTool } from "../lint/llvm.ts";
 import { renderCpp } from "./cpp.ts";
 import { loadSchema } from "./model.ts";
 import { renderTs } from "./ts.ts";
+import { renderTreeDumpSchema } from "./tree-dump.ts";
 
 const ROOT = Bun.env["SCX_SCHEMA_ROOT"] ?? ".";
 const CPP_PATH = join(ROOT, "engine/tree/include/scx/tree/schema.h");
 const TS_PATH = join(ROOT, "schema/generated/schema.ts");
+const TREE_DUMP_PATH = join(ROOT, "schema/generated/tree-dump.schema.json");
 
 async function formatCpp(source: string): Promise<string> {
   const tool = await requireLlvmTool("clang-format");
@@ -41,6 +43,7 @@ async function main(): Promise<number> {
   const outputs = [
     { path: CPP_PATH, content: await formatCpp(renderCpp(schema)) },
     { path: TS_PATH, content: renderTs(schema) },
+    { path: TREE_DUMP_PATH, content: renderTreeDumpSchema(schema) },
   ];
 
   const stale = outputs.filter((output) => readOrEmpty(output.path) !== output.content);

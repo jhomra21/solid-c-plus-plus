@@ -1,0 +1,6 @@
+add_executable(scx-hello main.cc)
+target_link_libraries(scx-hello PRIVATE scx::runner)
+scx_target_defaults(scx-hello)
+if(WIN32)
+  scx_copy_d3d_runtime(scx-hello)
+endif()

@@ -210,7 +210,7 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   record.allocs = allocation_count() - allocs_before;
 
   if (!drawn) return std::unexpected(drawn.error());
-  const headless::FrameTimes& times = frames_renderer_.last_times();
+  const FrameTimes& times = frames_renderer_.last_times();
   const gpu::RenderTiming& timing = renderer_->last_timing();
   const tree::LiveSlots& slots = app_->document().live_slots();
 

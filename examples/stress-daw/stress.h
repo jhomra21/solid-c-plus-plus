@@ -8,8 +8,8 @@
 
 #include "options.h"
 #include "record.h"
+#include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
-#include "scx/headless/frame_renderer.h"
 #include "scx/js_app/js_app.h"
 #include "scx/text/font_engine.h"
 #include "transport.h"
@@ -96,7 +96,7 @@ class Stress {
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
   std::unique_ptr<js_app::JsApp> app_;
-  headless::FrameRenderer frames_renderer_;
+  FrameRenderer frames_renderer_;
   MeterModel model_;
   std::unique_ptr<Transport> transport_;
   Observed observed_;

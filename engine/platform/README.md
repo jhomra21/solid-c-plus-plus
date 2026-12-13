@@ -15,7 +15,7 @@ The loop draws a frame only when something asked for one, and otherwise blocks i
 
 Ways this can fail, written before the code:
 
-1. **A missed invalidation**: the window stays stale. Every source above feeds the same flag; the first turn invalidates; the E2E test `rune-hello draws on demand` toggles the tree and checks that a frame follows.
+1. **A missed invalidation**: the window stays stale. Every source above feeds the same flag; the first turn invalidates; the E2E test `rune-hello-solid draws on demand` toggles the tree and checks that a frame follows.
 2. **A frame never drawn after a tree change**: the change listener fires from `Document::apply` for any batch with more ops than commits; the same test checks the last drawn frame shows the new state.
 3. **An invalidation storm** (a busy loop): the flag is cleared before the frame, each wake draws at most one frame, `WM_PAINT` is validated so Windows does not resend it, and a handler that invalidates from `on_frame` is a frame limiter by design (`--frames N`) and nothing else. The idle test counts frames over 1.5 s.
 4. **`WM_PAINT` not validated**: Windows would resend it forever. `BeginPaint`/`EndPaint` run on every `WM_PAINT`.

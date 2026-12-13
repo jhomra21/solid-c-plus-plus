@@ -56,8 +56,8 @@ int write_outputs(const std::optional<std::filesystem::path>& snap,
 }
 
 // Draws one frame and writes its outputs; 0 when it worked.
-int capture(headless::FrameRenderer& frames, const headless::FrameSpec& spec,
-            const tree::Document& document, const std::optional<std::filesystem::path>& snap,
+int capture(FrameRenderer& frames, const FrameSpec& spec, const tree::Document& document,
+            const std::optional<std::filesystem::path>& snap,
             const std::optional<std::filesystem::path>& tree_path) {
   const auto drawn = frames.draw(spec);
 
@@ -93,8 +93,8 @@ std::expected<std::unique_ptr<js_app::JsApp>, std::string> make_app(const Option
 namespace {
 
 /** The first picture and tree, then the ones after the reactive update when it was asked for. */
-int capture_scenes(js_app::JsApp& app, headless::FrameRenderer& frames,
-                   const headless::FrameSpec& spec, const Options& options) {
+int capture_scenes(js_app::JsApp& app, FrameRenderer& frames, const FrameSpec& spec,
+                   const Options& options) {
   if (const int code = capture(frames, spec, app.document(), options.snap, options.tree);
       code != 0) {
     return code;
@@ -118,8 +118,8 @@ int capture_scenes(js_app::JsApp& app, headless::FrameRenderer& frames,
  * The same frame as a window's, without a capture: JS handler, flush, drain, apply, layout, draw.
  * One line of timings goes to stdout.
  */
-void run_bench(js_app::JsApp& app, headless::FrameRenderer& frames, headless::FrameSpec spec,
-               std::string_view function, std::uint32_t count) {
+void run_bench(js_app::JsApp& app, FrameRenderer& frames, FrameSpec spec, std::string_view function,
+               std::uint32_t count) {
   spec.capture = false;
 
   const auto frames_run = app.bench_updates(function, count, [&] {
@@ -152,9 +152,9 @@ int run_headless(const Options& options) {
   std::string error;
 
   if (!(*app)->load(error)) return fail(error);
-  headless::FrameRenderer frames(&(*app)->document(), &*font, renderer->get());
+  FrameRenderer frames(&(*app)->document(), &*font, renderer->get());
 
-  const headless::FrameSpec spec{
+  const FrameSpec spec{
       .width = size.width,
       .height = size.height,
       .scale = options.scale,

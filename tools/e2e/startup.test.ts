@@ -1,7 +1,7 @@
 /**
  * End-to-end test of the launch work (D-41): the shader cache, the GPU worker thread, the window shown
  * after its first frame, and the D3D11 default with its WARP fallback. Every run is the real
- * scx-rune-hello with --window-snap: a real window, the worker thread, the surface's own first frame
+ * scx-hello with --window-snap: a real window, the worker thread, the surface's own first frame
  * read back as a PNG, then exit.
  *
  * Ways this can fail, written before the code (engine/gpu/README.md lists the full table), and the check
@@ -49,7 +49,7 @@ type Startup = { readonly tags: Record<string, string>; readonly marks: readonly
 function executablePath(): string {
   const preset = Bun.env["SCX_PRESET"] ?? (onWindows ? "win-debug" : "mac-debug");
 
-  return join("build", preset, "bin", onWindows ? "scx-rune-hello.exe" : "scx-rune-hello");
+  return join("build", preset, "bin", onWindows ? "scx-hello.exe" : "scx-hello");
 }
 
 let counter = 0;

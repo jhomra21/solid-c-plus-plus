@@ -6,15 +6,15 @@
 
 #include "options.h"
 #include "scx/core/color.h"
+#include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
-#include "scx/headless/frame_renderer.h"
 #include "scx/js_app/js_app.h"
 #include "scx/platform/run_loop.h"
 #include "scx/text/font_engine.h"
 
 namespace scx::rune_hello_solid {
 
-/** The page background: the same color as the C++ twin (examples/rune-hello/scene.h). */
+/** The page background: the same color as the C++ twin (examples/hello/main.cc). */
 inline constexpr Color kBackground = unpack_rgba8(0x121314ff);
 
 /** Loads the one face the scene uses: Inter SemiBold, weight 600, in a small glyph atlas. */
@@ -51,7 +51,7 @@ class RuneHelloSolidApp final : public platform::FrameHandler {
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
   std::unique_ptr<js_app::JsApp> app_;
-  headless::FrameRenderer frames_;
+  FrameRenderer frames_;
   std::optional<Clock::time_point> toggle_at_;
   std::optional<Clock::time_point> exit_at_;
   bool on_;

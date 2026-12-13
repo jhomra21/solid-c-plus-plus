@@ -1,0 +1,302 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "scx tree dump",
+  "description": "Generated from schema/props.json by tools/schema/tree-dump.ts. Do not edit; run: bun run schema",
+  "$ref": "#/$defs/node",
+  "$defs": {
+    "id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295,
+      "description": "A slot and a generation (D-34); the root is slot 1."
+    },
+    "rect": {
+      "type": "object",
+      "description": "The layout rect in logical points, relative to the parent.",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/element"
+        },
+        {
+          "$ref": "#/$defs/text_node"
+        }
+      ]
+    },
+    "element": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "enum": [
+            "view",
+            "text"
+          ]
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rect": {
+          "$ref": "#/$defs/rect"
+        },
+        "props": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Width in points. Unset means auto. Setting it clears width_percent."
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Height in points. Unset means auto. Setting it clears height_percent."
+            },
+            "width_percent": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Width as a percentage of the parent's content width. Setting it clears width."
+            },
+            "height_percent": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Height as a percentage of the parent's content height. Setting it clears height."
+            },
+            "min_width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "min_height": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max_width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max_height": {
+              "type": "number",
+              "minimum": 0
+            },
+            "flex_direction": {
+              "enum": [
+                "column",
+                "row",
+                "column_reverse",
+                "row_reverse"
+              ]
+            },
+            "flex_grow": {
+              "type": "number",
+              "minimum": 0
+            },
+            "flex_shrink": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Shrink factor. Default 0, as in Yoga (CSS defaults to 1)."
+            },
+            "flex_basis": {
+              "type": "number",
+              "minimum": 0
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0
+            },
+            "padding": {
+              "type": "number",
+              "minimum": 0
+            },
+            "padding_left": {
+              "type": "number",
+              "minimum": 0
+            },
+            "padding_top": {
+              "type": "number",
+              "minimum": 0
+            },
+            "padding_right": {
+              "type": "number",
+              "minimum": 0
+            },
+            "padding_bottom": {
+              "type": "number",
+              "minimum": 0
+            },
+            "margin": {
+              "type": "number"
+            },
+            "margin_left": {
+              "type": "number"
+            },
+            "margin_top": {
+              "type": "number"
+            },
+            "margin_right": {
+              "type": "number"
+            },
+            "margin_bottom": {
+              "type": "number"
+            },
+            "align_items": {
+              "enum": [
+                "stretch",
+                "flex_start",
+                "center",
+                "flex_end",
+                "baseline"
+              ]
+            },
+            "align_self": {
+              "enum": [
+                "auto",
+                "stretch",
+                "flex_start",
+                "center",
+                "flex_end",
+                "baseline"
+              ]
+            },
+            "justify_content": {
+              "enum": [
+                "flex_start",
+                "center",
+                "flex_end",
+                "space_between",
+                "space_around",
+                "space_evenly"
+              ]
+            },
+            "position_type": {
+              "enum": [
+                "relative",
+                "absolute"
+              ]
+            },
+            "left": {
+              "type": "number"
+            },
+            "top": {
+              "type": "number"
+            },
+            "right": {
+              "type": "number"
+            },
+            "bottom": {
+              "type": "number"
+            },
+            "fill": {
+              "type": "string",
+              "pattern": "^#[0-9a-f]{8}$",
+              "description": "Background fill, 0xRRGGBBAA."
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Corner radius in points."
+            },
+            "text_color": {
+              "type": "string",
+              "pattern": "^#[0-9a-f]{8}$",
+              "description": "Text color, 0xRRGGBBAA. Default opaque black."
+            },
+            "font_size": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1024,
+              "description": "Font size in points. Default 14."
+            },
+            "font_weight": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Font weight, 100 to 900. The text engine picks the nearest face it has loaded. Default 400."
+            },
+            "line_height": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Height of a line of text in points. Unset means the font's ascent plus descent."
+            },
+            "translate_x": {
+              "type": "number",
+              "description": "Paint-only horizontal shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0."
+            },
+            "translate_y": {
+              "type": "number",
+              "description": "Paint-only vertical shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0."
+            },
+            "fill_level": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Paint-only fraction of the element's height that its fill covers, measured from the bottom: a level meter. Default 1."
+            }
+          },
+          "additionalProperties": false
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "key",
+        "rect",
+        "props",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "text_node": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "text_node"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import { createSignal, render } from "@scx/solid";
 
 /**
- * Rune's examples/hello (the C++ twin is examples/rune-hello/scene.cc) in Solid: a centred column
+ * Rune's examples/hello (the C++ twin is examples/hello/main.cc) in Solid: a centred column
  * with a title and a switch. The colors are the 8-bit sRGB values Rune resolves its tokens to.
  * The host passes the starting state as `scxLaunch.on` and flips it by calling `scxApp.toggle()`.
  */

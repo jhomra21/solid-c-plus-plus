@@ -3,7 +3,7 @@
 # behind webgpu.h) and driven by JS through the functions in src/exports_wasm.cc.
 add_library(scx-wasm-engine STATIC src/web_engine_wasm.cc)
 target_include_directories(scx-wasm-engine PUBLIC include)
-target_link_libraries(scx-wasm-engine PUBLIC scx::core scx::tree scx::text scx::gpu scx::headless scx::platform)
+target_link_libraries(scx-wasm-engine PUBLIC scx::core scx::tree scx::text scx::gpu scx::frame scx::platform)
 target_compile_features(scx-wasm-engine PUBLIC cxx_std_23)
 scx_target_defaults(scx-wasm-engine)
 

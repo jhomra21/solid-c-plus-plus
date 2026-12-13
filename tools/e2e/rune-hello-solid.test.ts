@@ -1,6 +1,6 @@
 /**
  * End-to-end test of examples/rune-hello-solid: Rune's hello example written in Solid 2 on V8, against
- * its C++ twin examples/rune-hello (which tools/e2e/rune-hello.test.ts holds to Rune's own captures).
+ * its C++ twin examples/hello (which tools/e2e/hello.test.ts holds to Rune's own captures).
  *
  * Ways this can fail, written before the code (D-18), and the check that catches each:
  *
@@ -102,7 +102,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
     const made = (async () => {
       const png = `${stem}.png`;
       const tree = `${stem}.tree.json`;
-      const run = await runApp("scx-rune-hello", ["--scene", scene, "--scale", String(scale), "--snap", png, "--tree", tree], scenario.environment);
+      const run = await runApp("scx-hello", ["--scene", scene, "--scale", String(scale), "--snap", png, "--tree", tree], scenario.environment);
 
       return { png, tree, run };
     })();
@@ -231,7 +231,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
       const ours = join(ARTIFACT_DIR, `${PLATFORM}-window-first-frame.png`);
       const theirs = join(ARTIFACT_DIR, `${PLATFORM}-window-first-frame-twin.png`);
       const solidRun = await runApp("scx-rune-hello-solid", ["--scene", "on", "--window-snap", ours]);
-      const twinRun = await runApp("scx-rune-hello", ["--scene", "on", "--window-snap", theirs]);
+      const twinRun = await runApp("scx-hello", ["--scene", "on", "--window-snap", theirs]);
 
       expect(solidRun.code).toBe(0);
       expect(twinRun.code).toBe(0);

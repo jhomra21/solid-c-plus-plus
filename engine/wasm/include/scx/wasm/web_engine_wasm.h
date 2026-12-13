@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "scx/core/color.h"
+#include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
-#include "scx/headless/frame_renderer.h"
 #include "scx/text/font_engine.h"
 #include "scx/tree/document.h"
 
@@ -97,7 +97,7 @@ class WebEngine {
   tree::Document document_;
   text::FontEngine font_;
   std::unique_ptr<gpu::Renderer> renderer_;
-  std::unique_ptr<headless::FrameRenderer> frames_;
+  std::unique_ptr<FrameRenderer> frames_;
   bool capture_next_ = false;
   std::optional<gpu::Image> captured_;
   float width_ = 0;

@@ -1,6 +1,6 @@
 # Rune hello reference captures
 
-These files are output of Rune's `examples/hello` (https://github.com/anomalyco/rune, MIT license, Copyright (c) Anomaly), at commit `9370c30d3881308676793cd5ddfd90aba18a63eb`. `tools/e2e/rune-hello.test.ts` compares `examples/rune-hello` against them (D-38, D-40). They are checked in so the test runs in CI, where Rune is not built.
+These files are output of Rune's `examples/hello` (https://github.com/anomalyco/rune, MIT license, Copyright (c) Anomaly), at commit `9370c30d3881308676793cd5ddfd90aba18a63eb`. `tools/e2e/hello.test.ts` compares `examples/hello` against them (D-38, D-40). They are checked in so the test runs in CI, where Rune is not built.
 
 They came from the Rune build that includes its headless CLI. Plain release and perf builds do not have it without the `tooling` feature:
 

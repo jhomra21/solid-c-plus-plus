@@ -4,8 +4,8 @@
 #include <string>
 
 #include "options.h"
+#include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
-#include "scx/headless/frame_renderer.h"
 #include "scx/platform/run_loop.h"
 #include "scx/text/font_engine.h"
 #include "scx/tree/document.h"
@@ -35,7 +35,7 @@ class TreeApp final : public platform::FrameHandler {
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
   tree::Document document_;
-  headless::FrameRenderer frames_;
+  FrameRenderer frames_;
   std::uint32_t frames_drawn_ = 0;
   int exit_code_ = 0;
 };

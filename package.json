@@ -39,6 +39,7 @@
     "@scx/solid": "workspace:*",
     "@types/babel__core": "7.20.5",
     "@types/bun": "1.4.5",
+    "ajv": "8.20.0",
     "babel-preset-solid": "2.0.0-rc.2",
     "oxlint": "1.97.0",
     "typescript": "7.0.2"

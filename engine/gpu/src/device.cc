@@ -187,8 +187,18 @@ bool warp_requested() {
   return value != nullptr && std::strcmp(value, "warp") == 0;
 }
 
+/** SCX_GPU_ADAPTER=none: a test hook that makes every adapter request fail, as a machine with no
+ * GPU would. */
+bool no_adapter_requested() {
+  const char* value = std::getenv("SCX_GPU_ADAPTER");
+
+  return value != nullptr && std::strcmp(value, "none") == 0;
+}
+
 std::expected<void, std::string> choose_adapter(GpuDevice& gpu, WGPUBackendType backend) {
   std::string failure;
+
+  if (no_adapter_requested()) return std::unexpected("no GPU adapter: SCX_GPU_ADAPTER=none");
 
   if (!warp_requested()) {
     // The first try names the OS's preferred GPU; if that fails, Dawn enumerates every GPU.

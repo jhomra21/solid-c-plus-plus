@@ -20,7 +20,7 @@ add_executable(scx-stress-daw main.cc options.cc app.cc stress.cc run.cc report.
   transport.cc alloc/alloc_counter.cc)
 add_dependencies(scx-stress-daw scx-stress-daw-bundle)
 target_link_libraries(scx-stress-daw PRIVATE scx::core scx::platform scx::native_platform
-  scx::gpu scx::text scx::image scx::tree scx::headless scx::js_app scx::js)
+  scx::gpu scx::text scx::image scx::tree scx::frame scx::js_app scx::js)
 target_compile_definitions(scx-stress-daw PRIVATE
   SCX_FONT_DIR="${CMAKE_SOURCE_DIR}/assets/fonts"
   SCX_DEFAULT_BUNDLE_PATH="${STRESS_DAW_BUNDLE}")

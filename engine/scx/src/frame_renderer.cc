@@ -1,4 +1,4 @@
-#include "scx/headless/frame_renderer.h"
+#include "scx/frame_renderer.h"
 
 #include <algorithm>
 #include <chrono>
@@ -7,7 +7,7 @@
 #include "scx/core/startup_trace.h"
 #include "scx/tree/paint.h"
 
-namespace scx::headless {
+namespace scx {
 
 PixelSize device_size(float width, float height, float scale) {
   const auto side = [scale](float logical) {
@@ -62,4 +62,4 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   return rendered;
 }
 
-}  // namespace scx::headless
+}  // namespace scx

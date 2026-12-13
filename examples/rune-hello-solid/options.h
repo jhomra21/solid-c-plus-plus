@@ -33,7 +33,7 @@ struct Options {
   std::optional<LogicalSize> size;
   float scale = 1;
   std::filesystem::path font_dir;
-  std::string title = "scx rune-hello";
+  std::string title = "scx rune-hello-solid";
   /** Windowed only: exit after this many frames. Zero runs until the window is closed. */
   std::uint32_t frames = 0;
   /** Windowed only, for tests: close the window after this many milliseconds. Zero never. */

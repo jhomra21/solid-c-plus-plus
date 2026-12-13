@@ -1,6 +1,6 @@
 # rune-hello-solid
 
-`examples/rune-hello` (Rune's hello) written in Solid 2 (`app.tsx`) on V8. Same flags as the C++ twin (`--scene off|on`, `--snap`, `--tree`, `--size`, `--scale`, `--frames`, `--exit-after-ms`, `--toggle-after-ms`, `--log-frames`, `--window-snap`, `--show`) plus `--bundle JS`, `--after-snap PNG` and `--after-tree JSON`. `--scene` reaches the app as `scxLaunch.on`; `--toggle-after-ms` and `--after-*` call `scxApp.toggle()` from the host between frames.
+`examples/hello` (Rune's hello) written in Solid 2 (`app.tsx`) on V8. Same flags as the C++ twin (`--scene off|on`, `--snap`, `--tree`, `--size`, `--scale`, `--frames`, `--exit-after-ms`, `--toggle-after-ms`, `--log-frames`, `--window-snap`, `--show`) plus `--bundle JS`, `--after-snap PNG` and `--after-tree JSON`. `--scene` reaches the app as `scxLaunch.on`; `--toggle-after-ms` and `--after-*` call `scxApp.toggle()` from the host between frames.
 
 It is the benchmark subject for the V8 cost (`tools/bench/README.md`): the same window, the same first frame, JS in front of the same engine.
 

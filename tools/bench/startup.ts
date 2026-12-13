@@ -7,7 +7,7 @@
  *
  * Runs an app N times with SCX_TRACE_STARTUP=1 and prints the median and range of every startup mark
  * (D-41). The marks are milliseconds from the operating system's process creation. The app must print
- * one {"type":"startup"} JSON line to stderr, as scx-rune-hello does for its first frame.
+ * one {"type":"startup"} JSON line to stderr, as scx-hello does for its first frame.
  *
  * How this can mislead: the first run is reported apart (cold file and shader caches, antivirus scan);
  * runs that print no startup line are counted and reported, never filled in; the medians of marks are

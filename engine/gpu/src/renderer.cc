@@ -456,8 +456,12 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   if (size.width == 0 || size.height == 0) return std::optional<Image>{};
   lose_device_for_test();
   const auto frame_start = std::chrono::steady_clock::now();
+
+  startup::mark("acquire_begin");
   auto target_texture = target(size);
   const auto acquired = std::chrono::steady_clock::now();
+
+  startup::mark("acquire_end");
 
   timing.acquire_ns = nanoseconds_between(frame_start, acquired);
 
@@ -495,6 +499,7 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   const auto recorded = std::chrono::steady_clock::now();
 
   timing.record_ns = nanoseconds_between(acquired, recorded);
+  startup::mark("submit_begin");
   wgpuQueueSubmit(gpu.queue.get(), 1, &submitted);
 
   const auto submitted_at = std::chrono::steady_clock::now();
@@ -502,6 +507,7 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   timing.submit_ns = nanoseconds_between(recorded, submitted_at);
   startup::mark("gpu_submitted");
 
+  startup::mark("present_begin");
   timing.present_ns = present_surface(gpu, submitted_at);
   startup::mark("present_returned");
 

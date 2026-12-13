@@ -63,7 +63,7 @@ int run_headless(const Options& options) {
   std::string error;
 
   if (!build_document(document, error)) return fail(error);
-  headless::FrameRenderer frames(&document, &*font, renderer->get());
+  FrameRenderer frames(&document, &*font, renderer->get());
 
   auto drawn = frames.draw({
       .width = options.width,

@@ -1,0 +1,326 @@
+#include "flags.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <system_error>
+
+namespace scx::detail {
+
+namespace {
+
+using Applied = std::expected<void, std::string>;
+
+template <typename Number>
+std::optional<Number> parse_number(std::string_view text) {
+  Number value{};
+  const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+
+  if (result.ec != std::errc() || result.ptr != text.data() + text.size()) return std::nullopt;
+
+  return value;
+}
+
+Applied set_snap(Flags& flags, std::string_view value) {
+  flags.snap = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_tree(Flags& flags, std::string_view value) {
+  flags.tree = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_window_snap(Flags& flags, std::string_view value) {
+  flags.window_snap = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_font_dir(Flags& flags, std::string_view value) {
+  flags.font_dir = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_scene(Flags& flags, std::string_view value) {
+  flags.scene = std::string(value);
+
+  return {};
+}
+
+Applied set_title(Flags& flags, std::string_view value) {
+  flags.title = std::string(value);
+
+  return {};
+}
+
+Applied set_size(Flags& flags, std::string_view value) {
+  const std::size_t cross = value.find('x');
+
+  const auto width = cross == std::string_view::npos
+                         ? std::nullopt
+                         : parse_number<std::uint32_t>(value.substr(0, cross));
+
+  const auto height = cross == std::string_view::npos
+                          ? std::nullopt
+                          : parse_number<std::uint32_t>(value.substr(cross + 1));
+
+  if (!width || !height || *width == 0 || *height == 0 || *width > kMaxDeviceSide ||
+      *height > kMaxDeviceSide) {
+    return std::unexpected(std::format(
+        "--size expects WxH, two whole numbers from 1 to {}, not \"{}\"", kMaxDeviceSide, value));
+  }
+
+  flags.size =
+      LogicalSize{.width = static_cast<float>(*width), .height = static_cast<float>(*height)};
+
+  return {};
+}
+
+Applied set_scale(Flags& flags, std::string_view value) {
+  const auto scale = parse_number<float>(value);
+
+  if (!scale || !std::isfinite(*scale) || *scale <= 0 || *scale > kMaxScale) {
+    return std::unexpected(std::format(
+        "--scale expects a number above 0 and at most {}, not \"{}\"", kMaxScale, value));
+  }
+
+  flags.scale = *scale;
+
+  return {};
+}
+
+Applied set_frames(Flags& flags, std::string_view value) {
+  const auto count = parse_number<std::uint32_t>(value);
+
+  if (!count || *count == 0) {
+    return std::unexpected(
+        std::format("--frames expects a positive whole number, not \"{}\"", value));
+  }
+
+  flags.frames = *count;
+
+  return {};
+}
+
+Applied set_exit_after(Flags& flags, std::string_view value) {
+  const auto count = parse_number<std::uint32_t>(value);
+
+  if (!count || *count == 0) {
+    return std::unexpected(
+        std::format("--exit-after-ms expects a positive whole number, not \"{}\"", value));
+  }
+
+  flags.exit_after_ms = *count;
+
+  return {};
+}
+
+Applied set_show(Flags& flags, std::string_view value) {
+  if (value != "early" && value != "late") {
+    return std::unexpected(std::format("--show expects early or late, not \"{}\"", value));
+  }
+
+  flags.show_early = value == "early";
+
+  return {};
+}
+
+Applied set_log_frames(Flags& flags, std::string_view /*value*/) {
+  flags.log_frames = true;
+
+  return {};
+}
+
+Applied set_list_scenes(Flags& flags, std::string_view /*value*/) {
+  flags.list_scenes = true;
+
+  return {};
+}
+
+struct FlagDef {
+  std::string_view name;
+  bool takes_value;
+  bool windowed_only;
+  Applied (*apply)(Flags&, std::string_view);
+};
+
+constexpr auto kFlagTable = std::to_array<FlagDef>({
+    {.name = "--snap", .takes_value = true, .windowed_only = false, .apply = set_snap},
+    {.name = "--tree", .takes_value = true, .windowed_only = false, .apply = set_tree},
+    {.name = "--scene", .takes_value = true, .windowed_only = false, .apply = set_scene},
+    {.name = "--size", .takes_value = true, .windowed_only = false, .apply = set_size},
+    {.name = "--scale", .takes_value = true, .windowed_only = false, .apply = set_scale},
+    {
+        .name = "--list-scenes",
+        .takes_value = false,
+        .windowed_only = false,
+        .apply = set_list_scenes,
+    },
+    {.name = "--font-dir", .takes_value = true, .windowed_only = false, .apply = set_font_dir},
+    {.name = "--title", .takes_value = true, .windowed_only = true, .apply = set_title},
+    {.name = "--frames", .takes_value = true, .windowed_only = true, .apply = set_frames},
+    {
+        .name = "--exit-after-ms",
+        .takes_value = true,
+        .windowed_only = true,
+        .apply = set_exit_after,
+    },
+    {.name = "--log-frames", .takes_value = false, .windowed_only = true, .apply = set_log_frames},
+    {.name = "--window-snap", .takes_value = true, .windowed_only = true, .apply = set_window_snap},
+    {.name = "--show", .takes_value = true, .windowed_only = true, .apply = set_show},
+});
+
+const FlagDef* find_flag(std::string_view name) {
+  const auto found =
+      std::ranges::find_if(kFlagTable, [name](const FlagDef& def) { return def.name == name; });
+
+  return found == kFlagTable.end() ? nullptr : &*found;
+}
+
+std::string known_scenes(const AppConfig& config) {
+  if (config.scenes.empty()) return "this app has no scenes";
+  std::string names;
+
+  for (const std::string& name : config.scenes) names += (names.empty() ? "" : ", ") + name;
+
+  return "the scenes are " + names;
+}
+
+std::string_view offscreen_flag(const Flags& flags) {
+  if (flags.snap) return "--snap";
+
+  return flags.tree ? "--tree" : "--list-scenes";
+}
+
+Applied check_conflicts(const Flags& flags) {
+  const bool offscreen = flags.headless() || flags.list_scenes;
+
+  if (offscreen && !flags.windowed_only.empty()) {
+    return std::unexpected(std::format("{} cannot be used with {}", flags.windowed_only.front(),
+                                       offscreen_flag(flags)));
+  }
+
+  if (flags.scale && !flags.headless() && !flags.list_scenes) {
+    return std::unexpected("--scale applies to --snap and --tree only");
+  }
+
+  return {};
+}
+
+Applied check_device_size(const Flags& flags, LogicalSize size) {
+  const float scale = flags.scale.value_or(1);
+  const float width = std::round(size.width * scale);
+  const float height = std::round(size.height * scale);
+  const auto limit = static_cast<float>(kMaxDeviceSide);
+
+  if (width > limit || height > limit) {
+    return std::unexpected(
+        std::format("--size {}x{} at scale {} is {}x{} pixels, and the largest side is {} pixels",
+                    size.width, size.height, scale, width, height, kMaxDeviceSide));
+  }
+
+  return {};
+}
+
+}  // namespace
+
+std::string one_line(std::string text) {
+  std::ranges::replace(text, '\n', ' ');
+  std::ranges::replace(text, '\r', ' ');
+
+  return text;
+}
+
+std::expected<Flags, std::string> parse_flags(std::span<const char* const> args) {
+  Flags flags;
+
+  for (auto arg = args.begin(); arg != args.end(); ++arg) {
+    const std::string_view name = *arg;
+    const FlagDef* def = find_flag(name);
+
+    if (def == nullptr) {
+      return std::unexpected(std::format("unknown flag {}", one_line(std::string(name))));
+    }
+
+    std::string_view value;
+
+    if (def->takes_value) {
+      const auto next = std::next(arg);
+      const bool missing = next == args.end() || std::string_view(*next).starts_with("--");
+
+      if (missing) return std::unexpected(std::format("{} needs a value", name));
+      value = *next;
+      arg = next;
+    }
+
+    if (def->windowed_only) flags.windowed_only.push_back(def->name);
+
+    if (auto applied = def->apply(flags, value); !applied) {
+      return std::unexpected(one_line(applied.error()));
+    }
+  }
+
+  return flags;
+}
+
+std::expected<void, std::string> validate_flags(const Flags& flags, const AppConfig& config,
+                                                LogicalSize size) {
+  if (flags.scene) {
+    const bool known = std::ranges::find(config.scenes, *flags.scene) != config.scenes.end();
+
+    if (!known) {
+      return std::unexpected(
+          one_line(std::format("unknown scene \"{}\": {}", *flags.scene, known_scenes(config))));
+    }
+  }
+
+  if (auto conflict = check_conflicts(flags); !conflict) return conflict;
+
+  if (flags.font_dir) {
+    std::error_code error;
+
+    if (!std::filesystem::is_directory(*flags.font_dir, error)) {
+      return std::unexpected(
+          one_line(std::format("--font-dir {} is not a directory", flags.font_dir->string())));
+    }
+  }
+
+  return check_device_size(flags, size);
+}
+
+std::expected<void, std::string> probe_writable(const std::filesystem::path& path) {
+  namespace fs = std::filesystem;
+
+  std::error_code error;
+
+  if (path.empty()) return std::unexpected("the path is empty");
+
+  if (fs::is_directory(path, error)) return std::unexpected("the path is a directory");
+  const bool existed = fs::exists(path, error);
+
+  if (path.has_parent_path()) {
+    fs::create_directories(path.parent_path(), error);
+
+    if (error) return std::unexpected(one_line(error.message()));
+  }
+
+  {
+    const std::ofstream out(path, std::ios::app);
+
+    if (!out) return std::unexpected("the file cannot be opened for writing");
+  }
+
+  if (!existed) fs::remove(path, error);
+
+  return {};
+}
+
+}  // namespace scx::detail

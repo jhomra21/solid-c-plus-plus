@@ -45,8 +45,8 @@ std::expected<std::unique_ptr<WebEngine>, std::string> WebEngine::create(
 
   if (!renderer) return std::unexpected(renderer.error());
   engine->renderer_ = std::move(*renderer);
-  engine->frames_ = std::make_unique<headless::FrameRenderer>(&engine->document_, &engine->font_,
-                                                              engine->renderer_.get());
+  engine->frames_ =
+      std::make_unique<FrameRenderer>(&engine->document_, &engine->font_, engine->renderer_.get());
 
   return engine;
 }
@@ -56,7 +56,7 @@ void WebEngine::set_viewport(float width, float height, float scale) {
   height_ = height;
   scale_ = scale;
 
-  if (renderer_) renderer_->resize(headless::device_size(width, height, scale));
+  if (renderer_) renderer_->resize(device_size(width, height, scale));
 }
 
 tree::ApplyResult WebEngine::apply() { return document_.apply(); }
@@ -111,7 +111,7 @@ std::expected<void, std::string> WebEngine::frame() {
   capture_next_ = false;
 
   if (!drawn) return std::unexpected(drawn.error());
-  const headless::FrameTimes& times = frames_->last_times();
+  const FrameTimes& times = frames_->last_times();
   const gpu::RenderTiming& timing = renderer_->last_timing();
   const tree::PaintStats& painted = frames_->last_paint();
 
