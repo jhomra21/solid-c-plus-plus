@@ -422,3 +422,24 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Glyph reads:** the glyph shader reads the atlas texel under each pixel center with `textureLoad`, and no sampler. A glyph's pixels then cannot depend on its place in the atlas, because no filter weights are involved. The failure list is in `engine/gpu/README.md`. Rejected: keeping the filtered read and widening the padding, which only hides the rounding.
 - **Not reproduced here:** the old filtered read showed no atlas-dependent difference on this PC (24 probe cases, D3D11 and D3D12). The CI difference in D-50 is therefore not reproduced; the new read removes the dependence by construction.
 - **stress-daw startup:** the 44 ms gap was the first full layout, which shapes every label (about 47 ms). It now runs while the GPU worker starts. On win-release, 20 launches, median 191.6 to 151.9 ms, p95 199.8 to 155.7 ms. That is still just over the 150 ms limit.
+
+**D-52. M4c: the engine as WASM on WebGPU in the browser.** (2026-12-12)
+- **Toolchain:** Emscripten 7.0.5, pinned through an emsdk commit with its SHA-256 in `deps.lock.json` and installed into `build/emsdk` by `tools/build/emsdk.ts`. The WebGPU binding is emdawnwebgpu from the same Dawn release as the native pin (v20261210.185708), so native and web compile against one `webgpu.h`. Yoga, HarfBuzz and FreeType are built from source. Preset: `wasm-release`. Rejected: a separately versioned emdawnwebgpu, and Emscripten's older built-in WebGPU bindings.
+- **Shape:**
+  - `engine/wasm` holds the engine facade and its C exports, with `_wasm` platform files in `engine/gpu`.
+  - The page awaits the WebGPU adapter and device and hands them to the module. Rejected: JSPI/Asyncify, and creating the device asynchronously in C++.
+  - Fonts arrive as bytes fetched by the page. Rejected: Emscripten's in-memory file system.
+  - The TS Host (`engine/wasm/web/wasm-host.ts`) builds its views over module memory on each `buffers()` call, so `@scx/solid` and the app bundles run unchanged. Rejected: copying ops across the boundary.
+  - On the web, `present_frame()` is empty, because the browser presents at the end of the task.
+  - There are no threads, so the page needs no COOP/COEP headers.
+- **Browser driver:** raw CDP over Bun's WebSocket. It finds `SCX_BROWSER`, then Helium (D-49), and on Linux CI a system Chromium. Rejected: `puppeteer-core`.
+- **Results on Helium 0.23.1.1** (Chromium 159.0.8154.58, headed, RTX 5070 Ti hardware adapter; software adapters are refused):
+  - stress-daw `work` p50/p95/p99 is 0.60 / 0.90 / 1.10 ms for both meter variants, at about 131.6 Hz derived from rAF intervals. That passes the browser criterion (p95 under 8.3 ms) on `work` (D-46). `performance.now` resolution is 0.1 ms.
+  - Tree dumps equal native's, with ids stripped, for `rune-hello-solid` (off, on and after the toggle) and for stress-daw frame 0.
+  - Pixels read back from the engine's own render target equal native's exactly: 0 differing pixels.
+  - Reading back through the canvas differs from native in about a quarter of the pixels, by up to 2 levels. That is Helium's anti-fingerprinting noise, so the E2E never compares through the canvas (`[canvas-readback]`).
+- **Payload:** 2.29 MB raw, 0.85 MB gzip, 0.67 MB brotli (`scx.wasm` 612 KB brotli), against the Phase 2 target of under 3 MB. `--closure=1`, `-Oz` and LTO wait for Phase 2.
+- **CI:** a new Ubuntu `wasm` job installs emsdk, builds the module and the site, and runs the E2E cases that need no GPU. Rendering, the comparison with native and timing run only on the developer machine.
+- **Open:**
+  - clang-tidy never runs on the WASM-only C++ (`engine/wasm`, `_wasm` files) on any host; clang-format and anti-slop-cpp do. The wasm CI job should run clang-tidy against the wasm compile database.
+  - Untested: Google Chrome itself, Chrome on macOS or Linux, Safari, Firefox, and a hidden (throttled) tab.
