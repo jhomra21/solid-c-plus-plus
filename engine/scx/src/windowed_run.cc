@@ -172,8 +172,9 @@ class WindowedApp final : public platform::FrameHandler {
 
 int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
   // The GPU driver takes about 100 ms to load: start it before anything else, join it before
-  // painting (D-42).
-  gpu::RendererStart gpu_start;
+  // painting (D-42). Only --window-snap reads the window back, so only it asks for a surface that
+  // can be copied from (D-54: Metal keeps a framebufferOnly drawable otherwise).
+  gpu::RendererStart gpu_start(gpu::GpuOptions{.capture = flags.window_snap.has_value()});
   auto font = load_fonts(config, plan);
 
   startup::mark("font_loaded");

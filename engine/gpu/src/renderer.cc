@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -21,14 +22,6 @@ namespace {
 constexpr std::uint32_t kRowAlignment = 256;
 constexpr int kMapTimeoutMs = 20000;
 
-/** What one draw run binds: the buffer region holding its instances and the matching bind group. */
-struct InstanceSource {
-  WGPUBuffer buffer = nullptr;
-  std::uint64_t offset = 0;
-  std::uint64_t size = 0;
-  WGPUBindGroup group = nullptr;
-};
-
 /** A GPU buffer that grows (never shrinks) to hold the instances of a frame. */
 struct DynamicBuffer {
   BufferHandle buffer;
@@ -43,55 +36,6 @@ void ensure_capacity(const GpuDevice& gpu, DynamicBuffer& target, std::uint64_t 
   descriptor.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
   descriptor.size = target.capacity;
   target.buffer.reset(wgpuDeviceCreateBuffer(gpu.device.get(), &descriptor));
-}
-
-void append(std::vector<float>& out, std::initializer_list<float> values) {
-  out.insert(out.end(), values.begin(), values.end());
-}
-
-/** Packs into `floats`, which keeps its capacity from frame to frame. */
-void pack_rects(std::span<const RectInstance> rects, std::vector<float>& floats) {
-  floats.clear();
-  floats.reserve(rects.size() * 12);
-
-  for (const RectInstance& item : rects) {
-    append(floats, {
-                       item.rect.x,
-                       item.rect.y,
-                       item.rect.width,
-                       item.rect.height,
-                       item.color.r,
-                       item.color.g,
-                       item.color.b,
-                       item.color.a,
-                       item.radius,
-                       0,
-                       0,
-                       0,
-                   });
-  }
-}
-
-void pack_glyphs(std::span<const GlyphInstance> glyphs, std::vector<float>& floats) {
-  floats.clear();
-  floats.reserve(glyphs.size() * 12);
-
-  for (const GlyphInstance& item : glyphs) {
-    append(floats, {
-                       item.rect.x,
-                       item.rect.y,
-                       item.rect.width,
-                       item.rect.height,
-                       item.uv.x,
-                       item.uv.y,
-                       item.uv.width,
-                       item.uv.height,
-                       item.color.r,
-                       item.color.g,
-                       item.color.b,
-                       item.color.a,
-                   });
-  }
 }
 
 std::uint32_t padded_row_bytes(std::uint32_t width) {
@@ -122,15 +66,13 @@ struct PendingCapture {
 struct Renderer::Impl {
   GpuDevice gpu;
   Pipelines pipelines;
-  DynamicBuffer rect_buffer;
-  DynamicBuffer glyph_buffer;
-  /** Used instead of the two DynamicBuffers when the device has mappable_instances. */
+  /** The WriteBuffer path's one instance buffer: the rect section, then the glyph section. */
+  DynamicBuffer instance_buffer;
+  /** Used instead of instance_buffer when the device has mappable_instances. */
   FrameSlots slots;
-  /** Where this frame's data is when it went through a slot; null buffer when it did not. */
+  /** Where this frame's instances are, whichever path wrote them. */
   FrameBinding bound;
   std::size_t busy_fallbacks = 0;
-  std::vector<float> rect_floats;
-  std::vector<float> glyph_floats;
   PixelSize configured;
   /** Test hooks, read once from the environment (SCX_TEST_LOSE_DEVICE). Zero is off. */
   std::uint32_t lose_device_at = 0;
@@ -144,9 +86,10 @@ struct Renderer::Impl {
   std::expected<TextureHandle, std::string> target(PixelSize size);
   BufferHandle copy_to_readback(WGPUCommandEncoder encoder, WGPUTexture texture,
                                 PixelSize size) const;
-  std::expected<void, std::string> upload_instances(const Scene& scene);
+  std::expected<FrameBinding, std::string> upload_instances(const Scene& scene);
+  FrameBinding write_buffer(std::span<const float> globals, std::span<const std::byte> rects,
+                            std::span<const std::byte> glyphs);
   void lose_device_for_test();
-  InstanceSource source_for(DrawKind kind) const;
   void draw_run(WGPURenderPassEncoder pass, const DrawRun& run) const;
   void draw(WGPURenderPassEncoder pass, const Scene& scene) const;
   static void start_map(const BufferHandle& buffer, PixelSize size, MapRequest& request,
@@ -184,10 +127,43 @@ std::expected<WGPUSurfaceTexture, std::string> Renderer::Impl::acquire(PixelSize
   return std::unexpected("the window's surface stayed outdated after reconfiguring");
 }
 
-std::expected<void, std::string> Renderer::Impl::upload_instances(const Scene& scene) {
-  pack_rects(scene.rects, rect_floats);
-  pack_glyphs(scene.glyphs, glyph_floats);
+FrameBinding Renderer::Impl::write_buffer(std::span<const float> globals,
+                                          std::span<const std::byte> rects,
+                                          std::span<const std::byte> glyphs) {
+  const SectionLayout layout = section_layout(rects.size(), glyphs.size());
 
+  ensure_capacity(gpu, instance_buffer, layout.total);
+  wgpuQueueWriteBuffer(gpu.queue.get(), pipelines.globals.get(), 0, globals.data(), kGlobalsSize);
+
+  if (!rects.empty()) {
+    wgpuQueueWriteBuffer(gpu.queue.get(), instance_buffer.buffer.get(), layout.rect_offset,
+                         rects.data(), rects.size());
+  }
+
+  if (!glyphs.empty()) {
+    wgpuQueueWriteBuffer(gpu.queue.get(), instance_buffer.buffer.get(), layout.glyph_offset,
+                         glyphs.data(), glyphs.size());
+  }
+
+  return {
+      .rects =
+          {
+              .buffer = instance_buffer.buffer.get(),
+              .offset = layout.rect_offset,
+              .size = rects.size(),
+              .group = pipelines.rect_group.get(),
+          },
+      .glyphs =
+          {
+              .buffer = instance_buffer.buffer.get(),
+              .offset = layout.glyph_offset,
+              .size = glyphs.size(),
+              .group = pipelines.glyph_group.get(),
+          },
+  };
+}
+
+std::expected<FrameBinding, std::string> Renderer::Impl::upload_instances(const Scene& scene) {
   const std::array<float, 4> globals{
       static_cast<float>(scene.viewport.width),
       static_cast<float>(scene.viewport.height),
@@ -195,72 +171,28 @@ std::expected<void, std::string> Renderer::Impl::upload_instances(const Scene& s
       0,
   };
 
-  bound = {};
+  const auto rects = std::as_bytes(std::span(scene.rects));
+  const auto glyphs = std::as_bytes(std::span(scene.glyphs));
 
   if (gpu.mappable_instances) {
-    auto written = slots.write(gpu, pipelines, globals, rect_floats, glyph_floats);
+    auto written = slots.write(gpu, pipelines, std::as_bytes(std::span(globals)), rects, glyphs);
 
     if (!written) return std::unexpected(written.error());
 
-    if (*written) {
-      bound = **written;
-
-      return {};
-    }
+    if (*written) return **written;
 
     // Every slot is still in flight: this frame goes through wgpuQueueWriteBuffer, so a GPU slower
     // than the loop slows the loop without failing it. Counted, so it is never silent.
     ++busy_fallbacks;
   }
 
-  wgpuQueueWriteBuffer(gpu.queue.get(), pipelines.globals.get(), 0, globals.data(), kGlobalsSize);
-
-  if (!rect_floats.empty()) {
-    const std::uint64_t bytes = rect_floats.size() * sizeof(float);
-
-    ensure_capacity(gpu, rect_buffer, bytes);
-    wgpuQueueWriteBuffer(gpu.queue.get(), rect_buffer.buffer.get(), 0, rect_floats.data(), bytes);
-  }
-
-  if (!glyph_floats.empty()) {
-    const std::uint64_t bytes = glyph_floats.size() * sizeof(float);
-
-    ensure_capacity(gpu, glyph_buffer, bytes);
-    wgpuQueueWriteBuffer(gpu.queue.get(), glyph_buffer.buffer.get(), 0, glyph_floats.data(), bytes);
-  }
-
-  return {};
-}
-
-InstanceSource Renderer::Impl::source_for(DrawKind kind) const {
-  const bool rects = kind == DrawKind::kRects;
-  const DynamicBuffer& instances = rects ? rect_buffer : glyph_buffer;
-
-  if (bound.buffer != nullptr) {
-    return rects ? InstanceSource{.buffer = bound.buffer,
-                                  .offset = bound.rect_offset,
-                                  .size = rect_floats.size() * sizeof(float),
-                                  .group = bound.rect_group,
-                                 }
-                 : InstanceSource{.buffer = bound.buffer,
-                                  .offset = bound.glyph_offset,
-                                  .size = glyph_floats.size() * sizeof(float),
-                                  .group = bound.glyph_group,
-                                 };
-  }
-
-  return InstanceSource{
-      .buffer = instances.buffer.get(),
-      .offset = 0,
-      .size = instances.capacity,
-      .group = rects ? pipelines.rect_group.get() : pipelines.glyph_group.get(),
-  };
+  return write_buffer(globals, rects, glyphs);
 }
 
 void Renderer::Impl::draw_run(WGPURenderPassEncoder pass, const DrawRun& run) const {
   if (run.count == 0) return;
   const bool rects = run.kind == DrawKind::kRects;
-  const InstanceSource source = source_for(run.kind);
+  const InstanceRange& source = rects ? bound.rects : bound.glyphs;
 
   if (source.buffer == nullptr || source.group == nullptr) return;
   wgpuRenderPassEncoderSetPipeline(pass, rects ? pipelines.rect.get() : pipelines.glyph.get());
@@ -455,6 +387,7 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
 
   if (size.width == 0 || size.height == 0) return std::optional<Image>{};
   lose_device_for_test();
+
   const auto frame_start = std::chrono::steady_clock::now();
 
   startup::mark("acquire_begin");
@@ -472,7 +405,10 @@ std::expected<std::optional<Image>, std::string> Renderer::Impl::frame(const Sce
   // the frame has been submitted, or abandoned.
   const SlotRelease release{slots};
 
-  if (auto uploaded = upload_instances(scene); !uploaded) return std::unexpected(uploaded.error());
+  auto uploaded = upload_instances(scene);
+
+  if (!uploaded) return std::unexpected(uploaded.error());
+  bound = *uploaded;
   const TextureViewHandle view(wgpuTextureCreateView(texture.get(), nullptr));
   const CommandEncoderHandle encoder(wgpuDeviceCreateCommandEncoder(gpu.device.get(), nullptr));
   WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
@@ -675,6 +611,11 @@ std::expected<void, std::string> Renderer::upload_atlas(PixelSize size,
 
 std::expected<std::optional<Image>, std::string> Renderer::render(const Scene& scene,
                                                                   bool capture) {
+  if (capture && impl_->gpu.surface && !impl_->gpu.surface_copy_src) {
+    return std::unexpected(
+        "the window cannot be read back: its renderer was made with GpuOptions::capture off");
+  }
+
   return impl_->frame(scene, capture);
 }
 

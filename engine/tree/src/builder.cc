@@ -42,6 +42,41 @@ Element Element::radius(float value) && {
   return std::move(*this).with_f32(PropId::kRadius, value);
 }
 
+Element Element::radii(float top_left, float top_right, float bottom_right, float bottom_left) && {
+  return std::move(*this)
+      .with_f32(PropId::kRadiusTopLeft, top_left)
+      .with_f32(PropId::kRadiusTopRight, top_right)
+      .with_f32(PropId::kRadiusBottomRight, bottom_right)
+      .with_f32(PropId::kRadiusBottomLeft, bottom_left);
+}
+
+Element Element::border(float width, const Color& color) && {
+  return std::move(*this)
+      .with_f32(PropId::kBorderWidth, width)
+      .with_bits(PropId::kBorderColor, pack_rgba8(color));
+}
+
+Element Element::gradient(const Color& to, float angle_degrees, float from_stop, float to_stop) && {
+  return std::move(*this)
+      .with_bits(PropId::kGradientTo, pack_rgba8(to))
+      .with_f32(PropId::kGradientAngle, angle_degrees)
+      .with_f32(PropId::kGradientFromStop, from_stop)
+      .with_f32(PropId::kGradientToStop, to_stop);
+}
+
+Element Element::shadow(float x, float y, float blur, float spread, const Color& color) && {
+  return std::move(*this)
+      .with_f32(PropId::kShadowX, x)
+      .with_f32(PropId::kShadowY, y)
+      .with_f32(PropId::kShadowBlur, blur)
+      .with_f32(PropId::kShadowSpread, spread)
+      .with_bits(PropId::kShadowColor, pack_rgba8(color));
+}
+
+Element Element::opacity(float value) && {
+  return std::move(*this).with_f32(PropId::kOpacity, value);
+}
+
 Element Element::padding(float value) && {
   return std::move(*this).with_f32(PropId::kPadding, value);
 }

@@ -52,6 +52,7 @@ import type { Image } from "./png.ts";
 import { comparePixels, ensureDirectory, find, flatten, loadPng, readDump, readText, runExecutable, withoutIds } from "./examples.ts";
 import { binary } from "./js.ts";
 
+import { PAINT_LAB_SCENES } from "../../engine/wasm/web/apps.ts";
 import type { BenchResult, BootInfo, Snapshot } from "../../engine/wasm/web/report-types.ts";
 import type { Dump } from "./examples.ts";
 import type { Launched } from "../web/browser.ts";
@@ -60,7 +61,10 @@ const TIMEOUT_MS = 240_000;
 const ARTIFACT_DIR = join("artifacts", "e2e", "wasm");
 const GPU = Bun.env["SCX_WASM_GPU"] !== "0";
 const BUILT = existsSync(join("build", "wasm-release", "bin", "scx.wasm"));
-const NATIVE = existsSync(binary("scx-rune-hello-solid")) && existsSync(binary("scx-stress-daw"));
+const NATIVE = existsSync(binary("scx-rune-hello-solid")) && existsSync(binary("scx-stress-daw")) && existsSync(binary("scx-paint-lab"));
+
+/** The native run that the browser picture is compared with. Empty: the default backend. */
+const NATIVE_ENVIRONMENT: Readonly<Record<string, string>> = {};
 const PHASE_2_BROTLI_BYTES = 3 * 1024 * 1024;
 const HELLO = "width=320&height=200&scale=1";
 
@@ -308,7 +312,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     }, TIMEOUT_MS);
 
     test("[gpu-error] drawing both apps raises no GPU error", async () => {
-      for (const path of ["rune-hello-solid.html?scene=on", "stress-daw.html?meters=live"]) {
+      for (const path of ["rune-hello-solid.html?scene=on", "stress-daw.html?meters=live", "paint-lab.html?scene=combined&width=320&height=240"]) {
         const { page, message } = await tab(await shared(), path);
 
         try {
@@ -396,6 +400,24 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
           recordDiff("hello-after-toggle", ours.after, on.png);
         }
       }, TIMEOUT_MS);
+    }
+
+    // D-52 and Phase 1 M2: the paint primitives draw the same picture in the browser as natively, to the byte. The browser's
+    // picture is the engine's own render target (never the canvas, see [canvas-readback]); the native one is --snap.
+    for (const scene of PAINT_LAB_SCENES) {
+      for (const scale of [1, 2] as const) {
+        test(`[tree-dump] [png-exact] paint-lab ${scene} at ${scale}x: the tree and the picture equal native's`, async () => {
+          const stem = join(ARTIFACT_DIR, `native-paint-${scene}-x${scale}`);
+          const run = await runExecutable("scx-paint-lab", ["--scene", scene, "--scale", String(scale), "--snap", `${stem}.png`, "--tree", `${stem}.tree.json`], NATIVE_ENVIRONMENT);
+
+          expect(run.code, run.stderr).toBe(0);
+          const ours = await snapshot(`paint-lab.html?scene=${scene}&width=320&height=240&scale=${scale}`);
+
+          expect(withoutIds(ours.tree)).toBe(withoutIds(readText(`${stem}.tree.json`)));
+          recordDiff(`paint-${scene}-x${scale}`, ours, `${stem}.png`);
+          expect(comparePixels(imageOf(ours), loadPng(`${stem}.png`)).pixels, `${scene} at ${scale}x`).toBe(0);
+        }, TIMEOUT_MS);
+      }
     }
 
     for (const variant of ["signals", "live"] as const) {

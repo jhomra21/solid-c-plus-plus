@@ -11,37 +11,12 @@
 
 #include "scx/core/color.h"
 #include "scx/core/geometry.h"
+#include "scx/gpu/instance.h"
 #include "scx/platform/window.h"
 
 namespace scx::gpu {
 
-/** A filled rounded rectangle. Coordinates are device pixels, origin top left. */
-struct RectInstance {
-  Rect rect;
-  float radius = 0;
-  Color color;
-};
-
-// Rect 16 + radius 4 + Color 16, all 4-byte floats, so no padding. renderer.cc packs it into 12
-// floats (pipelines.h kInstanceStride); a new field changes this number and that packing.
-static_assert(sizeof(RectInstance) == 36);
-
-/**
- * A textured quad reading the glyph atlas as coverage, tinted by `color`. Each pixel reads the
- * atlas texel under its center, with no filter, so a glyph's pixels do not depend on its place in
- * the atlas (D-50). Glyphs drawn 1:1 read their own texels exactly.
- */
-struct GlyphInstance {
-  Rect rect;
-  /** Normalized atlas coordinates: the glyph's first texel over the atlas side. */
-  Rect uv;
-  Color color;
-};
-
-// rect 16 + uv 16 + Color 16, no padding: the same 48 bytes as pipelines.h kInstanceStride, which
-// is the 12 floats renderer.cc packs for a glyph.
-static_assert(sizeof(GlyphInstance) == 48);
-
+/** What a run draws: kRects are PaintInstances (boxes and shadows), kGlyphs are GlyphInstances. */
 enum class DrawKind : std::uint8_t { kRects, kGlyphs };
 
 /** A slice of one instance list. Runs are drawn in order, so rects and glyphs can interleave. */
@@ -60,7 +35,7 @@ struct Scene {
   PixelSize viewport;
   Color clear;
   /** Instances in paint order within their own list. */
-  std::vector<RectInstance> rects;
+  std::vector<PaintInstance> rects;
   std::vector<GlyphInstance> glyphs;
   /**
    * The draw order across both lists. Empty means all rects, then all glyphs (M1's order). A tree
@@ -92,10 +67,17 @@ struct GpuOptions {
    * for measuring and for tests.
    */
   bool background = true;
+  /**
+   * The window's surface can be read back (CopySrc). Off, Dawn on Metal keeps the drawable
+   * framebufferOnly, which may cost less memory (D-54 follow-up; the Mac measurement is a listed
+   * step). A render(scene, true) on a window made without it returns an error that names this
+   * option. Offscreen renderers and the browser always allow it.
+   */
+  bool capture = true;
 };
 
-// Three 1-byte fields, no padding.
-static_assert(sizeof(GpuOptions) == 3);
+// Four 1-byte fields, no padding.
+static_assert(sizeof(GpuOptions) == 4);
 
 /** Which adapter Dawn gave us. */
 struct AdapterInfo {

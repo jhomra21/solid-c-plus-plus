@@ -29,6 +29,8 @@ export { measure } from "./measure.ts";
 
 export type { Host, HostBuffers } from "./host.ts";
 
+export type { Child } from "./jsx-types.ts";
+
 export type { Color, Style } from "./style.ts";
 
 export type { SceneNode } from "./shadow-tree.ts";

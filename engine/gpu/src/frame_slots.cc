@@ -19,12 +19,6 @@ constexpr int kSlotWaitTimeoutMs = 50;
  */
 constexpr std::uint64_t kIdleFramesBeforeDrop = 120;
 
-constexpr std::uint64_t kSectionAlignment = 256;
-
-std::uint64_t aligned(std::uint64_t bytes) {
-  return (bytes + kSectionAlignment - 1) / kSectionAlignment * kSectionAlignment;
-}
-
 // PERF: shared ownership is the point. A map callback can run after its slot, or the renderer, is
 // gone and must keep the flags alive. The cost is one heap cell per map_again call, once per frame
 // on Metal.
@@ -60,14 +54,14 @@ void map_again(const FrameSlot& slot) {
   wgpuBufferMapAsync(slot.buffer.get(), WGPUMapMode_Write, 0, slot.capacity, callback);
 }
 
-void copy_sections(std::uint8_t* bytes, std::span<const float> globals,
-                   std::span<const float> rects, std::span<const float> glyphs,
-                   std::uint64_t rect_offset, std::uint64_t glyph_offset) {
+void copy_sections(std::uint8_t* bytes, std::span<const std::byte> globals,
+                   std::span<const std::byte> rects, std::span<const std::byte> glyphs,
+                   const SectionLayout& layout) {
   std::memcpy(bytes, globals.data(), globals.size_bytes());
 
-  if (!rects.empty()) std::memcpy(bytes + rect_offset, rects.data(), rects.size_bytes());
+  if (!rects.empty()) std::memcpy(bytes + layout.rect_offset, rects.data(), rects.size_bytes());
 
-  if (!glyphs.empty()) std::memcpy(bytes + glyph_offset, glyphs.data(), glyphs.size_bytes());
+  if (!glyphs.empty()) std::memcpy(bytes + layout.glyph_offset, glyphs.data(), glyphs.size_bytes());
 }
 
 /** The bind groups read the viewport from the slot's own buffer, so they follow it and the atlas.
@@ -174,11 +168,10 @@ std::expected<FrameSlot*, std::string> FrameSlots::acquire(const GpuDevice& gpu)
 }
 
 std::expected<std::optional<FrameBinding>, std::string> FrameSlots::write(
-    const GpuDevice& gpu, const Pipelines& pipelines, std::span<const float> globals,
-    std::span<const float> rects, std::span<const float> glyphs) {
-  const std::uint64_t rect_offset = kSectionAlignment;
-  const std::uint64_t glyph_offset = rect_offset + aligned(rects.size_bytes());
-  const std::uint64_t needed = glyph_offset + glyphs.size_bytes();
+    const GpuDevice& gpu, const Pipelines& pipelines, std::span<const std::byte> globals,
+    std::span<const std::byte> rects, std::span<const std::byte> glyphs) {
+  const SectionLayout layout = section_layout(rects.size_bytes(), glyphs.size_bytes());
+  const std::uint64_t needed = layout.total;
   const auto acquired = acquire(gpu);
 
   if (!acquired) return std::unexpected(acquired.error());
@@ -195,7 +188,7 @@ std::expected<std::optional<FrameBinding>, std::string> FrameSlots::write(
       static_cast<std::uint8_t*>(wgpuBufferGetMappedRange(slot->buffer.get(), 0, slot->capacity));
 
   if (bytes == nullptr) return std::unexpected("cannot map a frame buffer: " + gpu.errors->first());
-  copy_sections(bytes, globals, rects, glyphs, rect_offset, glyph_offset);
+  copy_sections(bytes, globals, rects, glyphs, layout);
   wgpuBufferUnmap(slot->buffer.get());
   slot->state->mapped.store(false, std::memory_order_release);
   refresh_groups(gpu, pipelines, *slot);
@@ -204,11 +197,20 @@ std::expected<std::optional<FrameBinding>, std::string> FrameSlots::write(
   slot->last_used = ++clock_;
 
   return std::optional<FrameBinding>(FrameBinding{
-      .buffer = slot->buffer.get(),
-      .rect_offset = rect_offset,
-      .glyph_offset = glyph_offset,
-      .rect_group = slot->rect_group.get(),
-      .glyph_group = slot->glyph_group.get(),
+      .rects =
+          {
+              .buffer = slot->buffer.get(),
+              .offset = layout.rect_offset,
+              .size = rects.size_bytes(),
+              .group = slot->rect_group.get(),
+          },
+      .glyphs =
+          {
+              .buffer = slot->buffer.get(),
+              .offset = layout.glyph_offset,
+              .size = glyphs.size_bytes(),
+              .group = slot->glyph_group.get(),
+          },
   });
 }
 

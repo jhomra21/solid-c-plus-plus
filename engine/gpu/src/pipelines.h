@@ -8,8 +8,6 @@
 
 namespace scx::gpu {
 
-/** Bytes per instance for both pipelines: twelve floats. */
-constexpr std::uint64_t kInstanceStride = 48;
 constexpr std::uint64_t kGlobalsSize = 16;
 
 /** The two pipelines plus the bind groups and the glyph atlas texture they draw with. */

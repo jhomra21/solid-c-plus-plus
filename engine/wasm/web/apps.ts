@@ -4,7 +4,10 @@
  * the launch globals their JS reads (scxLaunch).
  */
 
-export type AppName = "rune-hello-solid" | "stress-daw";
+export type AppName = "rune-hello-solid" | "stress-daw" | "paint-lab";
+
+/** examples/paint-lab/app.tsx indexes this list with scxLaunch.scene; the names are the native --scene names. */
+export const PAINT_LAB_SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "zero", "zero-ref"] as const;
 
 export type FontSpec = { readonly file: string; readonly weight: number };
 
@@ -27,6 +30,10 @@ export function appConfig(name: AppName): AppConfig {
     return { opWords: 2048, stringBytes: 8192, atlasSide: 512, clear: 0x121314ff, fonts: [SEMIBOLD], width: 420, height: 400 };
   }
 
+  if (name === "paint-lab") {
+    return { opWords: 8192, stringBytes: 8192, atlasSide: 512, clear: 0x1b1d22ff, fonts: [SEMIBOLD], width: 320, height: 240 };
+  }
+
   return { opWords: 262144, stringBytes: 1048576, atlasSide: 512, clear: 0x0b0c0eff, fonts: [REGULAR, SEMIBOLD], width: 1440, height: 900 };
 }
 
@@ -34,6 +41,8 @@ export function appConfig(name: AppName): AppConfig {
 export type Settings = {
   /** rune-hello-solid: start with the switch on. */
   readonly on: boolean;
+  /** paint-lab: the scene name; an unknown name runs the first scene. */
+  readonly scene: string;
   /** stress-daw: meters bound to live slots (true) or driven by signals (false). */
   readonly live: boolean;
   readonly labels: boolean;
@@ -66,6 +75,7 @@ export function parseSettings(name: AppName, search: string): Settings {
 
   return {
     on: query.get("scene") === "on",
+    scene: query.get("scene") ?? "border",
     live: query.get("meters") === "live",
     labels: flag(query, "labels", true),
     seed: number(query, "seed", 1),
@@ -80,6 +90,7 @@ export function parseSettings(name: AppName, search: string): Settings {
 /** The globals the app's JS reads as scxLaunch: the same names and values the native examples pass (engine/js-app AppOptions::launch). */
 export type Launch = {
   readonly on?: number;
+  readonly scene?: number;
   readonly live?: number;
   readonly labels?: number;
   readonly seed?: number;
@@ -88,6 +99,8 @@ export type Launch = {
 
 export function launchFor(name: AppName, settings: Settings): Launch {
   if (name === "rune-hello-solid") return { on: settings.on ? 1 : 0 };
+
+  if (name === "paint-lab") return { scene: Math.max(0, PAINT_LAB_SCENES.findIndex((scene) => scene === settings.scene)) };
 
   return { live: settings.live ? 1 : 0, labels: settings.labels ? 1 : 0, seed: settings.seed, stallMs: 1000 };
 }

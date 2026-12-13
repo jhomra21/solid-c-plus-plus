@@ -50,6 +50,8 @@ struct GpuDevice {
    * per frame there, and that costs about 72 MB of driver memory at 2880x1800 (D-53).
    */
   bool mappable_instances = false;
+  /** The surface is configured with CopySrc, so a presented frame can be read back. */
+  bool surface_copy_src = true;
 };
 
 /** Defined per platform: wraps the window's native handle in a Dawn surface. */

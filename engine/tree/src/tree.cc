@@ -161,10 +161,24 @@ Node& Tree::edit(std::uint32_t index) {
 
 namespace {
 
-/** The paint props that can change how far a subtree reaches: a fill makes a box draw, a translate
- * moves it. */
+/** The paint props that can change how far a subtree reaches: a fill, a border or a shadow makes a
+ * box draw (a shadow also reaches past it), a translate moves it. */
 bool reaches(PropId prop) {
-  return prop == PropId::kFill || prop == PropId::kTranslateX || prop == PropId::kTranslateY;
+  switch (prop) {
+    case PropId::kFill:
+    case PropId::kTranslateX:
+    case PropId::kTranslateY:
+    case PropId::kBorderWidth:
+    case PropId::kBorderColor:
+    case PropId::kShadowColor:
+    case PropId::kShadowX:
+    case PropId::kShadowY:
+    case PropId::kShadowBlur:
+    case PropId::kShadowSpread:
+      return true;
+    default:
+      return false;
+  }
 }
 
 }  // namespace

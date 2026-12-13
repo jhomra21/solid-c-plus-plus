@@ -1,0 +1,6 @@
+add_executable(scx-paint-lab main.cc)
+target_link_libraries(scx-paint-lab PRIVATE scx::runner)
+scx_target_defaults(scx-paint-lab)
+if(WIN32)
+  scx_copy_d3d_runtime(scx-paint-lab)
+endif()

@@ -6,6 +6,7 @@ The one source of truth for the op buffer and the element props (plan section 2)
 | --- | --- |
 | `props.json` | Element types, enums, and every prop: id, kind (`f32`, `u32`, `enum`, `color`, `str`), whether it affects layout, range, default, and an optional `group`. Props in one group set a single underlying value, so setting `width` removes `width_percent` (last write wins). |
 | `ops.json` | Magic, protocol version, header size, limits, the 17 ops with typed arguments, the event bits and the commands. |
+| `instance.json` | The two GPU instance layouts (`PaintInstance`, `GlyphInstance`) and the instance flags, field by field in order. `tools/schema/instance.ts` generates `engine/gpu/include/scx/gpu/instance.h` (the C++ structs with `static_assert`s on size and every offset, the vertex attribute tables, the strides) and the WGSL structs the shaders include, so the CPU and the shader share one description (engine/gpu README, Phase 1 M2). |
 | `generated/schema.ts` | Generated TS constants and tables (`Opcode`, `Prop`, `ENUMS`, `OPS`, ...). The M3 writer and `@scx/tokens` import it. |
 | `generated/tree-dump.schema.json` | Generated JSON Schema (draft 2020-12) of the tree dump that `--tree` writes (`tools/schema/tree-dump.ts`). `tools/e2e/hello.test.ts` validates real dumps against it with Ajv, and checks that six broken dumps are refused. |
 

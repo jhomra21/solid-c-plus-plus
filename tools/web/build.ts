@@ -17,11 +17,12 @@ import { bundleApp, bundleRuntime } from "../../packages/solid/bundle.ts";
 export const SITE = resolve("build", "web");
 
 const MODULE_DIRECTORY = resolve("build", "wasm-release", "bin");
-const APPS = ["rune-hello-solid", "stress-daw"] as const;
+const APPS = ["rune-hello-solid", "stress-daw", "paint-lab"] as const;
 
 const ENTRIES = {
   "rune-hello-solid": resolve("examples", "rune-hello-solid", "app.tsx"),
   "stress-daw": resolve("examples", "stress-daw", "app", "main.tsx"),
+  "paint-lab": resolve("examples", "paint-lab", "app.tsx"),
 } as const satisfies { readonly [app in (typeof APPS)[number]]: string };
 
 const FONTS = ["Inter-Regular.ttf", "Inter-SemiBold.ttf"];

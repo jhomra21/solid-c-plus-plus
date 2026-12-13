@@ -32,6 +32,17 @@ class Element {
   Element h_full() &&;
   Element fill(const Color& color) &&;
   Element radius(float value) &&;
+  /** Per-corner radii, top left first and clockwise; each overrides radius for its corner. */
+  Element radii(float top_left, float top_right, float bottom_right, float bottom_left) &&;
+  Element border(float width, const Color& color) &&;
+  /** Turns fill into a two-stop linear gradient from fill to `to`. Degrees: 0 up, 90 right, 180
+   * down. Stops are 0 to 1 along the gradient line; outside them the end colors hold. */
+  Element gradient(const Color& to, float angle_degrees = 180, float from_stop = 0,
+                   float to_stop = 1) &&;
+  /** A shadow under the box: offset, blur (CSS blur radius), spread and color. */
+  Element shadow(float x, float y, float blur, float spread, const Color& color) &&;
+  /** Multiplies into this element and its descendants (D-57). */
+  Element opacity(float value) &&;
   Element padding(float value) &&;
   Element gap(float value) &&;
   Element grow(float value) &&;

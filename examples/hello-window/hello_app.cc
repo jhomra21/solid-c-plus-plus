@@ -46,7 +46,15 @@ void print_probe(const Probe& probe, const gpu::Image& image, float scale) {
       probe.y, px, py, rgba_json(image, px, py));
 }
 
-gpu::RectInstance scaled_panel(float scale) {
+gpu::Rgba8 to_rgba8(const Color& color) {
+  const auto byte = [](float channel) {
+    return static_cast<std::uint8_t>(std::lround(std::clamp(channel, 0.0F, 1.0F) * 255.0F));
+  };
+
+  return {.r = byte(color.r), .g = byte(color.g), .b = byte(color.b), .a = byte(color.a)};
+}
+
+gpu::PaintInstance scaled_panel(float scale) {
   return {
       .rect =
           {
@@ -55,8 +63,14 @@ gpu::RectInstance scaled_panel(float scale) {
               .width = kPanelRect.width * scale,
               .height = kPanelRect.height * scale,
           },
-      .radius = kPanelRadius * scale,
-      .color = kPanel,
+      .radii =
+          {
+              .x = kPanelRadius * scale,
+              .y = kPanelRadius * scale,
+              .z = kPanelRadius * scale,
+              .w = kPanelRadius * scale,
+          },
+      .fill = to_rgba8(kPanel),
   };
 }
 
@@ -126,7 +140,7 @@ gpu::Scene HelloApp::build_scene(const platform::WindowMetrics& metrics) {
 
     rect.x += origin_x;
     rect.y += baseline;
-    scene.glyphs.push_back({.rect = rect, .uv = glyph.uv, .color = kWhite});
+    scene.glyphs.push_back({.rect = rect, .uv = glyph.uv, .color = to_rgba8(kWhite)});
   }
 
   return scene;

@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "doc": "The GPU instance layouts, the one source of both the C++ structs and the WGSL structs (engine/gpu README, Phase 1 M2). Fields are laid out in order with no padding; every field is a whole number of 4-byte words. Add a field here, run bun run schema, and both sides change together.",
+  "flags": [
+    {
+      "name": "shadow",
+      "doc": "The instance is a blurred shadow, not a box: fill is the shadow color and blur its sigma source."
+    },
+    {
+      "name": "gradient",
+      "doc": "fill and fill_to are the two stops of a linear gradient along gradient (direction x, y, then the two stop positions)."
+    },
+    {
+      "name": "clip",
+      "doc": "Clip the instance to clip (a rectangle) with corner radius clip_radius. Reserved for M3: paint never sets it in M2."
+    }
+  ],
+  "instances": [
+    {
+      "name": "paint",
+      "struct": "PaintInstance",
+      "doc": "One box or one shadow. Coordinates are device pixels, origin top left. Colors are straight (not premultiplied) 8-bit sRGB-encoded values; the shader premultiplies once.",
+      "fields": [
+        {
+          "name": "rect",
+          "type": "rect",
+          "doc": "x, y, width, height of the box (for a shadow, of the shadow's own box)."
+        },
+        {
+          "name": "radii",
+          "type": "f32x4",
+          "doc": "Corner radii: top left, top right, bottom right, bottom left."
+        },
+        {
+          "name": "gradient",
+          "type": "f32x4",
+          "doc": "Gradient direction x and y (unit vector), then the first and the second stop position."
+        },
+        {
+          "name": "clip",
+          "type": "rect",
+          "doc": "The clip rectangle; read only when the clip flag is set."
+        },
+        {
+          "name": "fill",
+          "type": "rgba8",
+          "doc": "The fill, the first gradient stop, or the shadow color."
+        },
+        {
+          "name": "fill_to",
+          "type": "rgba8",
+          "doc": "The second gradient stop."
+        },
+        {
+          "name": "border_color",
+          "type": "rgba8"
+        },
+        {
+          "name": "border_width",
+          "type": "f32",
+          "doc": "Device pixels, inside the box edge. 0 means none."
+        },
+        {
+          "name": "opacity",
+          "type": "f32",
+          "default": 1,
+          "doc": "Multiplies the alpha of everything the instance draws, 0 to 1."
+        },
+        {
+          "name": "blur",
+          "type": "f32",
+          "doc": "Shadow only: the Gaussian sigma in device pixels. 0 is a hard edge."
+        },
+        {
+          "name": "clip_radius",
+          "type": "f32",
+          "doc": "Corner radius of the clip rectangle, device pixels."
+        },
+        {
+          "name": "flags",
+          "type": "u32",
+          "doc": "Bits of the flags above."
+        }
+      ]
+    },
+    {
+      "name": "glyph",
+      "struct": "GlyphInstance",
+      "doc": "A textured quad reading the glyph atlas as coverage, tinted by color. Each pixel reads the atlas texel under its center, with no filter (D-50).",
+      "fields": [
+        {
+          "name": "rect",
+          "type": "rect"
+        },
+        {
+          "name": "uv",
+          "type": "rect",
+          "doc": "Normalized atlas coordinates: the glyph's first texel over the atlas side."
+        },
+        {
+          "name": "color",
+          "type": "rgba8"
+        },
+        {
+          "name": "opacity",
+          "type": "f32",
+          "default": 1
+        }
+      ]
+    }
+  ]
+}

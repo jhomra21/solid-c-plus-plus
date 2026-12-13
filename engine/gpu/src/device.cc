@@ -408,6 +408,7 @@ std::expected<GpuDevice, std::string> create_device(GpuOptions options) {
   const auto backend = backend_type(options.backend);
 
   if (!backend) return std::unexpected(backend.error());
+  gpu.surface_copy_src = options.capture;
   gpu.instance = make_instance();
 
   if (!gpu.instance) return std::unexpected("wgpuCreateInstance failed");

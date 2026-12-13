@@ -11,9 +11,9 @@ type ScxGlobals = { scxReady?: Promise<string>; scxPage?: Page };
 function appName(): AppName {
   const name = document.body.dataset["app"];
 
-  if (name === "rune-hello-solid" || name === "stress-daw") return name;
+  if (name === "rune-hello-solid" || name === "stress-daw" || name === "paint-lab") return name;
 
-  throw new Error(`<body data-app> must be rune-hello-solid or stress-daw, not ${String(name)}`);
+  throw new Error(`<body data-app> must be rune-hello-solid, stress-daw or paint-lab, not ${String(name)}`);
 }
 
 // SAFETY: these two globals are this file's own; tools/web/measure.ts reads them by name.

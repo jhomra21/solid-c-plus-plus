@@ -350,6 +350,143 @@
       "default": 1
     },
     {
+      "name": "border_width",
+      "id": 42,
+      "kind": "f32",
+      "min": 0,
+      "max": 1000,
+      "doc": "Width in points of a border drawn inside the box edge, over the fill. Clamped to half the smaller side. Needs border_color. Default 0.",
+      "default": 0,
+      "layout": false
+    },
+    {
+      "name": "border_color",
+      "id": 43,
+      "kind": "color",
+      "doc": "Border color, 0xRRGGBBAA. A border is drawn when border_width is above 0 and this is set.",
+      "layout": false
+    },
+    {
+      "name": "radius_top_left",
+      "id": 44,
+      "kind": "f32",
+      "min": 0,
+      "doc": "Top left corner radius in points. Unset means radius.",
+      "layout": false
+    },
+    {
+      "name": "radius_top_right",
+      "id": 45,
+      "kind": "f32",
+      "min": 0,
+      "doc": "Top right corner radius in points. Unset means radius.",
+      "layout": false
+    },
+    {
+      "name": "radius_bottom_right",
+      "id": 46,
+      "kind": "f32",
+      "min": 0,
+      "doc": "Bottom right corner radius in points. Unset means radius.",
+      "layout": false
+    },
+    {
+      "name": "radius_bottom_left",
+      "id": 47,
+      "kind": "f32",
+      "min": 0,
+      "doc": "Bottom left corner radius in points. Unset means radius.",
+      "layout": false
+    },
+    {
+      "name": "gradient_to",
+      "id": 48,
+      "kind": "color",
+      "doc": "Turns fill into a two-stop linear gradient: fill is the first stop color and this is the second, 0xRRGGBBAA. Interpolated premultiplied, in the encoded space (D-31).",
+      "layout": false
+    },
+    {
+      "name": "gradient_angle",
+      "id": 49,
+      "kind": "f32",
+      "min": -3600,
+      "max": 3600,
+      "doc": "Gradient direction in degrees, as CSS: 0 points up, 90 right, 180 down. Default 180.",
+      "default": 180,
+      "layout": false
+    },
+    {
+      "name": "gradient_from_stop",
+      "id": 50,
+      "kind": "f32",
+      "min": 0,
+      "max": 1,
+      "doc": "Where the first color is reached along the gradient line, 0 to 1. Default 0.",
+      "default": 0,
+      "layout": false
+    },
+    {
+      "name": "gradient_to_stop",
+      "id": 51,
+      "kind": "f32",
+      "min": 0,
+      "max": 1,
+      "doc": "Where the second color is reached, 0 to 1. Raised to gradient_from_stop when lower; equal stops make a hard edge. Default 1.",
+      "default": 1,
+      "layout": false
+    },
+    {
+      "name": "shadow_color",
+      "id": 52,
+      "kind": "color",
+      "doc": "Drop shadow color, 0xRRGGBBAA. A shadow is drawn when this is set with alpha above 0 (it is drawn under the box and shows through a translucent fill).",
+      "layout": false
+    },
+    {
+      "name": "shadow_x",
+      "id": 53,
+      "kind": "f32",
+      "doc": "Shadow offset to the right in points. Default 0.",
+      "default": 0,
+      "layout": false
+    },
+    {
+      "name": "shadow_y",
+      "id": 54,
+      "kind": "f32",
+      "doc": "Shadow offset down in points. Default 0.",
+      "default": 0,
+      "layout": false
+    },
+    {
+      "name": "shadow_blur",
+      "id": 55,
+      "kind": "f32",
+      "min": 0,
+      "max": 1000,
+      "doc": "Shadow blur in points, as CSS blur radius (a Gaussian with sigma half of it). 0 is a hard edge. Default 0.",
+      "default": 0,
+      "layout": false
+    },
+    {
+      "name": "shadow_spread",
+      "id": 56,
+      "kind": "f32",
+      "doc": "Grows (or, when negative, shrinks) the shadow box on every side, in points. Default 0.",
+      "default": 0,
+      "layout": false
+    },
+    {
+      "name": "opacity",
+      "id": 57,
+      "kind": "f32",
+      "min": 0,
+      "max": 1,
+      "doc": "Opacity of the element and everything under it, 0 to 1. It multiplies into descendants, with no isolated group: overlapping children show through each other (D-57). Default 1.",
+      "default": 1,
+      "layout": false
+    },
+    {
       "name": "key",
       "id": 36,
       "kind": "str",

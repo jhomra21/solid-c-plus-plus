@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "scx/core/startup_trace.h"
+#include "scx/gpu/instance.h"
 #include "shaders.h"
 
 namespace scx::gpu {
@@ -27,14 +28,49 @@ ShaderModuleHandle make_module(const GpuDevice& gpu, std::string_view wgsl, cons
   return module;
 }
 
-/** One instance-stepped vertex buffer of kInstanceStride bytes with the given attributes. */
+WGPUVertexFormat vertex_format(AttributeFormat format) {
+  switch (format) {
+    case AttributeFormat::kFloat32x4:
+      return WGPUVertexFormat_Float32x4;
+    case AttributeFormat::kUnorm8x4:
+      return WGPUVertexFormat_Unorm8x4;
+    case AttributeFormat::kFloat32:
+      return WGPUVertexFormat_Float32;
+    case AttributeFormat::kUint32:
+      return WGPUVertexFormat_Uint32;
+  }
+
+  return WGPUVertexFormat_Float32;
+}
+
+/** The generated attribute table (instance.h) as WebGPU attributes: the one description of the
+ * layout, shared with the C++ struct and the WGSL struct. */
+std::vector<WGPUVertexAttribute> vertex_attributes(std::span<const InstanceAttribute> table) {
+  std::vector<WGPUVertexAttribute> out;
+
+  out.reserve(table.size());
+
+  for (const InstanceAttribute& entry : table) {
+    out.push_back({
+        .nextInChain = nullptr,
+        .format = vertex_format(entry.format),
+        .offset = entry.offset,
+        .shaderLocation = entry.location,
+    });
+  }
+
+  return out;
+}
+
+/** One instance-stepped vertex buffer of `stride` bytes with the given attributes. */
 RenderPipelineHandle make_pipeline(const GpuDevice& gpu, std::string_view wgsl, const char* label,
+                                   std::uint64_t stride,
                                    std::span<const WGPUVertexAttribute> attributes) {
   const ShaderModuleHandle module = make_module(gpu, wgsl, label);
 
   const WGPUVertexBufferLayout buffer{
       .stepMode = WGPUVertexStepMode_Instance,
-      .arrayStride = kInstanceStride,
+      .arrayStride = stride,
       .attributeCount = attributes.size(),
       .attributes = attributes.data(),
   };
@@ -69,11 +105,6 @@ RenderPipelineHandle make_pipeline(const GpuDevice& gpu, std::string_view wgsl, 
   descriptor.fragment = &fragment;
 
   return RenderPipelineHandle(wgpuDeviceCreateRenderPipeline(gpu.device.get(), &descriptor));
-}
-
-WGPUVertexAttribute attribute(std::uint32_t location, WGPUVertexFormat format,
-                              std::uint64_t offset) {
-  return {.nextInChain = nullptr, .format = format, .offset = offset, .shaderLocation = location};
 }
 
 }  // namespace
@@ -137,23 +168,16 @@ std::expected<Pipelines, std::string> create_pipelines(const GpuDevice& gpu) {
 
   pipelines.format = gpu.format;
 
-  const std::array<WGPUVertexAttribute, 3> rect_attributes{
-      attribute(0, WGPUVertexFormat_Float32x4, 0),
-      attribute(1, WGPUVertexFormat_Float32x4, 16),
-      attribute(2, WGPUVertexFormat_Float32, 32),
-  };
-
-  const std::array<WGPUVertexAttribute, 3> glyph_attributes{
-      attribute(0, WGPUVertexFormat_Float32x4, 0),
-      attribute(1, WGPUVertexFormat_Float32x4, 16),
-      attribute(2, WGPUVertexFormat_Float32x4, 32),
-  };
+  const auto rect_attributes = vertex_attributes(kPaintAttributes);
+  const auto glyph_attributes = vertex_attributes(kGlyphAttributes);
 
   pipelines.globals = make_globals(gpu);
   startup::mark("gpu_pipelines_begin");
-  pipelines.rect = make_pipeline(gpu, rect_shader(), "rect pipeline", rect_attributes);
+  pipelines.rect =
+      make_pipeline(gpu, rect_shader(), "rect pipeline", kPaintInstanceStride, rect_attributes);
   startup::mark("gpu_rect_pipeline");
-  pipelines.glyph = make_pipeline(gpu, glyph_shader(), "glyph pipeline", glyph_attributes);
+  pipelines.glyph =
+      make_pipeline(gpu, glyph_shader(), "glyph pipeline", kGlyphInstanceStride, glyph_attributes);
   startup::mark("gpu_glyph_pipeline");
 
   if (!pipelines.rect || !pipelines.glyph || !pipelines.globals) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -25,13 +26,44 @@ inline std::uint64_t grown_capacity(std::uint64_t needed) {
   return capacity;
 }
 
-/** Where one frame's data sits after FrameSlots::write. The pointers are valid until release(). */
-struct FrameBinding {
-  WGPUBuffer buffer = nullptr;
+/** Section starts inside an instance buffer are multiples of this, so a vertex buffer offset is
+ * always valid. */
+constexpr std::uint64_t kSectionAlignment = 256;
+
+/** Where a frame's two instance lists start in its buffer, and how many bytes it needs. */
+struct SectionLayout {
   std::uint64_t rect_offset = 0;
   std::uint64_t glyph_offset = 0;
-  WGPUBindGroup rect_group = nullptr;
-  WGPUBindGroup glyph_group = nullptr;
+  std::uint64_t total = 0;
+};
+
+inline SectionLayout section_layout(std::uint64_t rect_bytes, std::uint64_t glyph_bytes) {
+  const std::uint64_t glyph_offset = kSectionAlignment + ((rect_bytes + kSectionAlignment - 1) /
+                                                          kSectionAlignment * kSectionAlignment);
+
+  return {
+      .rect_offset = kSectionAlignment,
+      .glyph_offset = glyph_offset,
+      .total = glyph_offset + glyph_bytes,
+  };
+}
+
+/** One instance list as the draw binds it: a region of a buffer and the bind group to draw with. */
+struct InstanceRange {
+  WGPUBuffer buffer = nullptr;
+  std::uint64_t offset = 0;
+  std::uint64_t size = 0;
+  WGPUBindGroup group = nullptr;
+};
+
+/**
+ * Where one frame's instances are. Both upload strategies return it (mapped slots on Metal,
+ * wgpuQueueWriteBuffer elsewhere, D-54), so drawing a run has no branch on how the data got there.
+ * The handles stay valid until the frame ends (FrameSlots::release for a slot).
+ */
+struct FrameBinding {
+  InstanceRange rects;
+  InstanceRange glyphs;
 };
 
 /**
@@ -81,9 +113,9 @@ class FrameSlots {
    */
   std::expected<std::optional<FrameBinding>, std::string> write(const GpuDevice& gpu,
                                                                 const Pipelines& pipelines,
-                                                                std::span<const float> globals,
-                                                                std::span<const float> rects,
-                                                                std::span<const float> glyphs);
+                                                                std::span<const std::byte> globals,
+                                                                std::span<const std::byte> rects,
+                                                                std::span<const std::byte> glyphs);
 
   /** Call after the frame's submit (or when the frame is abandoned): maps the slot again. */
   void release();

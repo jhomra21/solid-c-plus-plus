@@ -112,8 +112,10 @@ void configure_surface(const GpuDevice& gpu, PixelSize size) {
 
   config.device = gpu.device.get();
   config.format = gpu.format;
-  // CopySrc lets the capture path read the presented frame itself.
-  config.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+  // CopySrc lets the capture path read the presented frame itself. Without it Dawn on Metal keeps
+  // the drawable framebufferOnly; GpuOptions::capture says whether a capture is ever needed.
+  config.usage = WGPUTextureUsage_RenderAttachment |
+                 (gpu.surface_copy_src ? WGPUTextureUsage_CopySrc : WGPUTextureUsage_None);
   config.width = size.width;
   config.height = size.height;
   config.alphaMode = gpu.alpha_mode;

@@ -51,6 +51,22 @@ export type Style = {
   translateX?: number;
   translateY?: number;
   fillLevel?: number;
+  borderWidth?: number;
+  borderColor?: Color;
+  radiusTopLeft?: number;
+  radiusTopRight?: number;
+  radiusBottomRight?: number;
+  radiusBottomLeft?: number;
+  gradientTo?: Color;
+  gradientAngle?: number;
+  gradientFromStop?: number;
+  gradientToStop?: number;
+  shadowColor?: Color;
+  shadowX?: number;
+  shadowY?: number;
+  shadowBlur?: number;
+  shadowSpread?: number;
+  opacity?: number;
 };
 
 /** Fails to compile when the schema gains a prop that Style does not have. */
