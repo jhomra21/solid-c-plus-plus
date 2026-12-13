@@ -368,25 +368,34 @@ void present_frame(const GpuDevice& gpu) {
   if (gpu.surface) wgpuSurfacePresent(gpu.surface.get());
 }
 
+namespace {
+
+InstanceHandle make_instance() {
+#ifdef __APPLE__
+  // BufferMapExtendedUsages is an unsafe feature: Dawn offers it only to an instance that allows
+  // unsafe APIs. request_device asks for it on Metal and nothing else uses an unsafe API.
+  static constexpr const char* kUnsafeApis[] = {"allow_unsafe_apis"};
+  WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+  WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
+
+  toggles.enabledToggleCount = 1;
+  toggles.enabledToggles = kUnsafeApis;
+  descriptor.nextInChain = &toggles.chain;
+#else
+  const WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
+#endif
+
+  return InstanceHandle(wgpuCreateInstance(&descriptor));
+}
+
+}  // namespace
+
 std::expected<GpuDevice, std::string> create_device(GpuOptions options) {
   GpuDevice gpu;
   const auto backend = backend_type(options.backend);
 
   if (!backend) return std::unexpected(backend.error());
-  WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
-  WGPUDawnTogglesDescriptor instance_toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
-
-#ifdef __APPLE__
-  // BufferMapExtendedUsages is an unsafe feature: Dawn offers it only to an instance that allows
-  // unsafe APIs. It is requested for the Metal device in request_device and nothing else uses one.
-  static constexpr const char* kUnsafeApis[] = {"allow_unsafe_apis"};
-
-  instance_toggles.enabledToggleCount = 1;
-  instance_toggles.enabledToggles = kUnsafeApis;
-  descriptor.nextInChain = &instance_toggles.chain;
-#endif
-
-  gpu.instance.reset(wgpuCreateInstance(&descriptor));
+  gpu.instance = make_instance();
 
   if (!gpu.instance) return std::unexpected("wgpuCreateInstance failed");
   startup::mark("gpu_instance");
