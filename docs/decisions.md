@@ -443,3 +443,21 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Open:**
   - clang-tidy never runs on the WASM-only C++ (`engine/wasm`, `_wasm` files) on any host; clang-format and anti-slop-cpp do. The wasm CI job should run clang-tidy against the wasm compile database.
   - Untested: Google Chrome itself, Chrome on macOS or Linux, Safari, Firefox, and a hidden (throttled) tab.
+
+**D-53. The Mac memory limit is measured above a bare Metal window, and three drawables stay.** (2026-12-12)
+- **Comparison on the Mac (M3 Pro, a 2880x1800 px drawable, animating, phys_footprint at 8 s):**
+
+  | Run | Footprint |
+  | --- | --- |
+  | Bare Metal clear loop (no Dawn, no scx) | 195 MB |
+  | Bare Dawn clear loop | 197 MB |
+  | Bare Dawn writing a buffer each frame | 273 to 291 MB |
+  | scx stress-daw | 356 to 373 MB |
+
+  - About 107 MB of driver-side graphics memory is macOS's own cost of an animating Metal layer, whatever its size.
+  - About 72 MB comes from Dawn's `WriteBuffer` path when buffers are written every frame. The size of the write makes no difference, and draws alone add nothing.
+  - About 65 MB is scx's own CPU memory: V8 is about 44 MB of it, the rest is label and node data.
+- **User's choice on the limit:** on macOS, the 150 MB limit applies to scx's footprint minus that of a bare Metal window of the same size animating with CVDisplayLink and `nextDrawable` (195 MB at 2880x1800). Windows keeps the plain private-working-set reading. Today scx is about 161 MB above that baseline, which fails. Removing Dawn's upload cost would bring it to about 89 MB. Rejected: a fixed Mac-only absolute number, and judging the Mac on the static scene only.
+- **User's choice on the upload cost:** investigate Dawn's `WriteBuffer` cost now, starting with a mapped buffer ring in a bare Dawn loop to isolate it, then fix scx if it helps. Rejected: leaving it for Phase 4.
+- **Three drawables stay** (`SCX_MAX_DRAWABLES` stays off by default). With two, an unloaded frame waits about 15 ms for a drawable, so the app runs at 60 fps on a 120 Hz display (frame p50 16.4 ms against 8.0 ms). The saving is only 5 to 8 MB.
+- **Open:** every Mac windowed run shows one 1-second acquire stall per run, with either drawable count. Not investigated.
