@@ -535,3 +535,8 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - H. A new thread, atomic or lock outside the GPU worker needs a decision; no lock-free structure unless a profile shows the lock.
   - I. Microbenchmarks are scratch files: never committed and never the evidence for a decision.
   B, C, D, E, G and H are enforced by `bun run lint` where a rule can check them.
+- **Results:**
+  - Mac time before `main` was dyld handling the 47,477 symbols the V8 executables exported, not static initializers, dylibs or page faults. Every macOS executable now exports only `_main` (`cmake/macos-exports.txt`). Mac, 20 warm launches per cell, two interleaved rounds, V8, loaded machine: `pre_main` 31 to 5 ms p50; rune-hello-solid 140 to 145 down to about 118 ms p50 (p95 131 to 142); hello-solid 142 to 153 down to 113 to 119 ms (p95 128 to 137); stress-daw about 230 down to 189 ms. The Mac startup margin under 150 ms grows from about 5 ms to about 30 ms. JSC was not re-measured.
+  - First layout of stress-daw (Windows, win-release, 40 interleaved fresh runs per side): 47.6 to 45.3 ms p50 (p95 49.3 to 47.9). Startup total unchanged (152.7 against 152.5 ms p50), because the layout runs during the GPU wait. What remains is about 15 ms of Yoga itself, about 10 ms of `hb_shape`, and about 10 ms of style sync into Yoga (single-run timers, rough).
+  - `-ffp-contract=off` changed no tree or pixel on the Mac scenes compared (rune-hello, hello-tree).
+  - Allocations per frame on the frame thread (stress-daw, win-debug, 600 frames): live meters 97 p50 and max; signals 239 p50, 441 max. Flat across the run.
