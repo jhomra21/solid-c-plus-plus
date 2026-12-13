@@ -26,6 +26,22 @@ On Windows the wrapper finds Visual Studio with `vswhere`, runs `vcvars64.bat` o
 
 `deps.lock.json` pins each dependency by version, URL and SHA-256. `scx_dependency(<name>)` in `cmake/Deps.cmake` downloads it, checks the hash and fails with a message on a mismatch. A new entry needs the hash of the file as published: download it once, run `sha256sum`, and review it before you commit.
 
+#### Mirrors and download failures
+
+An entry may list `"mirrors"`: more URLs for the same file, checked against the same `sha256`. `scx_dependency` tries `url`, then each mirror in the order listed, and keeps the first download that succeeds. Add a mirror only after you have downloaded it yourself and checked its SHA-256 against the pin. Today only `freetype` has one (SourceForge). On 2026-12-12 Savannah returned HTTP 504, and the SourceForge file had the pinned hash. For `harfbuzz` the freedesktop.org path I tried returned 404, so it stays on GitHub. I did not check mirrors for stb, Yoga, emsdk, Dawn or V8, so those stay on their single URL.
+
+Failure modes, and what each one does:
+
+1. **A mirror serves a different file.** The SHA-256 check runs on every download. A mismatch fails configure at once, names the URL and the expected and actual hashes, and deletes the file. No other URL is tried, so a bad mirror never passes a file on silently. Fix the lock file only after you have verified the new file.
+2. **A URL cannot be downloaded** (no connection, DNS failure, HTTP error, missing file). The attempt is logged as `scx_dependency: '<name>' download failed from <url>: <reason>`, and the next URL is tried. Only this case moves on to the next URL.
+3. **A server accepts the connection and then stalls.** `file(DOWNLOAD)` gives up after 60 seconds without data (`INACTIVITY_TIMEOUT`). That counts as a failed download, so case 2 applies.
+4. **Every URL fails.** Configure fails with `download of '<name>' failed from every URL in the lock file:`, followed by one line per URL with its reason, in the order tried.
+5. **A partial download.** Each attempt writes to `<archive>.part`. The file is renamed to the archive name only after its hash matches, so an archive in the cache is always complete and verified. A failed attempt deletes its `.part`. If configure is killed mid-download, a `.part` can remain; the next attempt overwrites it, and the cache never reads it as an archive.
+6. **Order of attempts.** A verified archive already in `scx-downloads/` is hash-checked and used with no network access. Otherwise the order is `url`, then each mirror in the order listed, and every attempt uses the same `sha256`.
+7. **A malformed `mirrors` value** (not an array, or an item that is not a URL) fails configure before any download, and the message names the entry.
+
+When a download succeeds, the configure log says which URL the file came from: `scx_dependency: 'freetype' 2.15.0 downloaded from <url>`.
+
 ### Pins added in M1
 
 | Entry | Version | What it is |

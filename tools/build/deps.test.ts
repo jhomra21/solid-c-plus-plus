@@ -29,6 +29,15 @@ function entryFor(name: string, url: string, sha256: string, provides: readonly 
   return `"${name}":{"version":"1.0.0","url":"${url}","sha256":"${sha256}"${listed}}`;
 }
 
+function entryWithMirrors(name: string, url: string, sha256: string, mirrors: readonly string[]): string {
+  return `"${name}":{"version":"1.0.0","url":"${url}","sha256":"${sha256}","mirrors":${JSON.stringify(mirrors)}}`;
+}
+
+// CMake wraps long message() lines, so a URL can be split across lines. Collapse the whitespace before matching.
+function flat(output: string): string {
+  return output.replace(/\s+/gu, " ");
+}
+
 async function configure(name: string, lock: string, dependency: string): Promise<Result> {
   const directory = join(workspace, name);
 
@@ -107,6 +116,79 @@ describe("scx_dependency", () => {
 
     expect(result.code).not.toBe(0);
     expect(result.output).toContain("download of 'probe' failed");
+  });
+
+  test("falls back to a mirror when the primary URL fails", async () => {
+    const missing = `${payloadUrl}.missing`;
+    const result = await configure("mirror-used", lockFile(entryWithMirrors("probe", missing, payloadSha, [payloadUrl])), "probe");
+    const match = /probe source dir: (.+)/u.exec(result.output);
+
+    expect(result.code).toBe(0);
+    expect(flat(result.output)).toContain(`download failed from ${missing}`);
+    expect(result.output).toContain(`downloaded from ${payloadUrl}`);
+    expect(existsSync(join(match?.[1]?.trim() ?? "", "payload.txt"))).toBe(true);
+  });
+
+  test("uses the primary URL and never tries a mirror when the primary works", async () => {
+    const result = await configure("primary-only", lockFile(entryWithMirrors("probe", payloadUrl, payloadSha, ["file:///never-tried/probe.tar.gz"])), "probe");
+
+    expect(result.code).toBe(0);
+    expect(result.output).toContain(`downloaded from ${payloadUrl}`);
+    expect(result.output).not.toContain("never-tried");
+  });
+
+  test("names every URL and its reason when all of them fail", async () => {
+    const first = `${payloadUrl}.first-missing`;
+    const second = `${payloadUrl}.second-missing`;
+    const result = await configure("all-fail", lockFile(entryWithMirrors("probe", first, payloadSha, [second])), "probe");
+
+    expect(result.code).not.toBe(0);
+    expect(result.output).toContain("download of 'probe' failed from every URL in the lock file");
+    expect(result.output).toContain(`${first}: `);
+    expect(result.output).toContain(`${second}: `);
+    expect(result.output.indexOf(first)).toBeLessThan(result.output.indexOf(second));
+  });
+
+  test("refuses a mirror that serves a file with the wrong hash", async () => {
+    const wrongDirectory = join(workspace, "mirror-wrong");
+    const wrongUrl = `file:///${join(wrongDirectory, "probe-1.0.0.tar.gz").replaceAll("\\", "/")}`;
+    mkdirSync(wrongDirectory, { recursive: true });
+    writeFileSync(join(wrongDirectory, "probe-1.0.0.tar.gz"), "not the pinned archive");
+    const result = await configure("mirror-wrong", lockFile(entryWithMirrors("probe", `${payloadUrl}.missing`, payloadSha, [wrongUrl, payloadUrl])), "probe");
+
+    expect(result.code).not.toBe(0);
+    expect(result.output).toContain("SHA-256 mismatch for 'probe'");
+    expect(flat(result.output)).toContain(`from ${wrongUrl}`);
+    expect(result.output).toContain(`expected ${payloadSha}`);
+    expect(result.output).not.toContain(`downloaded from ${payloadUrl}`);
+    expect(result.output).not.toContain("probe source dir:");
+  });
+
+  test("does not fall through to a mirror when the primary file has the wrong hash", async () => {
+    const wrongDirectory = join(workspace, "primary-wrong");
+    const wrongUrl = `file:///${join(wrongDirectory, "probe-1.0.0.tar.gz").replaceAll("\\", "/")}`;
+    mkdirSync(wrongDirectory, { recursive: true });
+    writeFileSync(join(wrongDirectory, "probe-1.0.0.tar.gz"), "not the pinned archive");
+    const result = await configure("primary-wrong", lockFile(entryWithMirrors("probe", wrongUrl, payloadSha, [payloadUrl])), "probe");
+
+    expect(result.code).not.toBe(0);
+    expect(result.output).toContain("SHA-256 mismatch for 'probe'");
+    expect(result.output).not.toContain("downloaded from");
+  });
+
+  test("rejects a mirrors value that is not an array", async () => {
+    const entry = `"probe":{"version":"1.0.0","url":"${payloadUrl}","sha256":"${payloadSha}","mirrors":"https://example.invalid/probe.tar.gz"}`;
+    const result = await configure("mirrors-not-array", lockFile(entry), "probe");
+
+    expect(result.code).not.toBe(0);
+    expect(result.output).toContain("'probe' has 'mirrors' that is not an array");
+  });
+
+  test("rejects a mirror that is not an https or file URL", async () => {
+    const result = await configure("mirror-scheme", lockFile(entryWithMirrors("probe", payloadUrl, payloadSha, ["ftp://example.invalid/probe.tar.gz"])), "probe");
+
+    expect(result.code).not.toBe(0);
+    expect(flat(result.output)).toContain("has a mirror that is not an https:// or file:// URL: ftp://example.invalid/probe.tar.gz");
   });
 
   test("reports a malformed hash", async () => {
