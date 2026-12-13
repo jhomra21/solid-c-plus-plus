@@ -53,8 +53,8 @@ inline constexpr std::uint32_t kFlagShadow = 1U << 0U;
  * two stop positions). */
 inline constexpr std::uint32_t kFlagGradient = 1U << 1U;
 
-/** Clip the instance to clip (a rectangle) with corner radius clip_radius. Reserved for M3: paint
- * never sets it in M2. */
+/** Clip the instance to clip (a rectangle) with corner radius clip_radius. Paint sets it under a
+ * clipping ancestor (M3). */
 inline constexpr std::uint32_t kFlagClip = 1U << 2U;
 
 /** The same bits as WGSL constants, put in front of every shader that reads `flags`. */
@@ -210,16 +210,23 @@ inline constexpr std::string_view kPaintInstanceWgsl = R"(struct Instance {
 
 struct GlyphInstance {
   Rect rect{};
-  /** Normalized atlas coordinates: the glyph's first texel over the atlas side. */
+  /** Normalized atlas coordinates: the glyph's first texel over the atlas side. A negative extent
+   * mirrors the glyph on that axis. */
   Rect uv{};
+  /** The clip rectangle; read only when the clip flag is set. */
+  Rect clip{};
   Rgba8 color{};
   float opacity = 1.0F;
+  /** Corner radius of the clip rectangle, device pixels. */
+  float clip_radius{};
+  /** Bits of the flags above; only the clip flag is read. */
+  std::uint32_t flags{};
 };
 
-// 16 + 16 + 4 + 4 bytes, no padding: the stride of the GPU buffer.
-inline constexpr std::uint64_t kGlyphInstanceStride = 40;
+// 16 + 16 + 16 + 4 + 4 + 4 + 4 bytes, no padding: the stride of the GPU buffer.
+inline constexpr std::uint64_t kGlyphInstanceStride = 64;
 
-static_assert(sizeof(GlyphInstance) == 40);
+static_assert(sizeof(GlyphInstance) == 64);
 
 static_assert(std::is_trivially_copyable_v<GlyphInstance>);
 
@@ -227,11 +234,17 @@ static_assert(offsetof(GlyphInstance, rect) == 0);
 
 static_assert(offsetof(GlyphInstance, uv) == 16);
 
-static_assert(offsetof(GlyphInstance, color) == 32);
+static_assert(offsetof(GlyphInstance, clip) == 32);
 
-static_assert(offsetof(GlyphInstance, opacity) == 36);
+static_assert(offsetof(GlyphInstance, color) == 48);
 
-inline constexpr std::array<InstanceAttribute, 4> kGlyphAttributes = {
+static_assert(offsetof(GlyphInstance, opacity) == 52);
+
+static_assert(offsetof(GlyphInstance, clip_radius) == 56);
+
+static_assert(offsetof(GlyphInstance, flags) == 60);
+
+inline constexpr std::array<InstanceAttribute, 7> kGlyphAttributes = {
     {
         {
             .location = 0,
@@ -245,13 +258,28 @@ inline constexpr std::array<InstanceAttribute, 4> kGlyphAttributes = {
         },
         {
             .location = 2,
-            .format = AttributeFormat::kUnorm8x4,
+            .format = AttributeFormat::kFloat32x4,
             .offset = 32,
         },
         {
             .location = 3,
+            .format = AttributeFormat::kUnorm8x4,
+            .offset = 48,
+        },
+        {
+            .location = 4,
             .format = AttributeFormat::kFloat32,
-            .offset = 36,
+            .offset = 52,
+        },
+        {
+            .location = 5,
+            .format = AttributeFormat::kFloat32,
+            .offset = 56,
+        },
+        {
+            .location = 6,
+            .format = AttributeFormat::kUint32,
+            .offset = 60,
         },
     },
 };
@@ -259,8 +287,11 @@ inline constexpr std::array<InstanceAttribute, 4> kGlyphAttributes = {
 inline constexpr std::string_view kGlyphInstanceWgsl = R"(struct Instance {
   @location(0) rect: vec4f,
   @location(1) uv: vec4f,
-  @location(2) color: vec4f,
-  @location(3) opacity: f32,
+  @location(2) clip: vec4f,
+  @location(3) color: vec4f,
+  @location(4) opacity: f32,
+  @location(5) clip_radius: f32,
+  @location(6) flags: u32,
 }
 )";
 

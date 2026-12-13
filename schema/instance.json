@@ -12,7 +12,7 @@
     },
     {
       "name": "clip",
-      "doc": "Clip the instance to clip (a rectangle) with corner radius clip_radius. Reserved for M3: paint never sets it in M2."
+      "doc": "Clip the instance to clip (a rectangle) with corner radius clip_radius. Paint sets it under a clipping ancestor (M3)."
     }
   ],
   "instances": [
@@ -95,7 +95,12 @@
         {
           "name": "uv",
           "type": "rect",
-          "doc": "Normalized atlas coordinates: the glyph's first texel over the atlas side."
+          "doc": "Normalized atlas coordinates: the glyph's first texel over the atlas side. A negative extent mirrors the glyph on that axis."
+        },
+        {
+          "name": "clip",
+          "type": "rect",
+          "doc": "The clip rectangle; read only when the clip flag is set."
         },
         {
           "name": "color",
@@ -105,6 +110,16 @@
           "name": "opacity",
           "type": "f32",
           "default": 1
+        },
+        {
+          "name": "clip_radius",
+          "type": "f32",
+          "doc": "Corner radius of the clip rectangle, device pixels."
+        },
+        {
+          "name": "flags",
+          "type": "u32",
+          "doc": "Bits of the flags above; only the clip flag is read."
         }
       ]
     }

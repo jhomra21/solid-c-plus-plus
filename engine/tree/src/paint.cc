@@ -6,6 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <utility>
+
+#include "scx/tree/transform.h"
 
 namespace scx::tree {
 
@@ -39,6 +42,103 @@ struct TextOrigin {
   float baseline = 0;
 };
 
+/**
+ * The clip in force: the intersection of the clipping ancestors' boxes in device pixels, and the
+ * one corner radius the instance can carry. Nothing under an empty clip is drawn.
+ */
+struct Clip {
+  bool active = false;
+  bool empty = false;
+  Span rect;
+  float radius = 0;
+};
+
+/** Device pixels per logical point: for lengths that cannot stretch, and for each axis' offsets. */
+struct Scaling {
+  float unit = 1;
+  float x = 1;
+  float y = 1;
+};
+
+/** One node's place in the window. */
+struct View {
+  Frame frame;
+  /** The transformed box in window logical points, positive size. */
+  Rect box;
+  Scaling scaling;
+  bool flip_x = false;
+  bool flip_y = false;
+};
+
+/** What the node's own drawing needs besides the node. */
+struct Draw {
+  View view;
+  float opacity = 1;
+  Clip clip;
+};
+
+Span span_of(const Rect& rect) {
+  return {
+      .left = rect.x,
+      .top = rect.y,
+      .right = rect.x + rect.width,
+      .bottom = rect.y + rect.height,
+  };
+}
+
+Rect rect_of(const Span& span) {
+  return {
+      .x = span.left,
+      .y = span.top,
+      .width = span.right - span.left,
+      .height = span.bottom - span.top,
+  };
+}
+
+Span intersect(const Span& first, const Span& second) {
+  return {
+      .left = std::max(first.left, second.left),
+      .top = std::max(first.top, second.top),
+      .right = std::min(first.right, second.right),
+      .bottom = std::min(first.bottom, second.bottom),
+  };
+}
+
+bool has_area(const Span& span) { return span.right > span.left && span.bottom > span.top; }
+
+bool same(const Span& first, const Span& second) {
+  return first.left == second.left && first.top == second.top && first.right == second.right &&
+         first.bottom == second.bottom;
+}
+
+float largest(const gpu::Float4& radii) { return std::max({radii.x, radii.y, radii.z, radii.w}); }
+
+/** The radius of an intersection: the clip that supplies its edges lends its corners. */
+float intersection_radius(const Span& cut, const Span& mine, float my_radius, const Clip& outer) {
+  const bool from_mine = same(cut, mine);
+  const bool from_outer = same(cut, outer.rect);
+
+  if (from_mine && from_outer) return std::max(my_radius, outer.radius);
+
+  if (from_mine) return my_radius;
+
+  return from_outer ? outer.radius : std::max(my_radius, outer.radius);
+}
+
+void apply_clip(gpu::PaintInstance& instance, const Clip& clip) {
+  if (!clip.active) return;
+  instance.clip = rect_of(clip.rect);
+  instance.clip_radius = clip.radius;
+  instance.flags |= gpu::kFlagClip;
+}
+
+void apply_clip(gpu::GlyphInstance& instance, const Clip& clip) {
+  if (!clip.active) return;
+  instance.clip = rect_of(clip.rect);
+  instance.clip_radius = clip.radius;
+  instance.flags |= gpu::kFlagClip;
+}
+
 class Painter {
  public:
   Painter(const Tree* tree, const LiveSlots* live, text::FontEngine* font, float scale,
@@ -51,7 +151,8 @@ class Painter {
         cull_(cull),
         scene_(scene) {}
 
-  void paint_node(std::uint32_t index, float parent_x, float parent_y, float parent_opacity) {
+  void paint_node(std::uint32_t index, const Frame& parent, float parent_opacity,
+                  const Clip& clip) {
     const Node& node = *tree_->node(index);
 
     // Opacity multiplies into descendants (D-57): a child of a half-opaque parent draws at half of
@@ -61,36 +162,27 @@ class Painter {
                                                           : 1.0F,
                                                       0.0F, 1.0F);
 
-    const Rect box{
-        .x = parent_x + node.rect.x + value(node, PropId::kTranslateX),
-        .y = parent_y + node.rect.y + value(node, PropId::kTranslateY),
-        .width = node.rect.width,
-        .height = node.rect.height,
-    };
+    const NodeTransform own = transform_of(node, *live_);
 
     ++stats_.visited;
 
-    if (opacity <= 0.0F) return;
-    const bool is_text = node.type == ElementType::kText;
-    Emission own = paint_box(node, box, opacity);
+    // A scale of 0 flattens the node and everything under it to nothing: nothing is drawn, and
+    // nothing here divides by it.
+    if (opacity <= 0.0F || own.scale_x == 0.0F || own.scale_y == 0.0F) return;
+    Draw draw{.view = view_of(node, parent, own), .opacity = opacity, .clip = clip};
+    Emission drawn = paint_box(node, draw);
 
-    if (is_text) own = merge(own, paint_text(node, box, opacity));
-    tally(own);
+    // The node's own fill, border and shadow are not cut by its own clip; its text and children
+    // are.
+    if (node.props.u32(PropId::kClip) != 0) draw.clip = narrowed(clip, node, draw.view);
 
-    if (is_text) return;
-
-    if (!cull_) {
-      for (const std::uint32_t child : node.children) paint_node(child, box.x, box.y, opacity);
-
-      return;
+    if (!draw.clip.empty && node.type == ElementType::kText) {
+      drawn = merge(drawn, paint_text(node, draw));
     }
 
-    // The kids hold each child's reach in one array, so a list of 10,000 rows is tested without
-    // loading 10,000 nodes.
-    for (const KidReach& kid : bounds_of(index).kids) {
-      if (!kid.walk && kid_outside(kid, box)) continue;
-      paint_node(kid.index, box.x, box.y, opacity);
-    }
+    tally(drawn);
+
+    if (node.type != ElementType::kText && !draw.clip.empty) walk_children(index, node, draw);
   }
 
   const PaintStats& stats() const { return stats_; }
@@ -111,31 +203,67 @@ class Painter {
     if (own == Emission::kCulled) ++stats_.culled;
   }
 
-  /** A prop's number: the live slot it is bound to when there is one, else the prop itself. */
-  float value(const Node& node, PropId prop) const {
-    for (const LiveBinding& binding : node.bindings) {
-      if (binding.prop == prop) return (live_->get(binding.slot) * binding.scale) + binding.offset;
+  void walk_children(std::uint32_t index, const Node& node, const Draw& draw) {
+    if (!cull_) {
+      for (const std::uint32_t child : node.children) {
+        paint_node(child, draw.view.frame, draw.opacity, draw.clip);
+      }
+
+      return;
     }
 
-    return node.props.f32(prop);
+    // The kids hold each child's reach in one array, so a list of 10,000 rows is tested without
+    // loading 10,000 nodes.
+    for (const KidReach& kid : bounds_of(index).kids) {
+      if (!kid.walk && kid_outside(kid, draw.view.frame, draw.clip)) continue;
+      paint_node(kid.index, draw.view.frame, draw.opacity, draw.clip);
+    }
   }
 
-  /** Whether the node's own translate is bound to a live slot. */
-  static bool live_translated(const Node& node) {
-    return std::ranges::any_of(node.bindings, [](const LiveBinding& binding) {
-      return binding.prop == PropId::kTranslateX || binding.prop == PropId::kTranslateY;
-    });
+  View view_of(const Node& node, const Frame& parent, const NodeTransform& own) const {
+    View view;
+
+    view.frame = child_frame(parent, node, own);
+    view.box = frame_rect(view.frame, {.width = node.rect.width, .height = node.rect.height});
+
+    // Lengths that cannot stretch on one axis take the smaller factor.
+    view.scaling = {
+        .unit = scale_ * std::min(std::abs(view.frame.sx), std::abs(view.frame.sy)),
+        .x = scale_ * view.frame.sx,
+        .y = scale_ * view.frame.sy,
+    };
+    view.flip_x = view.frame.sx < 0.0F;
+    view.flip_y = view.frame.sy < 0.0F;
+
+    return view;
   }
+
+  /** The clip of a node with `clip` set, inside the clip already in force. */
+  Clip narrowed(const Clip& outer, const Node& node, const View& view) const {
+    const Rect device = scaled(view.box);
+    const Span mine = span_of(device);
+    const float radius = largest(corner_radii(node, device, view));
+    const Span cut = outer.active ? intersect(mine, outer.rect) : mine;
+
+    return {
+        .active = true,
+        .empty = !has_area(cut),
+        .rect = cut,
+        .radius = outer.active ? intersection_radius(cut, mine, radius, outer) : radius,
+    };
+  }
+
+  /** A prop's number: the live slot it is bound to when there is one, else the prop itself. */
+  float value(const Node& node, PropId prop) const { return paint_value(node, *live_, prop); }
 
   /**
    * The reach of a text line from its box, in device pixels. The ink goes past the box by the
    * face's glyph bounds, and a line can be wider than its box (a narrow column, a shrunk flex
    * item), so the right edge uses the longer of the box and the most advance N bytes can add up to.
    */
-  Span text_reach(const Node& node, const Rect& box, const text::FontMetrics& face,
+  Span text_reach(const Node& node, float width, const text::FontMetrics& face,
                   const TextOrigin& origin) const {
-    const float reach =
-        std::max(box.width * scale_, static_cast<float>(text_bytes(node)) * face.max_advance);
+    const float reach = std::max(width, static_cast<float>(text_bytes(node)) * face.max_advance);
 
     return {
         .left = origin.x - face.ink_left - kCullSlack,
@@ -162,9 +290,23 @@ class Painter {
     into.bottom = std::max(into.bottom, span.bottom);
   }
 
+  /** Adds what a clipping node's descendants reach, cut by its box (null: not clipping). */
+  static void unite_inside(SubtreeBounds& into, const Span& span, const Span* box) {
+    if (box == nullptr) {
+      unite(into, span);
+
+      return;
+    }
+
+    const Span cut = intersect(span, *box);
+
+    if (has_area(cut)) unite(into, cut);
+  }
+
   /**
    * The cached reach of a node's subtree at this scale, made now when a change cleared it. It is
-   * made children first, so a node whose bounds are set has every descendant's set too.
+   * made children first, so a node whose bounds are set has every descendant's set too. The reach
+   * is in the node's own space: its own transform is the parent's to apply.
    */
   const SubtreeBounds& bounds_of(std::uint32_t index) {
     const Node& node = *tree_->node(index);
@@ -172,10 +314,21 @@ class Painter {
 
     if (made.scale == scale_) return made;
     made = {.scale = scale_, .nodes = 1};
-    const Rect local{.x = 0, .y = 0, .width = node.rect.width, .height = node.rect.height};
+    const float width = node.rect.width * scale_;
+    const float height = node.rect.height * scale_;
+
+    // A clip cuts what is under it at its box; the fringe of its edge is inside the slack.
+    const Span box{
+        .left = -kCullSlack,
+        .top = -kCullSlack,
+        .right = width + kCullSlack,
+        .bottom = height + kCullSlack,
+    };
+
+    const Span* cut = node.props.u32(PropId::kClip) != 0 ? &box : nullptr;
 
     if (has_box_paint(node)) {
-      unite(made, own_reach(node, local));
+      unite(made, own_reach(node, width, height, {.unit = scale_, .x = scale_, .y = scale_}));
       made.drawing = 1;
     }
 
@@ -185,7 +338,10 @@ class Painter {
       const text::FontMetrics face =
           font_->metrics(node.props.f32(PropId::kFontSize) * scale_, weight);
 
-      unite(made, text_reach(node, local, face, text_origin(node, local, face)));
+      const Rect local{.width = node.rect.width, .height = node.rect.height};
+
+      unite_inside(made, text_reach(node, width, face, text_origin(node, local, face, scale_)),
+                   cut);
       made.drawing = 1;
 
       return made;
@@ -193,58 +349,108 @@ class Painter {
 
     made.kids.reserve(node.children.size());
 
-    for (const std::uint32_t child : node.children) {
-      const Node& below = *tree_->node(child);
-
-      if (live_translated(below)) {
-        made.live_below = true;
-        made.kids.push_back({.index = child, .walk = true});
-        continue;
-      }
-
-      const SubtreeBounds& reach = bounds_of(child);
-      const float shift_x = (below.rect.x + below.props.f32(PropId::kTranslateX)) * scale_;
-      const float shift_y = (below.rect.y + below.props.f32(PropId::kTranslateY)) * scale_;
-
-      made.live_below = made.live_below || reach.live_below;
-      made.nodes += reach.nodes;
-      made.drawing += reach.drawing;
-      made.kids.push_back({
-          .index = child,
-          .left = reach.left + shift_x,
-          .top = reach.top + shift_y,
-          .right = reach.right + shift_x,
-          .bottom = reach.bottom + shift_y,
-          .nodes = reach.nodes,
-          .drawing = reach.drawing,
-          .walk = reach.live_below,
-          .empty = reach.empty,
-      });
-
-      const KidReach& kid = made.kids.back();
-
-      if (!kid.empty)
-        unite(made, {.left = kid.left, .top = kid.top, .right = kid.right, .bottom = kid.bottom});
-    }
+    for (const std::uint32_t child : node.children) add_kid(made, child, cut);
 
     return made;
   }
 
+  /** A child that is walked, not bounded: a live transform leaves its parent's reach open. */
+  static void add_walked(SubtreeBounds& made, std::uint32_t child, bool live, const Span* cut) {
+    made.kids.push_back({.index = child, .walk = true});
+
+    if (!live) return;
+
+    if (cut == nullptr) {
+      made.live_below = true;
+    } else {
+      unite(made, *cut);
+    }
+  }
+
+  /** The child's reach through its own transform, in the parent's space. */
+  KidReach mapped_kid(std::uint32_t child, const Node& below, const NodeTransform& own) {
+    const SubtreeBounds& reach = bounds_of(child);
+
+    const float shift_x =
+        (below.rect.x + own.translate_x + grow(own.scale_x, own.origin_x, below.rect.width)) *
+        scale_;
+
+    const float shift_y =
+        (below.rect.y + own.translate_y + grow(own.scale_y, own.origin_y, below.rect.height)) *
+        scale_;
+
+    const float first_x = shift_x + (own.scale_x * reach.left);
+    const float second_x = shift_x + (own.scale_x * reach.right);
+    const float first_y = shift_y + (own.scale_y * reach.top);
+    const float second_y = shift_y + (own.scale_y * reach.bottom);
+
+    return {
+        .index = child,
+        .left = std::min(first_x, second_x),
+        .top = std::min(first_y, second_y),
+        .right = std::max(first_x, second_x),
+        .bottom = std::max(first_y, second_y),
+        .nodes = reach.nodes,
+        .drawing = reach.drawing,
+        .walk = reach.live_below,
+        .empty = reach.empty,
+    };
+  }
+
+  /** Adds one child to its parent's bounds; cut is the parent's box when the parent clips. */
+  void add_kid(SubtreeBounds& made, std::uint32_t child, const Span* cut) {
+    const Node& below = *tree_->node(child);
+    const NodeTransform own = transform_of(below, *live_);
+
+    // A transform bound to a live slot changes every frame, and a scale of 0 draws nothing: both
+    // are walked, not bounded.
+    if (live_transformed(below) || own.scale_x == 0.0F || own.scale_y == 0.0F) {
+      add_walked(made, child, live_transformed(below), cut);
+
+      return;
+    }
+
+    const KidReach kid = mapped_kid(child, below, own);
+
+    made.live_below = made.live_below || (cut == nullptr && kid.walk);
+    made.nodes += kid.nodes;
+    made.drawing += kid.drawing;
+    made.kids.push_back(kid);
+
+    if (cut != nullptr && kid.walk) unite(made, *cut);
+
+    if (!kid.empty) {
+      unite_inside(
+          made, {.left = kid.left, .top = kid.top, .right = kid.right, .bottom = kid.bottom}, cut);
+    }
+  }
+
+  /** How far a scale moves a box's top left: the origin stays where it is. */
+  static float grow(float factor, float origin, float extent) {
+    return (1.0F - factor) * origin * extent;
+  }
+
   /**
-   * Skips a child's whole subtree when nothing it can draw is on the window; parent is the
-   * parent's absolute box. A child with a live-translated descendant is walked instead (its
+   * Skips a child's whole subtree when nothing it can draw is on the window or inside the clip;
+   * frame is the parent's. A child with a live-transformed descendant is walked instead (its
    * place is not in the bounds), and its own children then get this same test.
    */
-  bool kid_outside(const KidReach& kid, const Rect& parent) {
-    const float x = parent.x * scale_;
-    const float y = parent.y * scale_;
+  bool kid_outside(const KidReach& kid, const Frame& frame, const Clip& clip) {
+    const float x = frame.tx * scale_;
+    const float y = frame.ty * scale_;
+    const float first_x = x + (frame.sx * kid.left);
+    const float second_x = x + (frame.sx * kid.right);
+    const float first_y = y + (frame.sy * kid.top);
+    const float second_y = y + (frame.sy * kid.bottom);
 
-    if (!kid.empty && !outside({
-                          .left = x + kid.left - kCullSlack,
-                          .top = y + kid.top - kCullSlack,
-                          .right = x + kid.right + kCullSlack,
-                          .bottom = y + kid.bottom + kCullSlack,
-                      })) {
+    if (!kid.empty && !outside(
+                          {
+                              .left = std::min(first_x, second_x) - kCullSlack,
+                              .top = std::min(first_y, second_y) - kCullSlack,
+                              .right = std::max(first_x, second_x) + kCullSlack,
+                              .bottom = std::max(first_y, second_y) + kCullSlack,
+                          },
+                          clip)) {
       return false;
     }
 
@@ -254,11 +460,20 @@ class Painter {
 
     return true;
   }
-  /** True when nothing of `span` is on the window. */
-  bool outside(const Span& span) const {
-    return cull_ && (span.right <= 0 || span.bottom <= 0 ||
-                     span.left >= static_cast<float>(viewport_.width) ||
-                     span.top >= static_cast<float>(viewport_.height));
+
+  /** True when nothing of `span` is on the window or inside the clip. */
+  bool outside(const Span& span, const Clip& clip) const {
+    if (!cull_) return false;
+
+    if (span.right <= 0 || span.bottom <= 0 || span.left >= static_cast<float>(viewport_.width) ||
+        span.top >= static_cast<float>(viewport_.height)) {
+      return true;
+    }
+
+    return clip.active &&
+           (span.right <= clip.rect.left - kCullSlack ||
+            span.bottom <= clip.rect.top - kCullSlack ||
+            span.left >= clip.rect.right + kCullSlack || span.top >= clip.rect.bottom + kCullSlack);
   }
 
   /** A fill, a visible border or a visible shadow: anything a box draws. */
@@ -288,21 +503,21 @@ class Painter {
   }
 
   /** The shadow's blur as a Gaussian sigma in device pixels (the CSS blur radius is twice it). */
-  float shadow_sigma(const Node& node) const {
-    return std::min(node.props.f32(PropId::kShadowBlur) * scale_ * 0.5F, kMaxShadowSigma);
+  static float shadow_sigma(const Node& node, float unit) {
+    return std::min(node.props.f32(PropId::kShadowBlur) * unit * 0.5F, kMaxShadowSigma);
   }
 
-  /** Where the node's own box and shadow reach, in device pixels from the box origin. */
-  Span own_reach(const Node& node, const Rect& local) const {
-    Span reach{.left = 0, .top = 0, .right = local.width * scale_, .bottom = local.height * scale_};
+  /** Where the node's own box and shadow reach, in device pixels from the box's top left. */
+  static Span own_reach(const Node& node, float width, float height, const Scaling& scaling) {
+    Span reach{.left = 0, .top = 0, .right = width, .bottom = height};
 
     if (!shadow_visible(node)) return reach;
 
-    const float grow = (node.props.f32(PropId::kShadowSpread) * scale_) +
-                       (kShadowSigmas * shadow_sigma(node)) + kCullSlack;
+    const float grow = (node.props.f32(PropId::kShadowSpread) * scaling.unit) +
+                       (kShadowSigmas * shadow_sigma(node, scaling.unit)) + kCullSlack;
 
-    const float x = node.props.f32(PropId::kShadowX) * scale_;
-    const float y = node.props.f32(PropId::kShadowY) * scale_;
+    const float x = node.props.f32(PropId::kShadowX) * scaling.x;
+    const float y = node.props.f32(PropId::kShadowY) * scaling.y;
 
     reach.left = std::min(reach.left, x - grow);
     reach.top = std::min(reach.top, y - grow);
@@ -315,21 +530,32 @@ class Painter {
   /**
    * The four corner radii in device pixels: the corner's own prop when set, else radius. Scaled
    * down together, as CSS does, by the smallest factor that makes every pair of neighbours fit its
-   * side, so two big radii never overlap.
+   * side, so two big radii never overlap. A mirrored axis swaps the corners.
    */
-  gpu::Float4 corner_radii(const Node& node, const Rect& device) const {
-    const float base = node.props.f32(PropId::kRadius) * scale_;
+  static gpu::Float4 corner_radii(const Node& node, const Rect& device, const View& view) {
+    const float base = node.props.f32(PropId::kRadius) * view.scaling.unit;
 
     const auto pick = [&](PropId corner) {
-      return std::max(0.0F, node.props.has(corner) ? node.props.f32(corner) * scale_ : base);
+      return std::max(0.0F,
+                      node.props.has(corner) ? node.props.f32(corner) * view.scaling.unit : base);
     };
 
-    const gpu::Float4 radii{
+    gpu::Float4 radii{
         .x = pick(PropId::kRadiusTopLeft),
         .y = pick(PropId::kRadiusTopRight),
         .z = pick(PropId::kRadiusBottomRight),
         .w = pick(PropId::kRadiusBottomLeft),
     };
+
+    if (view.flip_x) {
+      std::swap(radii.x, radii.y);
+      std::swap(radii.w, radii.z);
+    }
+
+    if (view.flip_y) {
+      std::swap(radii.x, radii.w);
+      std::swap(radii.y, radii.z);
+    }
 
     float factor = 1.0F;
 
@@ -350,9 +576,9 @@ class Painter {
     };
   }
 
-  /** The gradient direction for an angle in degrees (0 up, 90 right, 180 down), as a unit vector.
-   */
-  static gpu::Float4 gradient_of(const Node& node) {
+  /** The gradient direction for an angle in degrees (0 up, 90 right, 180 down), as a unit vector,
+   * mirrored with the box. */
+  static gpu::Float4 gradient_of(const Node& node, const View& view) {
     constexpr float kExact = 1.0E-7F;
 
     const double angle = static_cast<double>(node.props.f32(PropId::kGradientAngle)) *
@@ -366,46 +592,51 @@ class Painter {
 
     const float from = std::clamp(node.props.f32(PropId::kGradientFromStop), 0.0F, 1.0F);
     const float to = std::clamp(node.props.f32(PropId::kGradientToStop), from, 1.0F);
+    const float x = clean(std::sin(angle));
+    const float y = clean(-std::cos(angle));
 
-    return {.x = clean(std::sin(angle)), .y = clean(-std::cos(angle)), .z = from, .w = to};
+    return {.x = view.flip_x ? -x : x, .y = view.flip_y ? -y : y, .z = from, .w = to};
   }
 
-  /** Draws the node's shadow, then its box: a fill (or gradient) with a border, in one instance. */
-  Emission paint_box(const Node& node, const Rect& box, float opacity) {
-    if (!has_box_paint(node)) return Emission::kNone;
-    const Rect device = scaled(box);
-
-    if (outside(translated(own_reach(node, device_local(box)), device))) return Emission::kCulled;
-    const float level = std::clamp(value(node, PropId::kFillLevel), 0.0F, 1.0F);
-
-    // The box covers the bottom part of its height that fill_level says: a meter's bar.
-    const Rect shown{
+  /** The part of the box fill_level shows: from the node's own bottom up. */
+  static Rect shown_of(const Rect& box, float level, bool flip_y) {
+    return {
         .x = box.x,
-        .y = box.y + (box.height * (1.0F - level)),
+        .y = flip_y ? box.y : box.y + (box.height * (1.0F - level)),
         .width = box.width,
         .height = box.height * level,
     };
+  }
 
-    const Rect shown_device = scaled(shown);
+  /** Draws the node's shadow, then its box: a fill (or gradient) with a border, in one instance. */
+  Emission paint_box(const Node& node, const Draw& draw) {
+    if (!has_box_paint(node)) return Emission::kNone;
+    const View& view = draw.view;
+    const Rect device = scaled(view.box);
+
+    if (outside(translated(own_reach(node, device.width, device.height, view.scaling), device),
+                draw.clip)) {
+      return Emission::kCulled;
+    }
+
+    const float level = std::clamp(value(node, PropId::kFillLevel), 0.0F, 1.0F);
+
+    // The box covers the bottom part of its height that fill_level says: a meter's bar.
+    const Rect shown_device = scaled(shown_of(view.box, level, view.flip_y));
 
     // A box with no area draws nothing: a zero-size quad has no distance field to evaluate.
     if (!(shown_device.width > 0.0F) || !(shown_device.height > 0.0F)) return Emission::kNone;
-    const gpu::Float4 radii = corner_radii(node, shown_device);
+    const gpu::Float4 radii = corner_radii(node, shown_device, view);
     bool drew = false;
 
-    if (shadow_visible(node)) drew = emit_shadow(node, shown_device, radii, opacity);
+    if (shadow_visible(node)) drew = emit_shadow(node, shown_device, radii, draw);
 
     if (node.props.has(PropId::kFill) || border_visible(node)) {
-      emit_box(node, shown_device, radii, opacity);
+      emit_box(node, shown_device, radii, draw);
       drew = true;
     }
 
     return drew ? Emission::kDrawn : Emission::kNone;
-  }
-
-  /** The node's rectangle at the origin, in logical points: its size and nothing else. */
-  static Rect device_local(const Rect& box) {
-    return {.x = 0, .y = 0, .width = box.width, .height = box.height};
   }
 
   /** A reach measured from a box origin, moved to the box's place in the window. */
@@ -418,11 +649,11 @@ class Painter {
     };
   }
 
-  void emit_box(const Node& node, const Rect& rect, const gpu::Float4& radii, float opacity) {
+  void emit_box(const Node& node, const Rect& rect, const gpu::Float4& radii, const Draw& draw) {
     const bool gradient = node.props.has(PropId::kFill) && node.props.has(PropId::kGradientTo);
 
     const float border =
-        border_visible(node) ? node.props.f32(PropId::kBorderWidth) * scale_ : 0.0F;
+        border_visible(node) ? node.props.f32(PropId::kBorderWidth) * draw.view.scaling.unit : 0.0F;
 
     gpu::PaintInstance instance{
         .rect = rect,
@@ -431,15 +662,16 @@ class Painter {
             node.props.has(PropId::kFill) ? rgba8_of(node.props.u32(PropId::kFill)) : gpu::Rgba8{},
         .border_color = rgba8_of(node.props.u32(PropId::kBorderColor)),
         .border_width = border,
-        .opacity = opacity,
+        .opacity = draw.opacity,
     };
 
     if (gradient) {
-      instance.gradient = gradient_of(node);
+      instance.gradient = gradient_of(node, draw.view);
       instance.fill_to = rgba8_of(node.props.u32(PropId::kGradientTo));
       instance.flags |= gpu::kFlagGradient;
     }
 
+    apply_clip(instance, draw.clip);
     scene_->rects.push_back(instance);
     extend_run(gpu::DrawKind::kRects);
   }
@@ -449,12 +681,13 @@ class Painter {
    * spread (a radius grows with it, but a square corner stays square), blurred in the shader. A
    * shadow with no area is not drawn.
    */
-  bool emit_shadow(const Node& node, const Rect& rect, const gpu::Float4& radii, float opacity) {
-    const float spread = node.props.f32(PropId::kShadowSpread) * scale_;
+  bool emit_shadow(const Node& node, const Rect& rect, const gpu::Float4& radii, const Draw& draw) {
+    const Scaling& scaling = draw.view.scaling;
+    const float spread = node.props.f32(PropId::kShadowSpread) * scaling.unit;
 
     const Rect grown{
-        .x = rect.x + (node.props.f32(PropId::kShadowX) * scale_) - spread,
-        .y = rect.y + (node.props.f32(PropId::kShadowY) * scale_) - spread,
+        .x = rect.x + (node.props.f32(PropId::kShadowX) * scaling.x) - spread,
+        .y = rect.y + (node.props.f32(PropId::kShadowY) * scaling.y) - spread,
         .width = rect.width + (2.0F * spread),
         .height = rect.height + (2.0F * spread),
     };
@@ -465,7 +698,7 @@ class Painter {
       return radius > 0.0F ? std::max(radius + spread, 0.0F) : 0.0F;
     };
 
-    scene_->rects.push_back({
+    gpu::PaintInstance instance{
         .rect = grown,
         .radii =
             {
@@ -475,10 +708,13 @@ class Painter {
                 .w = spread_radius(radii.w),
             },
         .fill = rgba8_of(node.props.u32(PropId::kShadowColor)),
-        .opacity = opacity,
-        .blur = shadow_sigma(node),
+        .opacity = draw.opacity,
+        .blur = shadow_sigma(node, scaling.unit),
         .flags = gpu::kFlagShadow,
-    });
+    };
+
+    apply_clip(instance, draw.clip);
+    scene_->rects.push_back(instance);
     extend_run(gpu::DrawKind::kRects);
 
     return true;
@@ -489,12 +725,12 @@ class Painter {
    * the pen starts on a whole pixel, and the line's extra height (line_height above the font's
    * own) is split above and below the glyphs. Culling and drawing both use this.
    */
-  TextOrigin text_origin(const Node& node, const Rect& box, const text::FontMetrics& face) const {
+  TextOrigin text_origin(const Node& node, const Rect& box, const text::FontMetrics& face,
+                         float unit) const {
     const float natural = face.ascent + face.descent;
 
-    const float line = node.props.has(PropId::kLineHeight)
-                           ? node.props.f32(PropId::kLineHeight) * scale_
-                           : natural;
+    const float line =
+        node.props.has(PropId::kLineHeight) ? node.props.f32(PropId::kLineHeight) * unit : natural;
 
     return {
         .x = std::round(box.x * scale_),
@@ -511,24 +747,45 @@ class Painter {
     return bytes;
   }
 
-  /**
-   * Whether the line of this element can touch the window, from the face alone. The ink reaches
-   * past the box by the face's glyph bounds, and a line can be wider than its box (a narrow
-   * column, a shrunk flex item), so the right edge uses the longer of the box and the most
-   * advance N bytes can add up to.
-   */
-  bool text_outside(const Node& node, const Rect& box, const text::FontMetrics& face,
-                    const TextOrigin& origin) const {
-    return outside(text_reach(node, box, face, origin));
+  /** The box's left and right edges, whole pixels, and the same for top and bottom: the glyphs'. */
+  Span line_box(const Rect& box) const {
+    return {
+        .left = std::round(box.x * scale_),
+        .top = std::round(box.y * scale_),
+        .right = std::round((box.x + box.width) * scale_),
+        .bottom = std::round((box.y + box.height) * scale_),
+    };
   }
 
-  Emission paint_text(const Node& node, const Rect& box, float opacity) {
-    const auto weight = static_cast<std::uint32_t>(node.props.f32(PropId::kFontWeight));
-    const float pixel_size = node.props.f32(PropId::kFontSize) * scale_;
-    const text::FontMetrics face = font_->metrics(pixel_size, weight);
-    const TextOrigin origin = text_origin(node, box, face);
+  /** A reach of an unmirrored line, flipped inside the box on a mirrored axis. */
+  Span mirrored(const Span& reach, const View& view) const {
+    const Span edges = line_box(view.box);
+    Span out = reach;
 
-    if (text_outside(node, box, face, origin)) return Emission::kCulled;
+    if (view.flip_x) {
+      out.left = edges.left + edges.right - reach.right;
+      out.right = edges.left + edges.right - reach.left;
+    }
+
+    if (view.flip_y) {
+      out.top = edges.top + edges.bottom - reach.bottom;
+      out.bottom = edges.top + edges.bottom - reach.top;
+    }
+
+    return out;
+  }
+
+  Emission paint_text(const Node& node, const Draw& draw) {
+    const View& view = draw.view;
+    const auto weight = static_cast<std::uint32_t>(node.props.f32(PropId::kFontWeight));
+    const float pixel_size = node.props.f32(PropId::kFontSize) * view.scaling.unit;
+    const text::FontMetrics face = font_->metrics(pixel_size, weight);
+    const TextOrigin origin = text_origin(node, view.box, face, view.scaling.unit);
+
+    // The face's glyph bounds and the line's advance bound the ink; a clip bounds it too.
+    const Span reach = mirrored(text_reach(node, view.box.width * scale_, face, origin), view);
+
+    if (outside(reach, draw.clip)) return Emission::kCulled;
     const text::TextLayout* shaped = font_->cached(node.text_ref, pixel_size);
 
     if (shaped == nullptr) {
@@ -539,21 +796,41 @@ class Painter {
       shaped = *made;
     }
 
-    emit_glyphs(node, origin, *shaped, opacity);
+    emit_glyphs(node, origin, *shaped, draw);
 
     return Emission::kDrawn;
   }
 
   void emit_glyphs(const Node& node, const TextOrigin& origin, const text::TextLayout& shaped,
-                   float opacity) {
+                   const Draw& draw) {
     const gpu::Rgba8 color = rgba8_of(node.props.u32(PropId::kTextColor));
+    const Span edges = line_box(draw.view.box);
 
     for (const text::GlyphQuad& glyph : shaped.glyphs) {
       Rect rect = glyph.rect;
+      Rect uv = glyph.uv;
 
       rect.x += origin.x;
       rect.y += origin.baseline;
-      scene_->glyphs.push_back({.rect = rect, .uv = glyph.uv, .color = color, .opacity = opacity});
+
+      // A mirrored glyph is placed on the other side of the box and read backwards: a negative
+      // extent from the far texel, which the shader rounds exactly (D-50).
+      if (draw.view.flip_x) {
+        rect.x = edges.left + edges.right - rect.x - rect.width;
+        uv.x += uv.width;
+        uv.width = -uv.width;
+      }
+
+      if (draw.view.flip_y) {
+        rect.y = edges.top + edges.bottom - rect.y - rect.height;
+        uv.y += uv.height;
+        uv.height = -uv.height;
+      }
+
+      gpu::GlyphInstance instance{.rect = rect, .uv = uv, .color = color, .opacity = draw.opacity};
+
+      apply_clip(instance, draw.clip);
+      scene_->glyphs.push_back(instance);
       extend_run(gpu::DrawKind::kGlyphs);
     }
   }
@@ -598,7 +875,7 @@ gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font
   gpu::Scene scene{.viewport = viewport, .clear = clear};
   Painter painter(&tree, &live, &font, scale, viewport, options.cull, &scene);
 
-  painter.paint_node(Tree::root_index(), 0, 0, 1.0F);
+  painter.paint_node(Tree::root_index(), Frame{}, 1.0F, Clip{});
 
   // A full atlas was emptied while painting: glyph rectangles already in the scene point at
   // pixels that are gone, so the frame is made again against the fresh atlas.
@@ -606,7 +883,7 @@ gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font
     font.begin_retry();
     scene = gpu::Scene{.viewport = viewport, .clear = clear};
     painter.reset_stats();
-    painter.paint_node(Tree::root_index(), 0, 0, 1.0F);
+    painter.paint_node(Tree::root_index(), Frame{}, 1.0F, Clip{});
   }
 
   if (options.stats != nullptr) {

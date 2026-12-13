@@ -110,6 +110,12 @@ export const Prop = {
   shadowBlur: 55,
   shadowSpread: 56,
   opacity: 57,
+  clip: 58,
+  scale: 59,
+  scaleX: 60,
+  scaleY: 61,
+  originX: 62,
+  originY: 63,
   key: 36,
 } as const;
 
@@ -170,6 +176,12 @@ export const PROPS: readonly PropInfo[] = [
   { name: "shadowBlur", id: 55, kind: "f32", layout: false, min: 0, max: 1000, defaultValue: 0, enumName: null, group: null },
   { name: "shadowSpread", id: 56, kind: "f32", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null },
   { name: "opacity", id: 57, kind: "f32", layout: false, min: 0, max: 1, defaultValue: 1, enumName: null, group: null },
+  { name: "clip", id: 58, kind: "u32", layout: false, min: 0, max: 1, defaultValue: 0, enumName: null, group: null },
+  { name: "scale", id: 59, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 1, enumName: null, group: null },
+  { name: "scaleX", id: 60, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 0, enumName: null, group: null },
+  { name: "scaleY", id: 61, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 0, enumName: null, group: null },
+  { name: "originX", id: 62, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 0.5, enumName: null, group: null },
+  { name: "originY", id: 63, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 0.5, enumName: null, group: null },
   { name: "key", id: 36, kind: "str", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null },
 ];
 

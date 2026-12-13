@@ -17,6 +17,12 @@ namespace scx::detail {
 inline constexpr std::uint32_t kMaxDeviceSide = 16384;
 inline constexpr float kMaxScale = 8;
 
+/** A point in window logical points. */
+struct Point {
+  float x = 0;
+  float y = 0;
+};
+
 /** The parsed command line. A field that was not given stays empty. */
 struct Flags {
   std::optional<std::filesystem::path> snap;
@@ -27,6 +33,8 @@ struct Flags {
   std::optional<std::string> title;
   std::optional<LogicalSize> size;
   std::optional<float> scale;
+  /** --hit x,y: the point (window logical points) to hit-test. */
+  std::optional<Point> hit;
   std::uint32_t frames = 0;
   std::uint32_t exit_after_ms = 0;
   bool log_frames = false;
@@ -35,8 +43,8 @@ struct Flags {
   /** The names of the windowed-only flags that were given, for the conflict check. */
   std::vector<std::string_view> windowed_only;
 
-  /** --snap or --tree: render without a window. */
-  bool headless() const { return snap.has_value() || tree.has_value(); }
+  /** --snap, --tree or --hit: run without a window. */
+  bool headless() const { return snap.has_value() || tree.has_value() || hit.has_value(); }
 };
 
 /** Parses the arguments after the program name. The error is one line, with no program name. */

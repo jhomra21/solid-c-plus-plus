@@ -8,7 +8,7 @@ import type { Child, Color } from "@scx/solid";
  * with the native example's, byte for byte.
  */
 
-const SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "zero", "zero-ref"] as const;
+const SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "zero", "zero-ref", "clip", "clip-nested", "clip-transform", "transform"] as const;
 
 const PAGE = "#1b1d22";
 const LIGHT = "#e6e6e6";
@@ -21,6 +21,7 @@ const BLACK = "#000000";
 const BLACK_SOFT = "#000000b3";
 const RED_HALF = "#ff000080";
 const BLUE_CLEAR = "#0000ff00";
+const PANEL = "#2a2d35";
 
 type Launch = { readonly scene: number };
 
@@ -193,6 +194,85 @@ function ZeroReference() {
   );
 }
 
+const AT = (x: number, y: number) => ({ positionType: "absolute", left: x, top: y }) as const;
+
+function Clip() {
+  return (
+    <Page color={PAGE}>
+      <view key="clipbox" style={{ width: 140, height: 100, fill: BLUE, radius: 16, clip: true, ...AT(20, 20) }}>
+        <view key="inner" style={{ width: 200, height: 40, fill: RED, ...AT(-30, 10) }} />
+        <text key="label" style={{ fontSize: 18, fontWeight: 600, textColor: WHITE, ...AT(10, 60) }}>
+          Clipped text runs past the box
+        </text>
+      </view>
+      <view key="round" style={{ width: 80, height: 80, fill: GREEN, radius: 1000, clip: true, ...AT(200, 20) }}>
+        <view key="bar" style={{ width: 120, height: 40, fill: AMBER, ...AT(-20, 20) }} />
+      </view>
+      <view key="plain" style={{ width: 60, height: 60, fill: BLUE, ...AT(20, 150) }}>
+        <view key="spill" style={{ width: 100, height: 20, fill: RED, ...AT(10, 20) }} />
+      </view>
+    </Page>
+  );
+}
+
+function ClipNested() {
+  return (
+    <Page color={PAGE}>
+      <view key="outer" style={{ width: 160, height: 120, fill: PANEL, clip: true, ...AT(20, 20) }}>
+        <view key="inner" style={{ width: 120, height: 100, fill: GREEN, clip: true, ...AT(100, 10) }}>
+          <view key="deep" style={{ width: 60, height: 200, fill: AMBER, ...AT(-20, -20) }} />
+        </view>
+        <view key="nowhere" style={{ width: 40, height: 40, fill: BLUE, clip: true, ...AT(200, 10) }}>
+          <view key="ghost" style={{ width: 40, height: 40, fill: RED, ...AT(0, 0) }} />
+        </view>
+      </view>
+    </Page>
+  );
+}
+
+function ClipTransform() {
+  return (
+    <Page color={PAGE}>
+      <view key="clipbox" style={{ width: 100, height: 80, fill: PANEL, clip: true, ...AT(30, 40), translateX: 20, translateY: 10, scale: 1.5 }}>
+        <view key="stripe" style={{ width: 300, height: 20, fill: BLUE, ...AT(-100, 30) }} />
+        <text key="label" style={{ fontSize: 14, fontWeight: 600, textColor: WHITE, ...AT(5, 5) }}>
+          Moved and scaled
+        </text>
+      </view>
+    </Page>
+  );
+}
+
+function Line(props: { readonly name: string; readonly x: number; readonly flipped: boolean }) {
+  const base = { width: 100, height: 30, fontSize: 20, fontWeight: 600, textColor: WHITE, ...AT(props.x, 90) } as const;
+
+  return (
+    <text key={props.name} style={props.flipped ? { ...base, scaleX: -1, scaleY: 1 } : base}>
+      Flip me
+    </text>
+  );
+}
+
+function Transform() {
+  return (
+    <Page color={PAGE}>
+      <view key="flip" style={{ width: 100, height: 50, fill: BLUE, radiusTopLeft: 20, radiusTopRight: 0, radiusBottomRight: 0, radiusBottomLeft: 0, ...AT(20, 20), scaleX: -1, scaleY: 1 }} />
+      <Line name="flipl" x={20} flipped />
+      <Line name="flipr" x={180} flipped={false} />
+      <view key="zero" style={{ width: 60, height: 40, fill: RED, ...AT(150, 20), scale: 0 }}>
+        <view key="zerokid" style={{ width: 20, height: 20, fill: GREEN }} />
+      </view>
+      <view key="big" style={{ width: 30, height: 30, fill: AMBER, ...AT(230, 20), scale: 2, originX: 0, originY: 0 }} />
+      <view key="a1" style={{ width: 30, height: 30, fill: GREEN, ...AT(20, 140) }} />
+      <view key="a2" style={{ width: 30, height: 30, fill: RED, ...AT(50, 140) }} />
+      <view key="wide" style={{ width: 30, height: 20, fill: BLUE, ...AT(100, 140), scaleX: 2, scaleY: 0.5 }} />
+      <view key="moved" style={{ width: 40, height: 40, fill: GREEN, ...AT(180, 140), translateX: 30, translateY: -10 }} />
+      <view key="under" style={{ width: 60, height: 40, fill: BLUE, ...AT(20, 190) }} />
+      <view key="over" style={{ width: 60, height: 30, fill: RED, ...AT(50, 200) }} />
+    </Page>
+  );
+}
+
 function App() {
   switch (launchedScene()) {
     case "radius":
@@ -213,6 +293,14 @@ function App() {
       return <Zero />;
     case "zero-ref":
       return <ZeroReference />;
+    case "clip":
+      return <Clip />;
+    case "clip-nested":
+      return <ClipNested />;
+    case "clip-transform":
+      return <ClipTransform />;
+    case "transform":
+      return <Transform />;
     default:
       return <Border />;
   }

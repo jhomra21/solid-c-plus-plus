@@ -7,6 +7,7 @@
 #include "scx/gpu/renderer.h"
 #include "scx/image/png.h"
 #include "scx/tree/dump.h"
+#include "scx/tree/hit_test.h"
 #include "scx/tree/reason.h"
 
 namespace scx::detail {
@@ -83,6 +84,23 @@ int snapshot(const AppConfig& config, const std::filesystem::path& snap, const R
   return 0;
 }
 
+/** Prints the node at a point as one JSON line: its key (null when it has none) and its id. */
+void print_hit(const tree::Document& document, Point at) {
+  const auto hit = tree::hit_test(document.tree(), document.live_slots(), at.x, at.y);
+  const tree::Node* node = hit ? document.tree().node(hit->index) : nullptr;
+  const std::string* key = node != nullptr ? node->props.str(tree::PropId::kKey) : nullptr;
+
+  std::cout << R"({"type":"hit","x":)" << at.x << R"(,"y":)" << at.y << R"(,"key":)";
+
+  if (key != nullptr) {
+    std::cout << tree::json_string(*key);
+  } else {
+    std::cout << "null";
+  }
+
+  std::cout << R"(,"id":)" << (hit ? std::to_string(hit->id) : std::string("null")) << "}\n";
+}
+
 }  // namespace
 
 int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
@@ -109,6 +127,8 @@ int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& pla
       return fail(config, one_line(written.error()), kExitFailed);
     }
   }
+
+  if (flags.hit) print_hit(document, *flags.hit);
 
   return 0;
 }

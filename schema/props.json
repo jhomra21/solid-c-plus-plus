@@ -328,7 +328,7 @@
       "id": 39,
       "kind": "f32",
       "layout": false,
-      "doc": "Paint-only horizontal shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0.",
+      "doc": "Horizontal shift of the element and everything under it, in points, applied to paint and hit-testing and never to layout. Applied outside scale (CSS translate then scale). Default 0.",
       "default": 0
     },
     {
@@ -336,7 +336,7 @@
       "id": 40,
       "kind": "f32",
       "layout": false,
-      "doc": "Paint-only vertical shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0.",
+      "doc": "Vertical shift of the element and everything under it, in points, applied to paint and hit-testing and never to layout. Applied outside scale (CSS translate then scale). Default 0.",
       "default": 0
     },
     {
@@ -485,6 +485,63 @@
       "doc": "Opacity of the element and everything under it, 0 to 1. It multiplies into descendants, with no isolated group: overlapping children show through each other (D-57). Default 1.",
       "default": 1,
       "layout": false
+    },
+    {
+      "name": "clip",
+      "id": 58,
+      "kind": "u32",
+      "min": 0,
+      "max": 1,
+      "layout": false,
+      "doc": "1 clips what is drawn inside the box to the box, with the corner radius of the node (its largest corner radius): its descendants, and for a text element its own glyphs. The node's own fill, border and shadow are not clipped. Nested clips intersect. Default 0."
+    },
+    {
+      "name": "scale",
+      "id": 59,
+      "kind": "f32",
+      "min": -1000,
+      "max": 1000,
+      "layout": false,
+      "doc": "Scales the element and everything under it about its origin, on both axes, for paint and hit-testing; layout does not change. 0 hides the subtree and makes it unhittable, a negative value mirrors. scale_x and scale_y override it per axis. Default 1.",
+      "default": 1
+    },
+    {
+      "name": "scale_x",
+      "id": 60,
+      "kind": "f32",
+      "min": -1000,
+      "max": 1000,
+      "layout": false,
+      "doc": "Horizontal scale. Unset means scale."
+    },
+    {
+      "name": "scale_y",
+      "id": 61,
+      "kind": "f32",
+      "min": -1000,
+      "max": 1000,
+      "layout": false,
+      "doc": "Vertical scale. Unset means scale."
+    },
+    {
+      "name": "origin_x",
+      "id": 62,
+      "kind": "f32",
+      "min": -1000,
+      "max": 1000,
+      "layout": false,
+      "doc": "The scale's fixed point, horizontally, as a fraction of the box width (0 left, 0.5 center, 1 right). Default 0.5.",
+      "default": 0.5
+    },
+    {
+      "name": "origin_y",
+      "id": 63,
+      "kind": "f32",
+      "min": -1000,
+      "max": 1000,
+      "layout": false,
+      "doc": "The scale's fixed point, vertically, as a fraction of the box height. Default 0.5.",
+      "default": 0.5
     },
     {
       "name": "key",

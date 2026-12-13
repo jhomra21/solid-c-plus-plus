@@ -40,7 +40,7 @@ export class SceneNode {
   /** The last style written, so a change writes only what changed. */
   style: Style = {};
   /** The last value of each direct prop, by name. */
-  props = new Map<string, string | number>();
+  props = new Map<string, string | number | boolean>();
   content = "";
 
   constructor(kind: NodeKind, id: number) {

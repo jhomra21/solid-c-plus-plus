@@ -43,6 +43,15 @@ class Element {
   Element shadow(float x, float y, float blur, float spread, const Color& color) &&;
   /** Multiplies into this element and its descendants (D-57). */
   Element opacity(float value) &&;
+  /** Clips what is drawn inside the box (descendants, and a text element's own glyphs) to it. */
+  Element clip() &&;
+  /** Shifts the node and its subtree for paint and hit-testing, in points; layout is unchanged. */
+  Element translate(float x, float y) &&;
+  /** Scales the node and its subtree about the origin, on both axes. */
+  Element scale(float factor) &&;
+  Element scale_xy(float x, float y) &&;
+  /** The fixed point of the scale, as fractions of the box (default 0.5, 0.5). */
+  Element origin(float x, float y) &&;
   Element padding(float value) &&;
   Element gap(float value) &&;
   Element grow(float value) &&;

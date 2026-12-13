@@ -246,11 +246,11 @@
             },
             "translate_x": {
               "type": "number",
-              "description": "Paint-only horizontal shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0."
+              "description": "Horizontal shift of the element and everything under it, in points, applied to paint and hit-testing and never to layout. Applied outside scale (CSS translate then scale). Default 0."
             },
             "translate_y": {
               "type": "number",
-              "description": "Paint-only vertical shift of the element and everything under it, in points. Layout and hit areas do not move. Nothing is clipped. Default 0."
+              "description": "Vertical shift of the element and everything under it, in points, applied to paint and hit-testing and never to layout. Applied outside scale (CSS translate then scale). Default 0."
             },
             "fill_level": {
               "type": "number",
@@ -340,6 +340,42 @@
               "minimum": 0,
               "maximum": 1,
               "description": "Opacity of the element and everything under it, 0 to 1. It multiplies into descendants, with no isolated group: overlapping children show through each other (D-57). Default 1."
+            },
+            "clip": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "1 clips what is drawn inside the box to the box, with the corner radius of the node (its largest corner radius): its descendants, and for a text element its own glyphs. The node's own fill, border and shadow are not clipped. Nested clips intersect. Default 0."
+            },
+            "scale": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000,
+              "description": "Scales the element and everything under it about its origin, on both axes, for paint and hit-testing; layout does not change. 0 hides the subtree and makes it unhittable, a negative value mirrors. scale_x and scale_y override it per axis. Default 1."
+            },
+            "scale_x": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000,
+              "description": "Horizontal scale. Unset means scale."
+            },
+            "scale_y": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000,
+              "description": "Vertical scale. Unset means scale."
+            },
+            "origin_x": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000,
+              "description": "The scale's fixed point, horizontally, as a fraction of the box width (0 left, 0.5 center, 1 right). Default 0.5."
+            },
+            "origin_y": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000,
+              "description": "The scale's fixed point, vertically, as a fraction of the box height. Default 0.5."
             }
           },
           "additionalProperties": false

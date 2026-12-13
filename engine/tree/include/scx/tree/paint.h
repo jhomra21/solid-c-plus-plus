@@ -40,16 +40,20 @@ struct PaintOptions {
  * instance in that order, so a node painted later covers an earlier one, text included.
  * "scale" is device pixels per logical point.
  *
- * Three paint props are read here and never by layout, so they can change every frame with no
- * layout and no op: translate_x and translate_y shift a node and its subtree, fill_level cuts the
- * fill from the top. Each can be bound to a live slot (BIND_LIVE), and the slot's value
- * (slot * scale + offset) then replaces the prop's.
+ * These paint props are read here and never by layout, so they can change every frame with no
+ * layout and no op: translate_x and translate_y shift a node and its subtree, scale (scale_x,
+ * scale_y) about origin_x and origin_y scales it (transform.h; 0 draws nothing, a negative value
+ * mirrors), fill_level cuts the fill from the top. `clip` cuts a node's descendants (and a text
+ * element's own glyphs) to its transformed box, intersected with the clips above it; the instances
+ * carry the clip rectangle and its radius. Each can be bound to a live slot (BIND_LIVE), and the
+ * slot's value (slot * scale + offset) then replaces the prop's.
  *
  * Culling (D-46): each node's own absolute box (parent offset, rect, translate) is tested against
  * the window, and for text the box grows by the font's ink bounds and by an upper bound on the
  * line's advance, since a line can be wider than its box. A node outside is not drawn, and its
  * children are still walked, so a child that overflows it or is translated into view is drawn.
- * The test comes before any text is shaped. Nothing is clipped.
+ * The test comes before any text is shaped. A subtree that lies outside the clip in force is
+ * skipped too.
  *
  * Whole subtrees are skipped too: each node caches the reach of its own drawing and all its
  * descendants' (SubtreeBounds in tree.h), in its own space before its own translate. Paint applies

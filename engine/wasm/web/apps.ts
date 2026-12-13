@@ -7,7 +7,7 @@
 export type AppName = "rune-hello-solid" | "stress-daw" | "paint-lab";
 
 /** examples/paint-lab/app.tsx indexes this list with scxLaunch.scene; the names are the native --scene names. */
-export const PAINT_LAB_SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "zero", "zero-ref"] as const;
+export const PAINT_LAB_SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "zero", "zero-ref", "clip", "clip-nested", "clip-transform", "transform"] as const;
 
 export type FontSpec = { readonly file: string; readonly weight: number };
 

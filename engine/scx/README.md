@@ -26,6 +26,7 @@ A scene is a named change to the initial state, applied before the view runs. Th
 | --- | --- |
 | `--snap out.png` | Render offscreen and write a PNG of the device size. No window. |
 | `--tree out.json` | Lay the tree out and write the dump (`schema/generated/tree-dump.schema.json`). No window and no GPU unless `--snap` is also given. |
+| `--hit x,y` | Lay the tree out, find the topmost node at the point (window logical points, two finite numbers) and print one line, `{"type":"hit","x":..,"y":..,"key":"name"|null,"id":N|null}`. No window and no GPU unless `--snap` is also given; no events are dispatched. `key` is null when nothing is hit or the node has no key. |
 | `--scene NAME` | The scene to build. Works headless and windowed. |
 | `--size WxH` | Logical size in points, two positive whole numbers. Default: the app's size (headless) or the window size. |
 | `--scale S` | Device pixels per point, a number above 0 and at most 8. Default 1 headless; the display's in a window. |
@@ -56,13 +57,14 @@ Written before the code (D-18). Each is a case in `tools/e2e/hello.test.ts`:
 | 5 | `--scale` that is not a number, is not finite, is 0 or negative, or is above 8 | 2 | `--scale` |
 | 6 | An output path (`--snap`, `--tree`, `--window-snap`) that cannot be written: a parent that is a file, a directory, an empty path, or no permission | 2 | the path |
 | 7 | `--snap` and no GPU adapter (`SCX_GPU_ADAPTER=none`) | 2 | `--snap` and the adapter message |
-| 8 | A windowed-only flag (`--frames`, `--exit-after-ms`, `--log-frames`, `--window-snap`, `--show`, `--title`) together with `--snap`, `--tree` or `--list-scenes`; or `--scale` with none of `--snap`, `--tree` and `--list-scenes` | 2 | both flags |
+| 8 | A windowed-only flag (`--frames`, `--exit-after-ms`, `--log-frames`, `--window-snap`, `--show`, `--title`) together with `--snap`, `--tree`, `--hit` or `--list-scenes`; or `--scale` with none of `--snap`, `--tree`, `--hit` and `--list-scenes` | 2 | both flags |
 | 9 | `--font-dir` that is not a directory | 2 | the path |
 | 10 | `--frames` or `--exit-after-ms` that is not a positive whole number | 2 | the flag |
+| 11 | `--hit` that is not `x,y` (one number, three numbers, text, `nan`, `inf`) | 2 | `--hit` |
 
 Not exit 2, and covered elsewhere: a font file missing from a valid directory (1), a scene the decoder refuses (1), a GPU validation error (1). Failure 6 is checked before rendering, by opening the file for append and removing it again when it did not exist. A write that fails later (disk full) is exit 1.
 
-`--tree` alone never creates a GPU device, so it works with no adapter.
+`--tree` and `--hit` alone never create a GPU device, so it works with no adapter.
 
 ## Startup (D-42, D-55)
 

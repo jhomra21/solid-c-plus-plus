@@ -77,6 +77,24 @@ Element Element::opacity(float value) && {
   return std::move(*this).with_f32(PropId::kOpacity, value);
 }
 
+Element Element::clip() && { return std::move(*this).with_bits(PropId::kClip, 1); }
+
+Element Element::translate(float x, float y) && {
+  return std::move(*this).with_f32(PropId::kTranslateX, x).with_f32(PropId::kTranslateY, y);
+}
+
+Element Element::scale(float factor) && {
+  return std::move(*this).with_f32(PropId::kScale, factor);
+}
+
+Element Element::scale_xy(float x, float y) && {
+  return std::move(*this).with_f32(PropId::kScaleX, x).with_f32(PropId::kScaleY, y);
+}
+
+Element Element::origin(float x, float y) && {
+  return std::move(*this).with_f32(PropId::kOriginX, x).with_f32(PropId::kOriginY, y);
+}
+
 Element Element::padding(float value) && {
   return std::move(*this).with_f32(PropId::kPadding, value);
 }

@@ -127,6 +127,14 @@ void append_node(std::string& out, const Tree& tree, std::uint32_t index, int de
 
 }  // namespace
 
+std::string json_string(std::string_view text) {
+  std::string out;
+
+  append_escaped(out, text);
+
+  return out;
+}
+
 std::string dump_json(const Tree& tree) {
   std::string out;
 

@@ -70,10 +70,11 @@ struct KidReach {
 
 /**
  * Where a node's own drawing and all its descendants' can reach, in device pixels at one scale,
- * measured from the node's own box origin and before the node's own translate (which paint
- * applies, live or static, when it tests). A child's offset is its layout rect plus its static
- * translate. A child with a translate bound to a live slot is left out, since its value changes
- * every frame, and live_below says some descendant is such a child. Paint makes it lazily and the
+ * measured from the node's own box origin and before the node's own transform (translate and
+ * scale, which paint applies, live or static, when it tests). A child's reach is mapped into the
+ * parent through the child's static transform. A node with `clip` cuts what is under it at its own
+ * box. A child with a transform bound to a live slot, or a scale of 0, is left out and walked, and
+ * live_below says some descendant outside a clip is such a child. Paint makes it lazily and the
  * tree clears it, along the path to the root, whenever a change could alter it.
  */
 struct SubtreeBounds {

@@ -1,6 +1,6 @@
 // scx-ops-replay: feeds recorded op buffers to the engine and says what became of each.
 //
-//   scx-ops-replay [--tree out.json] [--size WxH] [--font file] script.bin...
+//   scx-ops-replay [--tree out.json] [--size WxH] [--hit x,y] [--font file] script.bin...
 //
 // A script is a sequence of records, each: u32 kind, u32 wordCount, u32 stringBytes, then
 // wordCount u32 words (the whole buffer, header included, exactly as the script wants the engine to
@@ -9,8 +9,9 @@
 // flushes it as a chunk, which the next apply takes along.
 //
 // Every record prints one JSON line: its outcome, the reason name when it was refused, and the
-// node count and a hash of the tree dump afterwards, so a test can see that a refused batch left
-// the tree exactly as it was. --tree writes the final tree, laid out at --size.
+// node count and a hash of the tree dump afterwards (with --hit, also the node at the point,
+// as "hit":{"key":..,"id":..}, so a test can see a recycled id), so a test can see that a refused
+// batch left the tree exactly as it was. --tree writes the final tree, laid out at --size.
 
 #include <charconv>
 #include <cstdint>
@@ -25,12 +26,14 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "scx/core/nth.h"
 #include "scx/text/font_engine.h"
 #include "scx/tree/document.h"
 #include "scx/tree/dump.h"
+#include "scx/tree/hit_test.h"
 #include "scx/tree/reason.h"
 
 namespace {
@@ -44,6 +47,7 @@ struct Options {
   std::filesystem::path font = SCX_DEFAULT_FONT_PATH;
   float width = 640;
   float height = 400;
+  std::optional<std::pair<float, float>> hit;
 };
 
 struct Record {
@@ -125,19 +129,22 @@ std::string fnv1a(std::string_view text) {
 
 class Replay {
  public:
-  Replay(scx::text::FontEngine font, float width, float height)
-      : font_(std::move(font)), width_(width), height_(height) {}
+  Replay(scx::text::FontEngine font, float width, float height,
+         std::optional<std::pair<float, float>> hit)
+      : font_(std::move(font)), width_(width), height_(height), hit_(std::move(hit)) {}
 
   void run(const Record& record, const std::string& name);
   std::string dump();
 
  private:
+  std::string hit_json();
   void print(std::string_view body);
 
   scx::text::FontEngine font_;
   scx::tree::Document document_;
   float width_;
   float height_;
+  std::optional<std::pair<float, float>> hit_;
 };
 
 std::string Replay::dump() {
@@ -146,10 +153,26 @@ std::string Replay::dump() {
   return scx::tree::dump_json(document_.tree());
 }
 
+std::string Replay::hit_json() {
+  if (!hit_) return {};
+
+  const auto found =
+      scx::tree::hit_test(document_.tree(), document_.live_slots(), hit_->first, hit_->second);
+
+  const scx::tree::Node* node = found ? document_.tree().node(found->index) : nullptr;
+  const std::string* key = node != nullptr ? node->props.str(scx::tree::PropId::kKey) : nullptr;
+
+  return std::format(R"(,"hit":{{"key":{},"id":{}}})",
+                     key != nullptr ? scx::tree::json_string(*key) : std::string("null"),
+                     found ? std::to_string(found->id) : std::string("null"));
+}
+
 void Replay::print(std::string_view body) {
-  std::cout << std::format(R"({{{},"nodes":{},"frameSeq":{},"treeHash":"{}"}})", body,
-                           document_.tree().node_count(), document_.tree().frame_seq(),
-                           fnv1a(dump()))
+  const std::string hash = fnv1a(dump());
+
+  std::cout << std::format(R"({{{},"nodes":{},"frameSeq":{},"treeHash":"{}"{}}})", body,
+                           document_.tree().node_count(), document_.tree().frame_seq(), hash,
+                           hit_json())
             << '\n';
 }
 
@@ -202,24 +225,54 @@ bool parse_size(std::string_view text, Options& options) {
   return true;
 }
 
+bool parse_point(std::string_view text, Options& options) {
+  const std::size_t comma = text.find(',');
+
+  if (comma == std::string_view::npos) return false;
+  const auto x = parse_float(text.substr(0, comma));
+  const auto y = parse_float(text.substr(comma + 1));
+
+  if (!x || !y) return false;
+  options.hit = std::pair{*x, *y};
+
+  return true;
+}
+
+/** Applies a flag that takes a value; false when the flag or its value is not understood. */
+bool apply_flag(std::string_view flag, std::string_view value, Options& options) {
+  if (flag == "--tree") {
+    options.tree = value;
+
+    return true;
+  }
+
+  if (flag == "--font") {
+    options.font = value;
+
+    return true;
+  }
+
+  if (flag == "--size") return parse_size(value, options);
+
+  return flag == "--hit" && parse_point(value, options);
+}
+
 std::optional<Options> parse_options(std::span<const char* const> args) {
   Options options;
 
   for (auto arg = args.begin(); arg != args.end(); ++arg) {
     const std::string_view flag = *arg;
-    const bool has_value = std::next(arg) != args.end();
 
-    if (flag == "--tree" && has_value) {
-      options.tree = *++arg;
-    } else if (flag == "--font" && has_value) {
-      options.font = *++arg;
-    } else if (flag == "--size" && has_value && parse_size(*++arg, options)) {
-      continue;
-    } else if (!flag.starts_with("--")) {
+    if (!flag.starts_with("--")) {
       options.scripts.emplace_back(flag);
-    } else {
-      return std::nullopt;
+
+      continue;
     }
+
+    const auto value = std::next(arg);
+
+    if (value == args.end() || !apply_flag(flag, *value, options)) return std::nullopt;
+    arg = value;
   }
 
   return options;
@@ -256,8 +309,8 @@ int run(std::span<const char* const> args) {
   const auto options = parse_options(args);
 
   if (!options || options->scripts.empty()) {
-    std::cerr
-        << "usage: scx-ops-replay [--tree out.json] [--size WxH] [--font file] script.bin...\n";
+    std::cerr << "usage: scx-ops-replay [--tree out.json] [--size WxH] [--hit x,y] [--font file] "
+                 "script.bin...\n";
 
     return 2;
   }
@@ -270,7 +323,7 @@ int run(std::span<const char* const> args) {
     return 1;
   }
 
-  Replay replay(std::move(*font), options->width, options->height);
+  Replay replay(std::move(*font), options->width, options->height, options->hit);
 
   for (const auto& script : options->scripts) {
     if (const int failed = replay_file(replay, script); failed != 0) return failed;

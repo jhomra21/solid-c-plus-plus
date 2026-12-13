@@ -29,6 +29,27 @@ fn corner(index: u32) -> vec2f {
   return corners[index];
 }
 
+// Signed distance to a rounded box centered on the origin. radii: top left, top right, bottom
+// right, bottom left. Each radius is clamped to half the smaller side, so a radius that is too big
+// gives a pill or a circle and never a seam.
+fn rounded_distance(p: vec2f, hs: vec2f, radii: vec4f) -> f32 {
+  let top = select(radii.x, radii.y, p.x > 0.0);
+  let bottom = select(radii.w, radii.z, p.x > 0.0);
+  let r = min(select(top, bottom, p.y > 0.0), min(hs.x, hs.y));
+  let q = abs(p) - hs + vec2f(r);
+  return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+fn edge_coverage(d: f32) -> f32 {
+  return clamp(0.5 - d, 0.0, 1.0);
+}
+
+// Coverage of the clip rectangle (rect x, y, w, h and one corner radius) at a fragment position.
+fn clip_coverage(position: vec2f, clip: vec4f, radius: f32) -> f32 {
+  let clip_half = clip.zw * 0.5;
+  return edge_coverage(rounded_distance(position - clip.xy - clip_half, clip_half, vec4f(radius)));
+}
+
 fn to_clip(pixel: vec2f) -> vec4f {
   let ndc = vec2f(pixel.x / globals.viewport.x * 2.0 - 1.0,
                   1.0 - pixel.y / globals.viewport.y * 2.0);
@@ -74,23 +95,8 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> VertexOut {
   return out;
 }
 
-// Signed distance to a rounded box centered on the origin. radii: top left, top right, bottom
-// right, bottom left. Each radius is clamped to half the smaller side, so a radius that is too big
-// gives a pill or a circle and never a seam.
-fn rounded_distance(p: vec2f, hs: vec2f, radii: vec4f) -> f32 {
-  let top = select(radii.x, radii.y, p.x > 0.0);
-  let bottom = select(radii.w, radii.z, p.x > 0.0);
-  let r = min(select(top, bottom, p.y > 0.0), min(hs.x, hs.y));
-  let q = abs(p) - hs + vec2f(r);
-  return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
-
 fn premultiply(color: vec4f) -> vec4f {
   return vec4f(color.rgb * color.a, color.a);
-}
-
-fn edge_coverage(d: f32) -> f32 {
-  return clamp(0.5 - d, 0.0, 1.0);
 }
 
 // Abramowitz and Stegun 7.1.26, absolute error below 1.5e-7.
@@ -157,9 +163,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
     color = box_color(in);
   }
   if ((in.flags & FLAG_CLIP) != 0u) {
-    let clip_half = in.clip.zw * 0.5;
-    let clip_d = rounded_distance(in.position.xy - in.clip.xy - clip_half, clip_half, vec4f(in.params.w));
-    color = color * edge_coverage(clip_d);
+    color = color * clip_coverage(in.position.xy, in.clip, in.params.w);
   }
   return color * in.params.y;
 }
@@ -175,6 +179,9 @@ struct VertexOut {
   @location(0) texel: vec2f,
   @location(1) color: vec4f,
   @location(2) opacity: f32,
+  @location(3) @interpolate(flat) clip: vec4f,
+  @location(4) @interpolate(flat) clip_radius: f32,
+  @location(5) @interpolate(flat) flags: u32,
 }
 
 @vertex
@@ -189,6 +196,9 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> VertexOut {
   out.texel = first + c * extent;
   out.color = instance.color;
   out.opacity = instance.opacity;
+  out.clip = instance.clip;
+  out.clip_radius = instance.clip_radius;
+  out.flags = instance.flags;
   return out;
 }
 
@@ -198,7 +208,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
   let limit = vec2i(textureDimensions(atlas)) - vec2i(1);
   let texel = clamp(vec2i(floor(in.texel)), vec2i(0), limit);
   let coverage = textureLoad(atlas, texel, 0).r;
-  let alpha = in.color.a * coverage * in.opacity;
+  var alpha = in.color.a * coverage * in.opacity;
+  if ((in.flags & FLAG_CLIP) != 0u) {
+    alpha = alpha * clip_coverage(in.position.xy, in.clip, in.clip_radius);
+  }
   return vec4f(in.color.rgb * alpha, alpha);
 }
 )";
@@ -220,7 +233,7 @@ std::string_view rect_shader() {
 }
 
 std::string_view glyph_shader() {
-  static const std::string kSource = join({kCommon, kGlyphInstanceWgsl, kGlyph});
+  static const std::string kSource = join({kCommon, kFlagsWgsl, kGlyphInstanceWgsl, kGlyph});
 
   return kSource;
 }

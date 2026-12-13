@@ -67,6 +67,15 @@ export type Style = {
   shadowBlur?: number;
   shadowSpread?: number;
   opacity?: number;
+  /** Clips what is drawn inside the box (descendants, and a text element's own glyphs) to it. */
+  clip?: boolean;
+  /** Scale about the origin, both axes; scaleX and scaleY override it per axis. */
+  scale?: number;
+  scaleX?: number;
+  scaleY?: number;
+  /** The scale's fixed point as fractions of the box; default 0.5. */
+  originX?: number;
+  originY?: number;
 };
 
 /** Fails to compile when the schema gains a prop that Style does not have. */

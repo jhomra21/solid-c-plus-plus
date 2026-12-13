@@ -15,7 +15,7 @@ const OPAQUE = 0xff;
 const BYTE_BITS = 8;
 
 /** A value an element prop or a style entry can hold. */
-export type PropValue = string | number | undefined;
+export type PropValue = string | number | boolean | undefined;
 
 export function propInfo(name: string): PropInfo {
   const info = PROP_BY_NAME.get(name);

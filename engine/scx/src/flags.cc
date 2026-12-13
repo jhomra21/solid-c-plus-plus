@@ -97,6 +97,25 @@ Applied set_scale(Flags& flags, std::string_view value) {
   return {};
 }
 
+Applied set_hit(Flags& flags, std::string_view value) {
+  const std::size_t comma = value.find(',');
+
+  const auto x =
+      comma == std::string_view::npos ? std::nullopt : parse_number<float>(value.substr(0, comma));
+
+  const auto y =
+      comma == std::string_view::npos ? std::nullopt : parse_number<float>(value.substr(comma + 1));
+
+  if (!x || !y || !std::isfinite(*x) || !std::isfinite(*y)) {
+    return std::unexpected(
+        std::format("--hit expects x,y, two finite numbers in points, not \"{}\"", value));
+  }
+
+  flags.hit = Point{.x = *x, .y = *y};
+
+  return {};
+}
+
 Applied set_frames(Flags& flags, std::string_view value) {
   const auto count = parse_number<std::uint32_t>(value);
 
@@ -155,6 +174,7 @@ struct FlagDef {
 constexpr auto kFlagTable = std::to_array<FlagDef>({
     {.name = "--snap", .takes_value = true, .windowed_only = false, .apply = set_snap},
     {.name = "--tree", .takes_value = true, .windowed_only = false, .apply = set_tree},
+    {.name = "--hit", .takes_value = true, .windowed_only = false, .apply = set_hit},
     {.name = "--scene", .takes_value = true, .windowed_only = false, .apply = set_scene},
     {.name = "--size", .takes_value = true, .windowed_only = false, .apply = set_size},
     {.name = "--scale", .takes_value = true, .windowed_only = false, .apply = set_scale},
@@ -198,7 +218,9 @@ std::string known_scenes(const AppConfig& config) {
 std::string_view offscreen_flag(const Flags& flags) {
   if (flags.snap) return "--snap";
 
-  return flags.tree ? "--tree" : "--list-scenes";
+  if (flags.tree) return "--tree";
+
+  return flags.hit ? "--hit" : "--list-scenes";
 }
 
 Applied check_conflicts(const Flags& flags) {
@@ -210,7 +232,7 @@ Applied check_conflicts(const Flags& flags) {
   }
 
   if (flags.scale && !flags.headless() && !flags.list_scenes) {
-    return std::unexpected("--scale applies to --snap and --tree only");
+    return std::unexpected("--scale applies to --snap, --tree and --hit only");
   }
 
   return {};

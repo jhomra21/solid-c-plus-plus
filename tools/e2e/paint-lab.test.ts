@@ -13,7 +13,7 @@
  *  [alpha]           premultiplied blend on encoded values; a gradient to a transparent stop does not tint (row 8)
  *  [shadow-falloff]  the shadow fades outward and the box covers it (row 9)
  *  [border-edge]     border color at the edge, fill at the center, one instance (row 10)
- *  [golden]          every scene at 1x and 2x against the checked-in image (D-57 tolerance), on the hardware adapter and on WARP
+ *  [golden]          every scene (the four of M3 included: tools/e2e/clip-transform.test.ts has their probes and hits) at 1x and 2x against the checked-in image (D-57 tolerance), on the hardware adapter and on WARP
  *  [repeat]          ten runs of one scene give one SHA-256 per adapter
  *  [capture-option]  a windowed run without a capture draws, and one with --window-snap captures (row 14)
  *
@@ -36,7 +36,7 @@ import type { Image, Pixel } from "./png.ts";
 const TIMEOUT_MS = 120_000;
 const ARTIFACT_DIR = join("artifacts", "e2e", "paint-lab");
 const GOLDEN_DIR = join("tools", "e2e", "fixtures", "paint-lab");
-const SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha"] as const;
+const SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "clip", "clip-nested", "clip-transform", "transform"] as const;
 const SCALES = [1, 2] as const;
 const REPEATS = 10;
 

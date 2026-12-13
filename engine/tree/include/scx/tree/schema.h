@@ -219,10 +219,16 @@ enum class PropId : std::uint8_t {
   kShadowBlur = 55,
   kShadowSpread = 56,
   kOpacity = 57,
+  kClip = 58,
+  kScale = 59,
+  kScaleX = 60,
+  kScaleY = 61,
+  kOriginX = 62,
+  kOriginY = 63,
   kKey = 36,
 };
 
-inline constexpr std::uint32_t kPropIdLimit = 58;
+inline constexpr std::uint32_t kPropIdLimit = 64;
 
 enum class PropKind : std::uint8_t {
   kF32,
@@ -313,7 +319,7 @@ struct PropInfo {
   std::string_view group;
 };
 
-inline constexpr std::array<PropInfo, 57> kPropInfos = {
+inline constexpr std::array<PropInfo, 63> kPropInfos = {
     {
         {
             .id = PropId::kWidth,
@@ -983,6 +989,78 @@ inline constexpr std::array<PropInfo, 57> kPropInfos = {
             .min = 0.0F,
             .max = 1.0F,
             .default_f32 = 1.0F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kClip,
+            .name = "clip",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kScale,
+            .name = "scale",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = -1000.0F,
+            .max = 1000.0F,
+            .default_f32 = 1.0F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kScaleX,
+            .name = "scale_x",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = -1000.0F,
+            .max = 1000.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kScaleY,
+            .name = "scale_y",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = -1000.0F,
+            .max = 1000.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kOriginX,
+            .name = "origin_x",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = -1000.0F,
+            .max = 1000.0F,
+            .default_f32 = 0.5F,
+            .default_u32 = 0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kOriginY,
+            .name = "origin_y",
+            .kind = PropKind::kF32,
+            .layout = false,
+            .min = -1000.0F,
+            .max = 1000.0F,
+            .default_f32 = 0.5F,
             .default_u32 = 0,
             .names = {},
             .group = "",
