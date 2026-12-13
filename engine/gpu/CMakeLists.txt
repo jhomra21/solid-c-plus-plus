@@ -1,4 +1,4 @@
-add_library(scx-gpu STATIC src/device_common.cc src/pipelines.cc src/shaders.cc src/renderer.cc src/shader_cache.cc)
+add_library(scx-gpu STATIC src/device_common.cc src/pipelines.cc src/shaders.cc src/renderer.cc src/frame_slots.cc src/shader_cache.cc)
 add_library(scx::gpu ALIAS scx-gpu)
 if(EMSCRIPTEN)
   # The browser owns the adapter, the device and the swap chain: see device_wasm.cc.

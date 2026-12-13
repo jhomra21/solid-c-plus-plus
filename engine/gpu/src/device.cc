@@ -3,6 +3,7 @@
 #include <dawn/dawn_version.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -223,6 +224,17 @@ std::string cache_key_material(const GpuDevice& gpu, bool fxc) {
       gpu.info.device_id, gpu.info.description, gpu.info.driver);
 }
 
+/**
+ * Whether the renderer should write per-frame data into mapped buffers (frame_slots.h): on Metal
+ * only, where a wgpuQueueWriteBuffer per frame costs a blit and about 72 MB of driver memory.
+ * SCX_MAPPED_UPLOAD=off turns it off, to measure with and without.
+ */
+bool wants_mappable_instances(const GpuDevice& gpu) {
+  if (gpu.info.backend != "Metal" || environment("SCX_MAPPED_UPLOAD") == "off") return false;
+
+  return wgpuAdapterHasFeature(gpu.adapter.get(), WGPUFeatureName_BufferMapExtendedUsages) != 0U;
+}
+
 std::expected<void, std::string> request_device(GpuDevice& gpu, bool fxc) {
   gpu.cache = ShaderCache::open(cache_key_material(gpu, fxc));
 
@@ -261,9 +273,17 @@ std::expected<void, std::string> request_device(GpuDevice& gpu, bool fxc) {
 
   if (gpu.cache) toggles.chain.next = &cache.chain;
 
+  const bool mappable = wants_mappable_instances(gpu);
+
+  static constexpr std::array<WGPUFeatureName, 1> kMappableFeature{
+      WGPUFeatureName_BufferMapExtendedUsages,
+  };
+
   const WGPUDeviceDescriptor descriptor{
       .nextInChain = &toggles.chain,
       .label = view_of("scx device"),
+      .requiredFeatureCount = mappable ? kMappableFeature.size() : 0,
+      .requiredFeatures = mappable ? kMappableFeature.data() : nullptr,
       .deviceLostCallbackInfo =
           {
               .mode = WGPUCallbackMode_AllowSpontaneous,
@@ -321,6 +341,7 @@ std::expected<void, std::string> request_device(GpuDevice& gpu, bool fxc) {
   }
 
   gpu.device = std::move(request.device);
+  gpu.mappable_instances = mappable;
   gpu.queue.reset(wgpuDeviceGetQueue(gpu.device.get()));
 
   return {};
@@ -352,7 +373,18 @@ std::expected<GpuDevice, std::string> create_device(GpuOptions options) {
   const auto backend = backend_type(options.backend);
 
   if (!backend) return std::unexpected(backend.error());
-  const WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
+  WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
+  WGPUDawnTogglesDescriptor instance_toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+
+#ifdef __APPLE__
+  // BufferMapExtendedUsages is an unsafe feature: Dawn offers it only to an instance that allows
+  // unsafe APIs. It is requested for the Metal device in request_device and nothing else uses one.
+  static constexpr const char* kUnsafeApis[] = {"allow_unsafe_apis"};
+
+  instance_toggles.enabledToggleCount = 1;
+  instance_toggles.enabledToggles = kUnsafeApis;
+  descriptor.nextInChain = &instance_toggles.chain;
+#endif
 
   gpu.instance.reset(wgpuCreateInstance(&descriptor));
 

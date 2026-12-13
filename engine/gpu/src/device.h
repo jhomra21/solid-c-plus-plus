@@ -36,6 +36,13 @@ struct GpuDevice {
   AdapterInfo info;
   WGPUTextureFormat format = WGPUTextureFormat_BGRA8Unorm;
   WGPUCompositeAlphaMode alpha_mode = WGPUCompositeAlphaMode_Auto;
+  /**
+   * The device can make buffers that are both mappable for writing and Vertex or Uniform (Dawn's
+   * BufferMapExtendedUsages). Only Metal on unified memory offers it. The renderer then writes
+   * per-frame data straight into such buffers, because wgpuQueueWriteBuffer costs a blit encoder
+   * per frame there, and that costs about 72 MB of driver memory at 2880x1800 (D-53).
+   */
+  bool mappable_instances = false;
 };
 
 /** Defined per platform: wraps the window's native handle in a Dawn surface. */

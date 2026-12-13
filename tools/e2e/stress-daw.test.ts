@@ -45,6 +45,9 @@
  * 16. A scale change keeps text made for the old size (2) -> --rescale-after draws at 1x, then 2x in one process; the picture equals a
  *     fresh process at 2x. The same with an atlas of 192 pixels, which holds the text at 1x but not at 2x, so it empties on the way.
  *     (A frame that fills the atlas and is made again is tested on small scenes in text-cache.test.ts.)
+ * 17. The mapped per-frame upload (D-53, Metal) races the GPU, starves, or draws a stale slot -> the headless pictures at frames 0, 30 and
+ *     400 equal those drawn with SCX_MAPPED_UPLOAD=off (wgpuQueueWriteBuffer), both variants; a windowed run of 400 frames ends with
+ *     0 errors, all its frames measured and 0 repeated playheads (every slot cycled many times). Off Metal both sides take one path.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -122,9 +125,9 @@ type CullPerf = Perf & {
 };
 
 /** A headless snapshot with extra flags, written to artifacts/e2e/stress-daw/<name>.png. */
-async function snapshotWith(variant: string, name: string, frame: number, extra: readonly string[]): Promise<string> {
+async function snapshotWith(variant: string, name: string, frame: number, extra: readonly string[], environment: Readonly<Record<string, string>> = {}): Promise<string> {
   const png = join(ARTIFACT_DIR, `${name}.png`);
-  const result = await run(["--headless", "--meters", variant, "--at-frame", String(frame), "--snap", png, ...extra]);
+  const result = await run(["--headless", "--meters", variant, "--at-frame", String(frame), "--snap", png, ...extra], environment);
 
   expect(result.code, result.stderr).toBe(0);
   expect(result.stderr).not.toContain("atlas is full");
@@ -430,5 +433,29 @@ describe("culling and the text cache on the stress scene (D-46)", () => {
     expect(perf.workDefinition).toContain("frame minus acquire and present");
     expect(perf.workDefinition).toContain("vsync");
     expect(perf.ms["work"]?.p50 ?? Infinity).toBeLessThanOrEqual(perf.ms["frame"]?.p50 ?? 0);
+  }, TIMEOUT_MS);
+});
+
+describe("per-frame upload path (D-53)", () => {
+  for (const variant of VARIANTS) {
+    test(`${variant}: the mapped upload and wgpuQueueWriteBuffer draw the same pictures`, async () => {
+      for (const frame of [0, 30, 400]) {
+        const mapped = await snapshotWith(variant, `upload-mapped-${variant}-${frame}`, frame, []);
+        const queued = await snapshotWith(variant, `upload-queued-${variant}-${frame}`, frame, [], { SCX_MAPPED_UPLOAD: "off" });
+
+        samePicture(mapped, queued, `${variant} frame ${frame}`);
+      }
+    }, TIMEOUT_MS);
+  }
+
+  test("a windowed run cycles every slot many times with no error and no repeated frame", async () => {
+    const out = join(ARTIFACT_DIR, "upload-windowed-perf.json");
+    const result = await run(["--meters", "live", "--bench", "--bench-frames", "400", "--warmup", "60", "--no-batch-bench", "--perf-out", out]);
+    const perf = perfOf(result, out);
+
+    expect(perf.errors).toBe(0);
+    expect(perf.measuredFrames).toBe(400);
+    expect(perf.repeatedPlayheadFrames).toBe(0);
+    expect(result.stderr).not.toContain("frame slot");
   }, TIMEOUT_MS);
 });

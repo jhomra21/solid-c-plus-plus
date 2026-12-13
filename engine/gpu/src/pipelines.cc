@@ -76,12 +76,15 @@ WGPUVertexAttribute attribute(std::uint32_t location, WGPUVertexFormat format,
   return {.nextInChain = nullptr, .format = format, .offset = offset, .shaderLocation = location};
 }
 
-BindGroupHandle make_rect_group(const GpuDevice& gpu, const Pipelines& pipelines) {
+}  // namespace
+
+BindGroupHandle make_rect_group(const GpuDevice& gpu, const Pipelines& pipelines,
+                                WGPUBuffer globals) {
   const BindGroupLayoutHandle layout(wgpuRenderPipelineGetBindGroupLayout(pipelines.rect.get(), 0));
   WGPUBindGroupEntry entry = WGPU_BIND_GROUP_ENTRY_INIT;
 
   entry.binding = 0;
-  entry.buffer = pipelines.globals.get();
+  entry.buffer = globals;
   entry.size = kGlobalsSize;
   WGPUBindGroupDescriptor descriptor = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
 
@@ -92,7 +95,8 @@ BindGroupHandle make_rect_group(const GpuDevice& gpu, const Pipelines& pipelines
   return BindGroupHandle(wgpuDeviceCreateBindGroup(gpu.device.get(), &descriptor));
 }
 
-BindGroupHandle make_glyph_group(const GpuDevice& gpu, const Pipelines& pipelines) {
+BindGroupHandle make_glyph_group(const GpuDevice& gpu, const Pipelines& pipelines,
+                                 WGPUBuffer globals) {
   const BindGroupLayoutHandle layout(
       wgpuRenderPipelineGetBindGroupLayout(pipelines.glyph.get(), 0));
 
@@ -100,7 +104,7 @@ BindGroupHandle make_glyph_group(const GpuDevice& gpu, const Pipelines& pipeline
   WGPUBindGroupEntry texture = WGPU_BIND_GROUP_ENTRY_INIT;
 
   uniform.binding = 0;
-  uniform.buffer = pipelines.globals.get();
+  uniform.buffer = globals;
   uniform.size = kGlobalsSize;
   texture.binding = 1;
   texture.textureView = pipelines.atlas_view.get();
@@ -113,6 +117,8 @@ BindGroupHandle make_glyph_group(const GpuDevice& gpu, const Pipelines& pipeline
 
   return BindGroupHandle(wgpuDeviceCreateBindGroup(gpu.device.get(), &descriptor));
 }
+
+namespace {
 
 BufferHandle make_globals(const GpuDevice& gpu) {
   WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -154,7 +160,7 @@ std::expected<Pipelines, std::string> create_pipelines(const GpuDevice& gpu) {
     return std::unexpected("cannot create the render pipelines: " + gpu.errors->first());
   }
 
-  pipelines.rect_group = make_rect_group(gpu, pipelines);
+  pipelines.rect_group = make_rect_group(gpu, pipelines, pipelines.globals.get());
 
   return pipelines;
 }
@@ -176,7 +182,8 @@ std::expected<void, std::string> upload_atlas(const GpuDevice& gpu, Pipelines& p
     pipelines.atlas.reset(wgpuDeviceCreateTexture(gpu.device.get(), &descriptor));
     pipelines.atlas_view.reset(wgpuTextureCreateView(pipelines.atlas.get(), nullptr));
     pipelines.atlas_size = size;
-    pipelines.glyph_group = make_glyph_group(gpu, pipelines);
+    pipelines.glyph_group = make_glyph_group(gpu, pipelines, pipelines.globals.get());
+    ++pipelines.atlas_generation;
   }
 
   WGPUTexelCopyTextureInfo destination = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;

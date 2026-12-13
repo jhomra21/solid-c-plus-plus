@@ -101,3 +101,7 @@ The same harness, the same result files, the same `bench:compare`; only the meas
 | M8 | **A shared library is counted or missed.** | `otool -L` of the exe lists the libraries; those outside `/System/` and `/usr/lib/` count as shipped. Our apps link the system frameworks only, so the shipped size is the exe plus `--ship` files. Rune's `hello-perf` is a perf build with symbols; the stripped size is in the M3b comparison, not in this table. |
 
 Build the helper with `bun run configure mac-release && bun run build mac-release` (target `scx-bench-mac`); `SCX_BENCH_MAC` overrides its path. `bun run bench:js-frames` is not a harness measurement: it runs a Solid example headless with `--bench-updates N` and prints the percentiles of the JS part of each frame (see the comment in `js-frames.ts` for how it can mislead).
+
+### The macOS memory limit (D-53)
+
+`bun run bench:mem-limit [--runs 3] [--preset mac-release] [-- <stress-daw args>]` runs two apps through this harness in one session, and prints the difference: a bare Metal window (`scx-bare-metal-mac`, built from `darwin/bare_metal_mac.mm`: the same 1440x900 pt window, a CVDisplayLink thread calling `nextDrawable()`, a clear each frame, no Dawn, no scx) and `scx-stress-daw --meters live`. `phys_footprint` is read 8 s after launch, as everywhere here. scx minus bare Metal must be under 150 MB; the exit code is 1 when it is not. The reports are in `artifacts/bench/mem-limit-*`. CI does not run it (it needs a real display and GPU); the parent decides whether it gates.
