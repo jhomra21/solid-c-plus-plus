@@ -501,3 +501,16 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Phase 0:** closed on the spike report, `plans/spike-report.md` (7379cf3). Every exit criterion passes on Windows and the Mac under D-46, D-53 and D-55. V8 stays (D-44). The report's open items and risks carry into Phase 1.
 - **Snapshot (decides what D-47 left open):** removed, with the code cache, the blob format and the snapshot tool. It saved 1 to 2.5 ms, inside the Mac's run-to-run noise of about 10 ms, and cost about 0.6 MB of memory, 0.56 MB of shipped size and a file format with its own failure list. The user's choice. Rejected: keeping it, and keeping it off by default.
 - **Consequence:** the Phase 0 startup limit was written "with a V8 snapshot". Without one the small apps are expected at about 144 ms on the Mac and 136 ms on Windows; the removal is re-measured, and the thin Mac margin is a Phase 1 risk.
+
+**D-57. Phase 1 scope and definitions.** (2026-12-13)
+- **Design:** `plans/phase-1-design.md`, written by Fable. Five milestones in order: M1 runner (`scx::run`) and headless flags; M2 paint primitives on one instance format; M3 clips, transforms and hit-test; M4 state, reconciler, events and scripted input; M5 performance, damage, sanitizers and the Phase 1 report. M1 starts after the snapshot removal (D-56) lands.
+- **User's choices** (each was Fable's recommendation):
+  - The hello knob jumps; `.motion()` is stored and ignored, and `--at` moves a virtual clock. Rejected: a minimal spring now; leaving `--at` out.
+  - Damage tracking computes a damage rect per frame, reports it in the trace and `perf.json`, and skips the frame when it is empty. Frames are still drawn whole. Rejected: scissored partial redraw; moving it to Phase 4.
+  - Real windows get pointer press and release on Win32 and Cocoa, through the same input records as scripts. Rejected: display-only windows until Phase 4.
+  - Transforms are translate and scale; clips stay axis-aligned. Rejected: full 2D affine.
+  - Cross-machine pixels: one golden set in the repository; a pixel differs when a channel is off by more than 2 levels, and at most 0.5% may differ. Same-machine runs stay byte-identical. Rejected: per-adapter exact goldens; no stored goldens.
+  - Sanitizers: macOS ASan, UBSan and a leak check, and Windows MSVC ASan without a leak check, on the C++-only executables. JS executables are excluded. Rejected: Mac only; everything including V8.
+  - The thin Mac startup margin: add startup marks in M1, measure, and fix only our own code. Rejected: cutting Cocoa cost now; changing the limit.
+  - Opacity multiplies into descendants, with no isolated groups. Rejected: offscreen group layers.
+- **Accepted proposals:** the 2 ms paint limit is checked on `work` without JS, on a forced redraw of a release build, windowed, on both machines. Layout stays in `scx-tree` (D-35 overrides the plan's `scx-layout`). New criteria: nothing from Phase 0 regresses (stress-daw `work` p95 within 10% of D-50), and one script gives the same tree dump, ids included, on Windows and the Mac. `examples/hello` is `rune-hello` rebuilt on `scx::run`; `hello-window` and `hello-tree` go once the new suites cover them.
