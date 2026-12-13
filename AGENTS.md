@@ -10,6 +10,8 @@ Settled architecture and product decisions are in [docs/decisions.md](docs/decis
 
 When something is unclear, not covered there, or you and the user may not agree, ask the user instead of assuming. Record each new decision in that file, not here.
 
+For larger architectural design (a new subsystem, a change that crosses module boundaries, or anything that would add a decision to that file), consult Fable before you implement. This is the user's standing permission for that use. Fable starts at medium effort. It writes the design or reviews a plan as Markdown and never edits code; implementation goes to a cheaper worker.
+
 The current plan is [plans/native-engine-plan.md](plans/native-engine-plan.md).
 
 ## Checks
