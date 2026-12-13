@@ -496,3 +496,8 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   The Mac passes have only about 5 ms of margin. On a busier Mac, a second round gave 154.7 and 155.8 ms.
 - **Where the Mac time goes:** loading before `main` is about 32 ms, and Cocoa window creation 58 to 67 ms. Then about 33 ms pass between the scene being built and the first frame, a span no mark explains. In `stress-daw`, the window is created after the JS, and the first layout runs after the window, all on the main thread.
 - **The 1 s Mac acquire stall:** it did not reproduce in 19 windowed runs on 1dc9ea6, under contention, overlap and screen capture. `perf.json` now has `acquireAll`, which gives the slowest acquire over all frames with its frame index, so the next occurrence can be placed.
+
+**D-56. Phase 0 is closed; the V8 startup snapshot and code cache are removed.** (2026-12-13)
+- **Phase 0:** closed on the spike report, `plans/spike-report.md` (7379cf3). Every exit criterion passes on Windows and the Mac under D-46, D-53 and D-55. V8 stays (D-44). The report's open items and risks carry into Phase 1.
+- **Snapshot (decides what D-47 left open):** removed, with the code cache, the blob format and the snapshot tool. It saved 1 to 2.5 ms, inside the Mac's run-to-run noise of about 10 ms, and cost about 0.6 MB of memory, 0.56 MB of shipped size and a file format with its own failure list. The user's choice. Rejected: keeping it, and keeping it off by default.
+- **Consequence:** the Phase 0 startup limit was written "with a V8 snapshot". Without one the small apps are expected at about 144 ms on the Mac and 136 ms on Windows; the removal is re-measured, and the thin Mac margin is a Phase 1 risk.
