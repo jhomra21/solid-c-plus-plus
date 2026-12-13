@@ -26,10 +26,19 @@ bool deadline_passed(const FrameHandler& handler) {
   return due && *due <= FrameHandler::Clock::now();
 }
 
+// On the Mac the first nextEventMatchingMask call takes 30 to 40 ms (AppKit starting event
+// delivery) and holds nothing a first frame needs; the window is still hidden, so waiting for it
+// only delays the first visible pixels. Events that arrived meanwhile are handled on the next turn.
+void draw_before_first_poll(Window& window, FrameHandler& handler) {
+  if (window.take_invalidation()) handler.on_frame(window);
+}
+
 }  // namespace
 
 void run(Window& window, FrameHandler& handler) {
   window.invalidate();
+
+  draw_before_first_poll(window, handler);
 
   while (window.is_open()) {
     bool frame = window.take_invalidation();

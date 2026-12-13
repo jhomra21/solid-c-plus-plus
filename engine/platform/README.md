@@ -11,7 +11,7 @@ A close request is only a request: the handler calls `Window::request_close()` w
 
 ## Draw on demand
 
-The loop draws a frame only when something asked for one, and otherwise blocks in the operating system (Win32: `MsgWaitForMultipleObjectsEx`; Cocoa: `nextEventMatchingMask:untilDate:`), so an idle window uses no CPU and presents nothing. A frame is asked for by: the first turn, a resize, an expose (`WM_PAINT`, display change, restore from minimized, occlusion change), or `Window::invalidate()`, which the app calls when its tree changed (`Document::set_change_listener`) and after each frame of a `--frames N` run.
+The loop draws a frame only when something asked for one, and otherwise blocks in the operating system (Win32: `MsgWaitForMultipleObjectsEx`; Cocoa: `nextEventMatchingMask:untilDate:`), so an idle window uses no CPU and presents nothing. A frame is asked for by: the first turn, a resize, an expose (`WM_PAINT`, display change, restore from minimized, occlusion change), or `Window::invalidate()`, which the app calls when its tree changed (`Document::set_change_listener`) and after each frame of a `--frames N` run. The first frame is drawn before the first look at the OS queue: on the Mac the first `nextEventMatchingMask` call takes 30 to 40 ms (AppKit starting event delivery, in every placement tried: right after `finishLaunching`, after the window is built, or in the loop) and a first frame needs none of it. Events that arrive meanwhile are handled on the next turn.
 
 Ways this can fail, written before the code:
 
