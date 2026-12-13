@@ -34,7 +34,7 @@ svg .m{fill:var(--mut);font-size:11px}
  <div class="layer" style="--c:var(--bridge)"><div class="t">The bridge<span class="tag">shared memory</span></div><div class="d">Four buffers owned by C++ (D-12). JS writes, C++ applies once per frame. Only reads are synchronous.</div>
   <div class="chips"><span class="chip">Op buffer (JS→C++)</span><span class="chip">String arena (JS→C++)</span><span class="chip">Event buffer (C++→JS)</span><span class="chip">Live slots (meters, playhead)</span><span class="chip">Sync reads: measure · hitTest · focus · selection</span></div></div>
  <div class="row" style="margin:0">
-  <div><div class="arrow"><b>↓</b>desktop</div><div class="layer" style="--c:var(--bridge)"><div class="t">V8, pinned<span class="tag">D-11</span></div><div class="d">Behind the <code>scx-js</code> interface; only <code>scx-js-v8</code> sees V8 headers. Fast API reads, startup snapshot.</div></div></div>
+  <div><div class="arrow"><b>↓</b>desktop</div><div class="layer" style="--c:var(--bridge)"><div class="t">V8, pinned<span class="tag">D-11</span></div><div class="d">Behind the <code>scx-js</code> interface; only <code>scx-js-v8</code> sees V8 headers. Fast API reads.</div></div></div>
   <div><div class="arrow"><b>↓</b>browser</div><div class="layer" style="--c:var(--bridge)"><div class="t">Browser's JS + WASM memory<span class="tag">D-09</span></div><div class="d">Same buffers, living in the engine's WASM memory. Same protocol, same TS code.</div></div></div>
  </div>
  <div class="arrow"><b>↓</b>apply batch</div>

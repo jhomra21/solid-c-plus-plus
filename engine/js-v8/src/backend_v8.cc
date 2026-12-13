@@ -12,9 +12,6 @@ bool can_restart() { return false; }
 Result<std::unique_ptr<Runtime>> create_runtime(const Options& options) {
   return js_v8::create_runtime({
       .max_heap_mb = options.max_heap_mb,
-      .startup_image = options.startup_image,
-      .startup_file = options.startup_file,
-      .runtime_script = options.runtime_script,
   });
 }
 

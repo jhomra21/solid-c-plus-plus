@@ -6,6 +6,6 @@ The engine-agnostic JS interface, in the style of React Native's JSI (D-11). `sc
 
 The header comment of `runtime.h` lists the seventeen ways (items 12 to 17 are the JavaScriptCore-specific ones) this layer can fail, each with the name of its E2E case in `tools/e2e/js-bridge.test.ts`, which runs every case on each backend the machine has.
 
-`runtime_layer.h` is the engine-agnostic side of the V8 startup images (D-46): it picks the image files, asks the backend to start from them, and reports what became of them. A backend with no startup image (JavaScriptCore) ignores the request and evaluates the runtime script. Its failures are in `engine/js-v8/include/scx/js_v8/snapshot.h`.
+`runtime_layer.h` reads the shared runtime script of the Solid examples (Solid and the renderer, no app code) and evaluates it in a runtime before the host installs anything. Every backend evaluates it the same way; there is no startup snapshot or code cache (D-56).
 
 Links only `scx::core`.

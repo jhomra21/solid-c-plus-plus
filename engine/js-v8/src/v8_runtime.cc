@@ -3,15 +3,12 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <format>
 #include <functional>
 #include <limits>
 
-#include "blob_format.h"
 #include "platform.h"
 #include "scx/core/startup_trace.h"
-#include "startup_image.h"
 
 namespace scx::js_v8 {
 
@@ -98,75 +95,14 @@ js::Result<std::unique_ptr<V8Runtime>> V8Runtime::create(const RuntimeOptions& o
   return runtime;
 }
 
-void V8Runtime::choose_startup_image(const RuntimeOptions& options,
-                                     ::v8::Isolate::CreateParams& params) {
-  outcome_.requested = options.startup_image;
-
-  if (options.startup_image == js::StartupImageKind::kNone) return;
-  std::error_code absent;
-
-  if (!std::filesystem::exists(options.startup_file, absent)) {
-    outcome_.missing = true;
-    outcome_.reason = "no file at " + options.startup_file.string();
-
-    return;
-  }
-
-  const bool snapshot = options.startup_image == js::StartupImageKind::kSnapshot;
-  const BlobKind kind = snapshot ? BlobKind::kSnapshot : BlobKind::kCodeCache;
-  auto file = read_file(options.startup_file);
-
-  if (!file) {
-    outcome_.reason = file.error().message;
-
-    return;
-  }
-
-  // The file stays whole: V8 reads from the payload inside it, so nothing is copied.
-  startup_bytes_ = std::move(*file);
-  const auto payload = unpack_blob(startup_bytes_, expected_identity(kind, options.runtime_script));
-
-  if (!payload) {
-    outcome_.reason = payload.error().message;
-
-    return;
-  }
-
-  startup_payload_ = *payload;
-
-  if (!snapshot) {
-    outcome_.used = true;
-
-    return;
-  }
-
-  startup_data_ = {
-      .data = startup_payload_.data(),
-      .raw_size = static_cast<int>(startup_payload_.size()),
-  };
-
-  if (!startup_data_.IsValid()) {
-    outcome_.reason = "V8 refused the snapshot payload (StartupData::IsValid is false)";
-    startup_data_ = {.data = nullptr, .raw_size = 0};
-
-    return;
-  }
-
-  params.snapshot_blob = &startup_data_;
-  outcome_.used = true;
-}
-
 js::Result<void> V8Runtime::init(const RuntimeOptions& options) {
   id_ = next_runtime_id();
   allocator_.reset(::v8::ArrayBuffer::Allocator::NewDefaultAllocator());
   ::v8::Isolate::CreateParams params;
 
   params.array_buffer_allocator = allocator_.get();
-  params.external_references = external_references();
-  // Set here as well as below: a snapshot V8 cannot read aborts inside Isolate::New.
   params.fatal_error_callback = fatal_error;
   params.oom_error_callback = out_of_memory;
-  choose_startup_image(options, params);
 
   if (options.max_heap_mb != 0) {
     params.constraints.set_max_old_generation_size_in_bytes(options.max_heap_mb * kMegabyte);
@@ -530,28 +466,6 @@ js::Result<js::Value> V8Runtime::get_property(const js::Object& target, std::str
 }
 
 js::Result<js::Value> V8Runtime::eval(std::string_view source, std::string_view source_name) {
-  return run_script(source, source_name, nullptr);
-}
-
-js::Result<js::Value> V8Runtime::load_runtime_script(std::string_view source,
-                                                     std::string_view source_name) {
-  if (outcome_.used && outcome_.requested == js::StartupImageKind::kSnapshot) return js::Value();
-
-  if (!outcome_.used || outcome_.requested != js::StartupImageKind::kCodeCache) {
-    return run_script(source, source_name, nullptr);
-  }
-
-  // SAFETY: V8 reads the cache as bytes and does not write it; the payload outlives the isolate.
-  auto cached = std::make_unique<::v8::ScriptCompiler::CachedData>(
-      reinterpret_cast<const std::uint8_t*>(startup_payload_.data()),
-      static_cast<int>(startup_payload_.size()), ::v8::ScriptCompiler::CachedData::BufferNotOwned);
-
-  return run_script(source, source_name, std::move(cached));
-}
-
-js::Result<js::Value> V8Runtime::run_script(
-    std::string_view source, std::string_view source_name,
-    std::unique_ptr<::v8::ScriptCompiler::CachedData> cached) {
   const Entered scope(isolate_, context_);
   const ::v8::TryCatch catcher(isolate_);
   auto code = make_string(source);
@@ -560,25 +474,15 @@ js::Result<js::Value> V8Runtime::run_script(
   if (!code) return std::unexpected(std::move(code.error()));
 
   if (!resource) return std::unexpected(std::move(resource.error()));
-  const bool consuming = cached != nullptr;
   const ::v8::ScriptOrigin origin(*resource);
-  // The source owns the cache data from here on.
-  ::v8::ScriptCompiler::Source compiled(*code, origin, cached.release());
+  ::v8::ScriptCompiler::Source compiled(*code, origin);
   ::v8::Local<::v8::Script> script;
   ::v8::Local<::v8::Value> result;
 
-  const auto options =
-      consuming ? ::v8::ScriptCompiler::kConsumeCodeCache : ::v8::ScriptCompiler::kNoCompileOptions;
-
-  if (!::v8::ScriptCompiler::Compile(scope.context, &compiled, options).ToLocal(&script) ||
+  if (!::v8::ScriptCompiler::Compile(scope.context, &compiled).ToLocal(&script) ||
       !script->Run(scope.context).ToLocal(&result)) {
     return std::unexpected(
         describe(catcher.Exception(), catcher.Message(), stack_of(catcher.Exception())));
-  }
-
-  if (consuming && compiled.GetCachedData()->rejected) {
-    outcome_.used = false;
-    outcome_.reason = "V8 refused the code cache and compiled the script from source";
   }
 
   return from_v8(result).value_or(js::Value());

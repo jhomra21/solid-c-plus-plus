@@ -1,6 +1,6 @@
 /**
  * Checks that every failure written down before the code has an E2E case. The failure lists are the
- * header comments of engine/js/include/scx/js/runtime.h, engine/js-v8/include/scx/js_v8/snapshot.h,
+ * header comments of engine/js/include/scx/js/runtime.h,
  * packages/solid/src/op-writer.ts and packages/solid/src/shadow-tree.ts; each entry ends with its case name in brackets. This test reads
  * those comments and fails when a name has no test titled with it in the E2E files that run the real
  * executables, or when a test is titled with a name no list has (a list that lost an entry).
@@ -11,7 +11,6 @@ import { join } from "node:path";
 
 const LISTS: readonly (readonly [string, string])[] = [
   [join("engine", "js", "include", "scx", "js", "runtime.h"), "js-bridge.test.ts"],
-  [join("engine", "js-v8", "include", "scx", "js_v8", "snapshot.h"), "snapshot.test.ts"],
   [join("packages", "solid", "src", "op-writer.ts"), "solid-writer.test.ts"],
   [join("packages", "solid", "src", "shadow-tree.ts"), "solid-writer.test.ts"],
 ];
@@ -50,7 +49,7 @@ describe("every listed failure has an E2E case", () => {
 
   test("no case names a failure that no list has", () => {
     const listed = new Set(LISTS.flatMap(([list]) => namesIn(list)));
-    const extra = ["js-bridge.test.ts", "solid-writer.test.ts", "snapshot.test.ts"].flatMap(testTitles).filter((name) => !listed.has(name));
+    const extra = ["js-bridge.test.ts", "solid-writer.test.ts"].flatMap(testTitles).filter((name) => !listed.has(name));
 
     expect(extra).toEqual([]);
   });

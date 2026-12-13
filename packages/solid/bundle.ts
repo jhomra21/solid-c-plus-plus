@@ -93,7 +93,7 @@ async function externalRuntimePlugin(): Promise<Bun.BunPlugin> {
 
 /**
  * "standalone": one script with its own copy of Solid. "app": only the app, which needs the runtime
- * script (bundleRuntime) evaluated first, so the engine can start from a snapshot of that script.
+ * script (bundleRuntime) evaluated first.
  */
 export type BundleTarget = "standalone" | "app";
 

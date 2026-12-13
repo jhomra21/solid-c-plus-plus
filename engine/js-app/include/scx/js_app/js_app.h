@@ -79,7 +79,7 @@ class JsApp {
   /**
    * Reads and evaluates the app script, then applies what it committed. False when it cannot be
    * read. The shared runtime script (Solid and the renderer) is already in the runtime by then:
-   * create() restored it from a startup image or evaluated it.
+   * create() evaluated it.
    */
   bool load(std::string& error);
 
