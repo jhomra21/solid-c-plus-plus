@@ -5,14 +5,17 @@
  *  - g-*: a grandchild that overflows a 100x20 parent (and its child) which is off the window to the left.
  *  - h-*: a parent off to the right whose child has a static translateX back into view.
  *  - i-*: a parent that layout moves into view (left 600 -> 20).
- *  - j-*: a text in a narrow column of an off-window parent whose text grows until its line reaches the window.
- *  - k-*: a text of an off-window parent whose font size grows until its ink reaches the window.
+ *  - j-*: a text in a narrow column of an off-window parent that goes from empty to a long line that reaches the window.
+ *  - k-*: a text of an off-window parent that goes from empty at 8 pt to "Wg" at 48 pt, whose ink reaches the window.
  *  - z-*: a subtree that is off the window and stays off it, so culling has something to skip whole.
  */
-export type Values = { readonly left: number; readonly text: string; readonly size: number };
+export type Values = { readonly left: number; readonly text: string; readonly label: string; readonly size: number };
 
-export const BEFORE: Values = { left: 600, text: "a", size: 8 };
-export const AFTER: Values = { left: 20, text: "Wide line of text here that runs on", size: 48 };
+// Both texts are empty before the change: with culling off, a text that is off the window is still rasterized into the glyph atlas,
+// and a different atlas layout moves the sampled texels by a hair, which D3D's 8 bit filtering turns into a one-level difference at the
+// window edge. Culling on and off must draw the same glyphs in the same order for the pictures to be compared byte for byte.
+export const BEFORE: Values = { left: 600, text: "", label: "", size: 8 };
+export const AFTER: Values = { left: 20, text: "Wide line of text here that runs on", label: "Wg", size: 48 };
 
 const WHITE = "#ffffff";
 
@@ -34,11 +37,11 @@ export function Scene(props: { readonly values: () => Values }) {
         <text key="j-text" style={{ positionType: "absolute", left: 0, top: 0, width: 10, fontSize: 20, textColor: WHITE }}>{props.values().text}</text>
       </view>
       <view key="k-parent" style={{ positionType: "absolute", left: -45, top: 130, width: 10, height: 10 }}>
-        <text key="k-text" style={{ positionType: "absolute", left: 0, top: 0, fontSize: props.values().size, textColor: WHITE }}>Wg</text>
+        <text key="k-text" style={{ positionType: "absolute", left: 0, top: 0, fontSize: props.values().size, textColor: WHITE }}>{props.values().label}</text>
       </view>
       <view key="z-parent" style={{ positionType: "absolute", left: 800, top: 150, width: 100, height: 40, fill: "#8b5cf6" }}>
         <view key="z-a" style={{ positionType: "absolute", left: 0, top: 0, width: 20, height: 20, fill: "#ef4444" }} />
-        <text key="z-b" style={{ positionType: "absolute", left: 30, top: 0, fontSize: 14, textColor: WHITE }}>far away</text>
+        <view key="z-b" style={{ positionType: "absolute", left: 30, top: 0, width: 40, height: 10, fill: "#ffffff" }} />
       </view>
     </view>
   );
