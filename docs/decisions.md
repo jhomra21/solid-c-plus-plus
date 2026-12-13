@@ -480,3 +480,19 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - one `FrameBinding` type that both upload strategies return, so `draw_run` has no branch;
   - measure whether requesting `CopySrc` only when capturing (Dawn then keeps `framebufferOnly`) lowers the footprint;
   - find out whether the 72 MB is a one-time pool, by varying the drawable size and by stopping the blits after N frames.
+
+**D-55. The startup limit applies to the small apps; the stress scene's startup is reported only.** (2026-12-13)
+- **Scope:** the Phase 0 limit "cold start to first frame under 150 ms with a V8 snapshot" is checked on `rune-hello-solid` and `hello-solid`, as the median of 20 warm launches. `stress-daw` (32,000 nodes) reports its startup with no limit. This is the user's choice. Rejected:
+  - gating every app, including the stress scene;
+  - also cutting the Mac window-creation cost now.
+- **Results:**
+
+  | App | Mac (M3 Pro, loaded machine) | Windows (RTX 5070 Ti) |
+  | --- | --- | --- |
+  | rune-hello-solid | 142.0 ms (passes) | 136 ms (passes) |
+  | hello-solid | 144.2 ms (passes) | 137 ms (passes) |
+  | stress-daw (reported) | 215.5 ms | 151.9 ms |
+
+  The Mac passes have only about 5 ms of margin. On a busier Mac, a second round gave 154.7 and 155.8 ms.
+- **Where the Mac time goes:** loading before `main` is about 32 ms, and Cocoa window creation 58 to 67 ms. Then about 33 ms pass between the scene being built and the first frame, a span no mark explains. In `stress-daw`, the window is created after the JS, and the first layout runs after the window, all on the main thread.
+- **The 1 s Mac acquire stall:** it did not reproduce in 19 windowed runs on 1dc9ea6, under contention, overlap and screen capture. `perf.json` now has `acquireAll`, which gives the slowest acquire over all frames with its frame index, so the next occurrence can be placed.
