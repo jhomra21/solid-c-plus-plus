@@ -210,8 +210,11 @@ void CocoaWindow::attach(const WindowSpec& spec) {
     events_.note_geometry(geometry());
   };
   view_.onPointer = ^(int kind, double x, double y) {
-    constexpr EventKind kKinds[] = {EventKind::kPointerDown, EventKind::kPointerUp,
-                                    EventKind::kPointerCancel};
+    constexpr EventKind kKinds[] = {
+        EventKind::kPointerDown,
+        EventKind::kPointerUp,
+        EventKind::kPointerCancel,
+    };
 
     events_.push_pointer(kKinds[kind], x, y);
   };

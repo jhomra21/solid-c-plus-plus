@@ -63,7 +63,7 @@ Applied set_at(Flags& flags, std::string_view value) {
         "--at expects a whole number of milliseconds from 0 to {}, not \"{}\"", kMaxAtMs, value));
   }
 
-  flags.at = *time;
+  flags.at = time;
 
   return {};
 }
