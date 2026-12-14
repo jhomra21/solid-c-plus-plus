@@ -15,9 +15,9 @@ add_custom_command(
   VERBATIM)
 add_custom_target(scx-stress-daw-bundle ALL DEPENDS "${STRESS_DAW_BUNDLE}")
 
-# alloc/alloc_counter.cc replaces the global operator new for this executable only (perf.json allocsPerFrame, D-58 F).
-add_executable(scx-stress-daw main.cc options.cc app.cc stress.cc run.cc report.cc stats.cc
-  transport.cc alloc/alloc_counter.cc)
+# engine/core/alloc/alloc_counter.cc replaces the global operator new for this executable only (perf.json allocsPerFrame, D-58 F).
+add_executable(scx-stress-daw main.cc options.cc app.cc stress.cc run.cc report.cc
+  transport.cc "${CMAKE_SOURCE_DIR}/engine/core/alloc/alloc_counter.cc")
 add_dependencies(scx-stress-daw scx-stress-daw-bundle)
 target_link_libraries(scx-stress-daw PRIVATE scx::core scx::platform scx::native_platform
   scx::gpu scx::text scx::image scx::tree scx::frame scx::js_app scx::js)

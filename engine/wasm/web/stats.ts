@@ -1,4 +1,4 @@
-/** Percentiles by nearest rank, the same rule as examples/stress-daw/stats.cc, so the browser's numbers and the native ones are cut the same way. */
+/** Percentiles by nearest rank, the same rule as engine/core/src/stats.cc, so the browser's numbers and the native ones are cut the same way. */
 
 export type Summary = {
   readonly count: number;

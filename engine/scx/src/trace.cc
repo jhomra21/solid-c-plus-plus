@@ -1,6 +1,14 @@
 #include "trace.h"
 
+#include <format>
+
 namespace scx::detail {
+
+std::string damage_json(const tree::PixelRect& rect) {
+  if (rect.empty()) return "null";
+
+  return std::format("[{},{},{},{}]", rect.x, rect.y, rect.width, rect.height);
+}
 
 std::expected<std::unique_ptr<TraceWriter>, std::string> TraceWriter::open(
     const std::filesystem::path& path) {

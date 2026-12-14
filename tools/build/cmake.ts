@@ -71,7 +71,8 @@ async function execute(command: Command, preset: string): Promise<number> {
   const code = await run([cmake, "--preset", preset], environment);
 
   // The browser build's database holds emcc commands: clang-tidy keeps reading the native one (D-25).
-  if (code === 0 && !wasm) publishCompileDatabase(preset);
+  // A sanitizer preset's flags would make clang-tidy see a different build, so it never publishes.
+  if (code === 0 && !wasm && !preset.endsWith("-asan")) publishCompileDatabase(preset);
 
   return code;
 }

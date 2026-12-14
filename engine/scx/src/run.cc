@@ -33,6 +33,7 @@ std::expected<void, std::string> probe_outputs(const Flags& flags) {
       {"--tree", &flags.tree},
       {"--window-snap", &flags.window_snap},
       {"--trace", &flags.trace},
+      {"--perf-out", &flags.perf_out},
   };
 
   for (const auto& [name, path] : outputs) {

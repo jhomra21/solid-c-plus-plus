@@ -28,9 +28,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ensureDirectory, loadPng, PRIMARY, readDump, runExecutable, SCENARIOS } from "./examples.ts";
+import { goldenName, expectGolden, writeReport } from "./golden.ts";
 import { encodePng, pixelAt } from "./png.ts";
 
 import type { Dump } from "./examples.ts";
+import type { GoldenDiff } from "./golden.ts";
 import type { Image, Pixel } from "./png.ts";
 
 const TIMEOUT_MS = 120_000;
@@ -39,10 +41,6 @@ const GOLDEN_DIR = join("tools", "e2e", "fixtures", "paint-lab");
 const SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "clip", "clip-nested", "clip-transform", "transform"] as const;
 const SCALES = [1, 2] as const;
 const REPEATS = 10;
-
-/** D-57: a pixel differs when a channel is off by more than this many levels; at most this share of the pixels may differ. */
-const LEVELS = 2;
-const SHARE = 0.005;
 
 const PAGE: Pixel = [27, 29, 34, 255];
 const LIGHT: Pixel = [230, 230, 230, 255];
@@ -121,28 +119,6 @@ function expectPixel(image: Image, scale: number, x: number, y: number, expected
   const actual = at(image, scale, x, y);
 
   expect(near(actual, expected, tolerance), label + " at (" + String(x) + "," + String(y) + ") x" + String(scale) + ": " + show(actual) + " expected " + show(expected)).toBe(true);
-}
-
-type GoldenDiff = { readonly differing: number; readonly share: number; readonly worst: number };
-
-function compare(actual: Image, golden: Image): GoldenDiff {
-  if (actual.width !== golden.width || actual.height !== golden.height) throw new Error("image sizes differ");
-  let differing = 0;
-  let worst = 0;
-
-  for (let pixel = 0; pixel < actual.width * actual.height; pixel += 1) {
-    let largest = 0;
-
-    for (let channel = 0; channel < 4; channel += 1) {
-      largest = Math.max(largest, Math.abs((actual.rgba[pixel * 4 + channel] ?? 0) - (golden.rgba[pixel * 4 + channel] ?? 0)));
-    }
-
-    worst = Math.max(worst, largest);
-
-    if (largest > LEVELS) differing += 1;
-  }
-
-  return { differing, share: differing / (actual.width * actual.height), worst };
 }
 
 function sha256(path: string): string {
@@ -351,24 +327,18 @@ describe("pixel probes", () => {
 });
 
 describe("[golden] every scene against the checked-in picture", () => {
-  const update = Bun.env["SCX_UPDATE_GOLDENS"] === "1";
   const report: Record<string, GoldenDiff> = {};
 
   for (const scenario of SCENARIOS) {
     for (const scene of SCENES) {
       for (const scale of SCALES) {
         test(scenario.slug + " " + scene + " x" + String(scale), async () => {
-          const { image } = await draw(scenario, scene, scale);
-          const golden = join(GOLDEN_DIR, scene + "-x" + String(scale) + ".png");
-
-          if (update && scenario === PRIMARY) writeFileSync(golden, readFileSync(stem(scenario.slug, scene, scale) + ".png"));
-          expect(existsSync(golden), golden + " is missing; run with SCX_UPDATE_GOLDENS=1 and review it").toBe(true);
-
-          const diff = compare(image, loadPng(golden));
+          await draw(scenario, scene, scale);
+          const golden = join(GOLDEN_DIR, goldenName(scene, scale));
+          const diff = expectGolden(stem(scenario.slug, scene, scale) + ".png", golden, scenario === PRIMARY, scenario.slug + " " + scene + " x" + String(scale));
 
           report[scenario.slug + "/" + scene + "-x" + String(scale)] = diff;
-          writeFileSync(join(ARTIFACT_DIR, "golden-diff.json"), JSON.stringify(report, null, 2) + "\n");
-          expect(diff.share, scene + " differs in " + String(diff.differing) + " pixels, worst channel " + String(diff.worst)).toBeLessThanOrEqual(SHARE);
+          writeReport(join(ARTIFACT_DIR, "golden-diff.json"), report);
         }, TIMEOUT_MS);
       }
     }

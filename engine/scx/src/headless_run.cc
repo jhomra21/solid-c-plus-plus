@@ -1,6 +1,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <optional>
 
 #include "app_runtime.h"
 #include "runner.h"
@@ -11,6 +12,7 @@
 #include "scx/tree/dump.h"
 #include "scx/tree/hit_test.h"
 #include "scx/tree/reason.h"
+#include "trace.h"
 
 namespace scx::detail {
 
@@ -40,14 +42,17 @@ class OffscreenFrames final : public FrameSink {
 
   Outcome snap(const std::filesystem::path& path) override {
     if (auto ready = ensure_renderer(); !ready) return ready;
-    FrameRenderer frames(document_, font_, renderer_.get());
 
-    auto drawn = frames.draw({
+    // One renderer for the whole run: a snapshot after a change reports what the change damaged.
+    if (!frames_) frames_.emplace(document_, font_, renderer_.get());
+
+    auto drawn = frames_->draw({
         .width = plan_->size.width,
         .height = plan_->size.height,
         .scale = plan_->scale,
         .clear = config_->background,
         .capture = true,
+        .track_damage = true,
     });
 
     if (!drawn) return std::unexpected(one_line(drawn.error()));
@@ -63,9 +68,12 @@ class OffscreenFrames final : public FrameSink {
       return std::unexpected(one_line(saved.error()));
     }
 
-    runtime_->trace(std::format(R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{}}})",
-                                runtime_->now_ms(), image.size.width, image.size.height,
-                                plan_->scale));
+    const tree::PixelRect& damage = frames_->last_damage().rect;
+
+    runtime_->trace(std::format(
+        R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{},"drawn":true,"damage":{}}})",
+        runtime_->now_ms(), image.size.width, image.size.height, plan_->scale,
+        damage_json(damage)));
     std::cout << std::format(R"({{"type":"snapshot","pixels":[{},{}]}})", image.size.width,
                              image.size.height)
               << '\n';
@@ -98,6 +106,7 @@ class OffscreenFrames final : public FrameSink {
   text::FontEngine* font_;
   tree::Document* document_;
   Runtime* runtime_;
+  std::optional<FrameRenderer> frames_;
   std::unique_ptr<gpu::Renderer> renderer_;
   bool no_adapter_ = false;
 };
@@ -122,6 +131,8 @@ void print_hit(const tree::Document& document, Point at) {
 /** Everything a headless run holds: fonts, trace, the document and the runtime on a virtual clock.
  */
 struct HeadlessRun {
+  explicit HeadlessRun(std::size_t op_words) : document(op_words) {}
+
   std::unique_ptr<text::FontEngine> font;
   std::unique_ptr<TraceWriter> trace;
   tree::Document document;
@@ -136,7 +147,9 @@ std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& conf
   auto font = load_fonts(config, plan);
 
   if (!font) return std::unexpected(fail(config, one_line(font.error()), kExitFailed));
-  auto run = std::make_unique<HeadlessRun>();
+
+  auto run =
+      std::make_unique<HeadlessRun>(flags.op_words != 0 ? flags.op_words : tree::kDefaultOpWords);
 
   run->font = std::make_unique<text::FontEngine>(std::move(*font));
 

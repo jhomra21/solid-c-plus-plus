@@ -5,7 +5,7 @@
 #include <chrono>
 #include <string_view>
 
-#include "alloc/alloc_counter.h"
+#include "scx/core/alloc_counter.h"
 #include "scx/core/color.h"
 #include "scx/core/nth.h"
 #include "scx/core/startup_trace.h"

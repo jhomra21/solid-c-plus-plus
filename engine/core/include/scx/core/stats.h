@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace scx::stress_daw {
+namespace scx {
 
 /** Percentiles by nearest rank (the same rule as tools/bench/stats.ts), in the unit given. */
 struct Summary {
@@ -21,4 +21,4 @@ Summary summarize(std::vector<double> values);
 /** {"count":N,"p50":..,"p95":..,"p99":..,"max":..,"mean":..}, numbers with four decimals. */
 std::string to_json(const Summary& summary);
 
-}  // namespace scx::stress_daw
+}  // namespace scx

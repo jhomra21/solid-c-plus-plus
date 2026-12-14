@@ -7,7 +7,12 @@
 #include <string>
 #include <string_view>
 
+#include "scx/tree/damage.h"
+
 namespace scx::detail {
+
+/** A damage rect as a trace field: [x,y,width,height] in device pixels, or null when empty. */
+std::string damage_json(const tree::PixelRect& rect);
 
 /**
  * The `--trace` file: one JSON object per line, in the order things happened. Every line is

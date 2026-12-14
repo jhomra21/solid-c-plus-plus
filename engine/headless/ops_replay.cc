@@ -1,19 +1,26 @@
 // scx-ops-replay: feeds recorded op buffers to the engine and says what became of each.
 //
-//   scx-ops-replay [--tree out.json] [--size WxH] [--hit x,y] [--font file] script.bin...
+//   scx-ops-replay [--tree out.json] [--size WxH] [--scale S] [--damage] [--hit x,y] [--font file]
+//                  script.bin...
 //
 // A script is a sequence of records, each: u32 kind, u32 wordCount, u32 stringBytes, then
 // wordCount u32 words (the whole buffer, header included, exactly as the script wants the engine to
 // see it, lying cursors and all), then stringBytes bytes padded to a multiple of 4. All values are
 // little endian. Kind 0 loads the record into the op buffer and applies it; kind 1 loads it and
-// flushes it as a chunk, which the next apply takes along.
+// flushes it as a chunk, which the next apply takes along. Kind 2 writes a live slot: two words,
+// the slot and the float's bits, and no strings.
 //
 // Every record prints one JSON line: its outcome, the reason name when it was refused, and the
 // node count and a hash of the tree dump afterwards (with --hit, also the node at the point,
-// as "hit":{"key":..,"id":..}, so a test can see a recycled id), so a test can see that a refused
-// batch left the tree exactly as it was. --tree writes the final tree, laid out at --size.
+// as "hit":{"key":..,"id":..}, so a test can see a recycled id; with --damage, also
+// "damage":[x,y,w,h] or null: the device pixels that differ from the picture painted after the
+// record before it, as the engine's damage tracker says, no GPU needed), so a test can see that a
+// refused batch left the tree exactly as it was. --tree writes the final tree, laid out at --size.
 
+#include <algorithm>
+#include <bit>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -31,15 +38,18 @@
 
 #include "scx/core/nth.h"
 #include "scx/text/font_engine.h"
+#include "scx/tree/damage.h"
 #include "scx/tree/document.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/hit_test.h"
+#include "scx/tree/paint.h"
 #include "scx/tree/reason.h"
 
 namespace {
 
 constexpr std::uint32_t kKindApply = 0;
 constexpr std::uint32_t kKindFlush = 1;
+constexpr std::uint32_t kKindLive = 2;
 
 struct Options {
   std::vector<std::filesystem::path> scripts;
@@ -47,6 +57,8 @@ struct Options {
   std::filesystem::path font = SCX_DEFAULT_FONT_PATH;
   float width = 640;
   float height = 400;
+  float scale = 1;
+  bool damage = false;
   std::optional<std::pair<float, float>> hit;
 };
 
@@ -85,7 +97,7 @@ std::optional<Record> read_record(std::span<const std::uint8_t> bytes, std::size
 
   if (!kind || !word_count || !string_bytes) return std::nullopt;
 
-  if (*kind != kKindApply && *kind != kKindFlush) return std::nullopt;
+  if (*kind > kKindLive) return std::nullopt;
   const std::size_t padded = (static_cast<std::size_t>(*string_bytes) + 3U) & ~std::size_t{3};
 
   if (at + (static_cast<std::size_t>(*word_count) * 4) + padded > bytes.size()) return std::nullopt;
@@ -129,21 +141,30 @@ std::string fnv1a(std::string_view text) {
 
 class Replay {
  public:
-  Replay(scx::text::FontEngine font, float width, float height,
-         std::optional<std::pair<float, float>> hit)
-      : font_(std::move(font)), width_(width), height_(height), hit_(std::move(hit)) {}
+  Replay(scx::text::FontEngine font, const Options& options)
+      : font_(std::move(font)),
+        width_(options.width),
+        height_(options.height),
+        scale_(options.scale),
+        damage_(options.damage),
+        hit_(options.hit) {}
 
   void run(const Record& record, const std::string& name);
   std::string dump();
 
  private:
   std::string hit_json();
+  std::string damage_json();
+  void run_live(const Record& record, const std::string& name);
   void print(std::string_view body);
 
   scx::text::FontEngine font_;
   scx::tree::Document document_;
+  scx::tree::DamageTracker tracker_;
   float width_;
   float height_;
+  float scale_;
+  bool damage_;
   std::optional<std::pair<float, float>> hit_;
 };
 
@@ -167,16 +188,55 @@ std::string Replay::hit_json() {
                      found ? std::to_string(found->id) : std::string("null"));
 }
 
+/** The damage of the picture the tree paints now against the last one painted, as JSON. */
+std::string Replay::damage_json() {
+  if (!damage_) return {};
+
+  const auto side = [this](float logical) {
+    return static_cast<std::uint32_t>(std::max(1.0F, std::round(logical * scale_)));
+  };
+
+  const scx::PixelSize viewport{.width = side(width_), .height = side(height_)};
+  document_.update_layout(font_, width_, height_);
+
+  scx::gpu::Scene scene = scx::tree::paint(document_.tree(), document_.live_slots(), font_,
+                                           viewport, scale_, scx::Color{});
+
+  const scx::tree::PixelRect rect = tracker_.compare(scene);
+
+  tracker_.keep(std::move(scene));
+
+  if (rect.empty()) return R"(,"damage":null)";
+
+  return std::format(R"(,"damage":[{},{},{},{}])", rect.x, rect.y, rect.width, rect.height);
+}
+
 void Replay::print(std::string_view body) {
   const std::string hash = fnv1a(dump());
 
-  std::cout << std::format(R"({{{},"nodes":{},"frameSeq":{},"treeHash":"{}"{}}})", body,
+  std::cout << std::format(R"({{{},"nodes":{},"frameSeq":{},"treeHash":"{}"{}{}}})", body,
                            document_.tree().node_count(), document_.tree().frame_seq(), hash,
-                           hit_json())
+                           hit_json(), damage_json())
             << '\n';
 }
 
+void Replay::run_live(const Record& record, const std::string& name) {
+  const std::uint32_t slot = !record.words.empty() ? scx::nth(record.words, 0) : 0;
+
+  const float value =
+      record.words.size() > 1 ? std::bit_cast<float>(scx::nth(record.words, 1)) : 0.0F;
+
+  document_.live_slots().set(slot, value);
+  print(std::format(R"("file":"{}","op":"live","slot":{},"status":"applied")", escape(name), slot));
+}
+
 void Replay::run(const Record& record, const std::string& name) {
+  if (record.kind == kKindLive) {
+    run_live(record, name);
+
+    return;
+  }
+
   document_.buffer().assign(record.words, record.strings);
 
   if (record.kind == kKindFlush) {
@@ -254,6 +314,15 @@ bool apply_flag(std::string_view flag, std::string_view value, Options& options)
 
   if (flag == "--size") return parse_size(value, options);
 
+  if (flag == "--scale") {
+    const auto scale = parse_float(value);
+
+    if (!scale || !(*scale > 0)) return false;
+    options.scale = *scale;
+
+    return true;
+  }
+
   return flag == "--hit" && parse_point(value, options);
 }
 
@@ -265,6 +334,12 @@ std::optional<Options> parse_options(std::span<const char* const> args) {
 
     if (!flag.starts_with("--")) {
       options.scripts.emplace_back(flag);
+
+      continue;
+    }
+
+    if (flag == "--damage") {
+      options.damage = true;
 
       continue;
     }
@@ -309,8 +384,8 @@ int run(std::span<const char* const> args) {
   const auto options = parse_options(args);
 
   if (!options || options->scripts.empty()) {
-    std::cerr << "usage: scx-ops-replay [--tree out.json] [--size WxH] [--hit x,y] [--font file] "
-                 "script.bin...\n";
+    std::cerr << "usage: scx-ops-replay [--tree out.json] [--size WxH] [--scale S] [--damage] "
+                 "[--hit x,y] [--font file] script.bin...\n";
 
     return 2;
   }
@@ -323,7 +398,7 @@ int run(std::span<const char* const> args) {
     return 1;
   }
 
-  Replay replay(std::move(*font), options->width, options->height, options->hit);
+  Replay replay(std::move(*font), *options);
 
   for (const auto& script : options->scripts) {
     if (const int failed = replay_file(replay, script); failed != 0) return failed;

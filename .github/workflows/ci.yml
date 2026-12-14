@@ -125,6 +125,50 @@ jobs:
       - run: bun run test:lint-rules
       - run: bun run test:build
 
+  # The sanitizer run (M5, D-57 Q6): the C++-only E2E executables built with AddressSanitizer. Windows uses MSVC's
+  # (win-asan, which has no leak check); macOS adds UBSan, and its leak check is LeakSanitizer when the runtime has it, else
+  # `leaks --atExit` on the debug build (tools/build/asan.ts says which it used). The JS executables are not built: V8 and
+  # JavaScriptCore are prebuilt without the sanitizer. It is its own job so a sanitizer report does not hide the check job.
+  asan:
+    name: asan (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2.2.0
+        with:
+          cmake-version: ${{ env.CMAKE_VERSION }}
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - run: bun install --frozen-lockfile
+
+      - name: Cache dependency downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/${{ runner.os == 'Windows' && 'win-asan' || 'mac-asan' }}/scx-downloads
+          key: deps-asan-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
+
+      - run: bun run test:asan
+
+      - name: Upload sanitizer artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asan-${{ runner.os }}
+          path: artifacts/e2e
+          if-no-files-found: ignore
+
   # The WebAssembly build (M4c, D-09) on one OS. Ubuntu has Chrome and no GPU: this job builds the module and runs the E2E
   # cases that need no GPU (SCX_WASM_GPU=0). It cannot cover WebGPU rendering, the PNG comparison with native, the tree
   # comparison with native (no native build here) or any timing; those run on the developer machine (engine/wasm/README.md).

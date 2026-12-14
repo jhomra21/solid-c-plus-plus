@@ -3,7 +3,7 @@ import { createSignal, render } from "@scx/solid";
 import type { Color } from "@scx/solid";
 
 /**
- * hello-tree (examples/hello-tree/scene.cc) in Solid: the same header, three cards and badge, with
+ * cards (examples/cards/main.cc) in Solid: the same header, three cards and badge, with
  * the same keys, sizes and colors, so the two trees can be compared node for node. The badge is the
  * reactive part: the host calls scxApp.update() between frames and its label and fill change.
  */

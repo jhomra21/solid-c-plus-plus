@@ -925,7 +925,15 @@ class Painter {
 gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font,
                  PixelSize viewport, float scale, const Color& clear, const PaintOptions& options) {
   font.begin_frame(scale);
-  gpu::Scene scene{.viewport = viewport, .clear = clear};
+  PaintScratch local;
+  PaintScratch& scratch = options.scratch != nullptr ? *options.scratch : local;
+  gpu::Scene& scene = scratch.order;
+
+  scene.rects.clear();
+  scene.glyphs.clear();
+  scene.runs.clear();
+  scene.viewport = viewport;
+  scene.clear = clear;
   Painter painter(&tree, &live, &font, scale, viewport, options.cull, &scene);
 
   painter.paint_node(Tree::root_index(), Frame{}, 1.0F, Clip{});
@@ -934,7 +942,9 @@ gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font
   // pixels that are gone, so the frame is made again against the fresh atlas.
   if (font.atlas_reset_since_frame()) {
     font.begin_retry();
-    scene = gpu::Scene{.viewport = viewport, .clear = clear};
+    scene.rects.clear();
+    scene.glyphs.clear();
+    scene.runs.clear();
     painter.reset_stats();
     painter.paint_node(Tree::root_index(), Frame{}, 1.0F, Clip{});
   }
@@ -945,7 +955,13 @@ gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font
     options.stats->glyphs = static_cast<std::uint32_t>(scene.glyphs.size());
   }
 
-  return scene;
+  if (!options.batch) return std::move(scene);
+
+  gpu::Scene batched;
+
+  scratch.batcher.batch(scene, batched);
+
+  return batched;
 }
 
 }  // namespace scx::tree

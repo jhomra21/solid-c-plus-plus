@@ -150,7 +150,7 @@ Stage of the `work` left (signals, labels, p50 of 1.10 ms): paint 0.66, submit 0
 
 On the plain `frame` reading (frame p50 < 4 ms) the signals variant would **fail** at 6.04 ms on this 165 Hz display, because Fifo cannot present faster than the refresh. That is a property of the display, not the engine: the work of the frame is 1.1 ms. The milestone's own wording (D-46) is that `work` is the number to check.
 
-Memory: `tools/bench` could not be used for this run: it failed in this session before launching anything (`ENOENT ... launch\attempt-1.csv`, PresentMon), and it failed the same way on `scx-hello-window.exe`, which this change does not touch. The read was done directly: start the windowed app, wait 8 s, read the `Working Set - Private` counter of that process (`\Process V2(name:pid)`): signals 107.9 / 108.0 / 107.9 MB, live 87.3 / 87.2 / 87.1 MB. The total working set (shared pages included) is 152.5 MB signals and 131.7 MB live; the old README's 116.4 / 99.0 MB were from `tools/bench`, whose exact counter was not recorded, so the two sets of numbers are not strictly comparable. The signals total working set is just above 150 MB, so a reading by that counter would fail: the criterion text says "private working set", and I used the counter of that name.
+Memory: `tools/bench` could not be used for this run: it failed in this session before launching anything (`ENOENT ... launch\attempt-1.csv`, PresentMon), and it failed the same way on `scx-hello-window.exe` (removed in M5), which this change does not touch. The read was done directly: start the windowed app, wait 8 s, read the `Working Set - Private` counter of that process (`\Process V2(name:pid)`): signals 107.9 / 108.0 / 107.9 MB, live 87.3 / 87.2 / 87.1 MB. The total working set (shared pages included) is 152.5 MB signals and 131.7 MB live; the old README's 116.4 / 99.0 MB were from `tools/bench`, whose exact counter was not recorded, so the two sets of numbers are not strictly comparable. The signals total working set is just above 150 MB, so a reading by that counter would fail: the criterion text says "private working set", and I used the counter of that name.
 
 Batch apply: signals 0.68 median (p95 1.22), live 0.81 (p95 1.10); the previous README saw 0.47 to 0.95 between runs, so this is the same range.
 
@@ -222,7 +222,7 @@ Top three contributors in the live run (vmmap, 8 s): driver "owned physical foot
 - Windows after the subtree-culling change: not built or run here; CI compiles it.
 - Mac memory: fails (see above); the cause of the driver-side regions is unproven.
 - Frame p50/p95/p99 against the old < 4 / < 6 / < 8.3 ms targets: the display holds frames at 6.04 ms, so these hold on `work` only.
-- Memory through `tools/bench`: it failed to start PresentMon capture in this session (also on hello-window); the numbers come from the Windows counter read by hand.
+- Memory through `tools/bench`: it failed to start PresentMon capture in this session (also on hello-window, removed in M5); the numbers come from the Windows counter read by hand.
 - The cache budget (8 MiB) is sized from this scene. A scene with more distinct lines on screen than the budget holds would miss every frame.
 - Intel integrated GPU, macOS Metal/JSC: not run.
 - The C++ twin: not built.

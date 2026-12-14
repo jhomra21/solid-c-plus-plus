@@ -117,6 +117,19 @@
       }
     },
     {
+      "name": "win-asan",
+      "inherits": "win-base",
+      "displayName": "Windows x64 Debug with AddressSanitizer (MSVC; it has no leak check)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "/DWIN32 /D_WINDOWS /EHsc /fsanitize=address /D_DISABLE_VECTOR_ANNOTATION /D_DISABLE_STRING_ANNOTATION /D_DISABLE_OPTIONAL_ANNOTATION",
+        "CMAKE_C_FLAGS": "/DWIN32 /D_WINDOWS /fsanitize=address",
+        "CMAKE_CXX_FLAGS_DEBUG": "/Zi /Ob0 /Od",
+        "CMAKE_C_FLAGS_DEBUG": "/Zi /Ob0 /Od",
+        "CMAKE_EXE_LINKER_FLAGS": "/INCREMENTAL:NO"
+      }
+    },
+    {
       "name": "win-release",
       "inherits": "win-base",
       "displayName": "Windows x64 Release (MSVC)",

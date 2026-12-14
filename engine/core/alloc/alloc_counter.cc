@@ -1,4 +1,4 @@
-#include "alloc_counter.h"
+#include "scx/core/alloc_counter.h"
 
 #include <cstdlib>
 #include <new>
@@ -9,13 +9,13 @@
 // that a library gets from malloc or hands to free keeps working. The aligned forms use the
 // platform's aligned allocator, as the default ones do.
 
-namespace scx::stress_daw {
+namespace scx {
 
 namespace {
 
 // One count per thread, so the frame loop's own allocations are counted exactly, the GPU worker's
 // and a driver thread's are not, and no atomic is needed (D-58 H).
-std::uint64_t& counter() {
+std::uint64_t& counter() noexcept {
   constinit thread_local std::uint64_t count = 0;
 
   return count;
@@ -23,12 +23,24 @@ std::uint64_t& counter() {
 
 }  // namespace
 
-std::uint64_t allocation_count() { return counter(); }
+std::uint64_t allocation_count() noexcept { return counter(); }
 
-}  // namespace scx::stress_daw
+namespace {
+
+// Tells scx::run (the runner's --bench) that this executable counts. A static initializer, because
+// the executable lists this file in its sources and nothing else names it.
+const bool kRegistered = [] noexcept {
+  allocation_counter() = &allocation_count;
+
+  return true;
+}();
+
+}  // namespace
+
+}  // namespace scx
 
 void* operator new(std::size_t size) {
-  scx::stress_daw::counter() += 1;
+  scx::counter() += 1;
 
   if (void* block = std::malloc(size == 0 ? 1 : size)) return block;
 
@@ -38,7 +50,7 @@ void* operator new(std::size_t size) {
 void* operator new[](std::size_t size) { return operator new(size); }
 
 void* operator new(std::size_t size, std::align_val_t alignment) {
-  scx::stress_daw::counter() += 1;
+  scx::counter() += 1;
   const auto bytes = static_cast<std::size_t>(alignment);
   const std::size_t wanted = size == 0 ? 1 : size;
 #ifdef _WIN32

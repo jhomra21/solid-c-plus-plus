@@ -20,6 +20,13 @@ inline constexpr float kMaxScale = 8;
 /** The largest --at: a year, so the clock arithmetic cannot overflow. */
 inline constexpr std::int64_t kMaxAtMs = 86400000LL * 365;
 
+/** The smallest --op-words: the largest single op and its strings must still fit. */
+inline constexpr std::uint32_t kMinOpWords = 64;
+
+/** The 5,000-node E2E (D-57, P2): 300 frames of warm-up, then 2,000 that are measured. */
+inline constexpr std::uint32_t kDefaultBenchFrames = 2000;
+inline constexpr std::uint32_t kDefaultWarmup = 300;
+
 /** A point in window logical points. */
 struct Point {
   float x = 0;
@@ -43,6 +50,14 @@ struct Flags {
   /** --hit x,y: the point (window logical points) to hit-test. */
   std::optional<Point> hit;
   std::uint32_t frames = 0;
+  /** --op-words N: the op buffer's size in words; 0 is the engine's default. Small forces chunks.
+   */
+  std::uint32_t op_words = 0;
+  /** --bench: forced frames, perf.json at the end (engine/scx/README.md). */
+  bool bench = false;
+  std::uint32_t bench_frames = kDefaultBenchFrames;
+  std::uint32_t warmup = kDefaultWarmup;
+  std::optional<std::filesystem::path> perf_out;
   std::uint32_t exit_after_ms = 0;
   bool log_frames = false;
   bool show_early = false;

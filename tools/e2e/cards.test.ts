@@ -1,5 +1,5 @@
 /**
- * End-to-end test of examples/hello-tree: the real executable builds the scene through the C++ builder, the
+ * End-to-end test of examples/cards (it took over from hello-tree and hello-window in M5, P8; their checks are all here): the real executable builds the scene through the C++ builder, the
  * op writer and the decoder, lays it out with Yoga, paints it and reads it back from an offscreen Dawn
  * target. The test checks the tree dump and the PNG, on the hardware adapter and on WARP, at scale 1 and 2.
  *
@@ -10,7 +10,7 @@
  *     must give byte-identical files, and the files must match across adapters and scales (layout is in
  *     logical points, so neither may change it).
  *  3. Wrong layout (Yoga mapping, padding, gap, percent size, absolute offsets, text measure) -> every rect
- *     is compared with the value worked out by hand from the scene in examples/hello-tree/scene.cc.
+ *     is compared with the value worked out by hand from the scene in examples/cards/scene.cc.
  *  4. The scale is applied twice, or not at all (layout in pixels, paint in points) -> the PNG must be
  *     logical size x scale and the probes sit at logical position x scale.
  *  5. A fill or the clear color is wrong (sRGB vs linear, wrong node, a rect lost) -> probes inside the
@@ -24,6 +24,15 @@
  *     scene) -> same tree dump and same pixels as the default buffer.
  * 10. The windowed path breaks (it shares the document and frame renderer with the offscreen one) -> a short
  *     windowed run exits 0 with no GPU error.
+ * 11. (from hello-window) The window's picture is at the wrong DPI scale: logical points drawn as pixels, or the window not rescaled
+ *     -> the screenshot of a real window is as wide as the window's pixels and round(640 * scale), the probes hit at logical x scale, and
+ *     the first card's left edge sits at 16 * scale.
+ * 12. (from hello-window) The window's screenshot has row padding or a shear (readback rows padded to 256 bytes read as tight)
+ *     -> the rounded corner probes sit at exact pixels on many rows and would hit the wrong colors.
+ * 13. (from hello-window) The label is clipped or truncated in a real window -> each label has its glyphs inside its own box, and none are
+ *     on the background.
+ * 14. (from hello-window) No adapter: the program says so and exits non-zero -> covered for every example by the usage tests of
+ *     engine/scx/README.md (the failure table); the WARP adapter keeps a machine without a GPU on a path.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -36,7 +45,7 @@ import type { Image, Pixel } from "./png.ts";
 const TOLERANCE = 2;
 const TIMEOUT_MS = 60_000;
 const LOGICAL = { width: 640, height: 400 } as const;
-const ARTIFACT_DIR = join("artifacts", "e2e", "hello-tree");
+const ARTIFACT_DIR = join("artifacts", "e2e", "cards");
 const PLATFORM = process.platform === "darwin" ? "mac" : "win";
 
 const BACKGROUND: Pixel = [0x16, 0x18, 0x1d, 255];
@@ -107,7 +116,7 @@ type Scenario = { readonly label: string; readonly slug: string; readonly enviro
 function executablePath(): string {
   const preset = Bun.env["SCX_PRESET"] ?? (process.platform === "win32" ? "win-debug" : "mac-debug");
 
-  return join("build", preset, "bin", process.platform === "win32" ? "scx-hello-tree.exe" : "scx-hello-tree");
+  return join("build", preset, "bin", process.platform === "win32" ? "scx-cards.exe" : "scx-cards");
 }
 
 async function runHello(args: readonly string[], environment: Readonly<Record<string, string>>): Promise<Run> {
@@ -181,7 +190,7 @@ const WARP: Scenario = { label: "WARP adapter", slug: "warp", environment: { SCX
 const SCENARIOS: readonly Scenario[] = process.platform === "darwin" ? [HARDWARE] : [HARDWARE, WARP];
 
 function readDump(path: string): DumpNode {
-  // SAFETY: the file was written by scx-hello-tree, whose dump has exactly the DumpNode shape.
+  // SAFETY: the file was written by scx-cards, whose dump has exactly the DumpNode shape.
   return JSON.parse(readFileSync(path, "utf8")) as DumpNode;
 }
 
@@ -335,11 +344,41 @@ describe.each(SCENARIOS.map((scenario) => [scenario.label, scenario] as const))(
   }, TIMEOUT_MS);
 });
 
-describe("windowed mode", () => {
+describe.each(SCENARIOS.map((scenario) => [scenario.label, scenario] as const))("windowed mode on the %s", (_label, scenario) => {
   test("draws five frames in a real window and exits 0", async () => {
-    const run = await runHello(["--frames", "5"], {});
+    const run = await runHello(["--frames", "5"], scenario.environment);
 
     expect(run.stderr.includes("GPU error")).toBe(false);
     expect(run.code).toBe(0);
+  }, TIMEOUT_MS);
+
+  test("the window's own picture is at the window's device scale, with the scene where the tree says", async () => {
+    mkdirSync(ARTIFACT_DIR, { recursive: true });
+    const png = join(ARTIFACT_DIR, `${PLATFORM}-${scenario.slug}-window.png`);
+    const run = await runHello(["--window-snap", png, "--log-frames"], scenario.environment);
+
+    expect(run.stderr.includes("GPU error")).toBe(false);
+    expect(run.code).toBe(0);
+
+    // SAFETY: the runner prints this line with --log-frames (engine/scx/README.md).
+    const frame = JSON.parse(run.stdout.split(/\r?\n/u).find((line) => line.includes('"type":"frame"')) ?? "{}") as { w?: number; h?: number; scale?: number };
+    const scale = frame.scale ?? 0;
+    const image = decodePng(Buffer.from(readFileSync(png)));
+
+    expect(scale).toBeGreaterThan(0);
+    expect([image.width, image.height]).toEqual([frame.w ?? -1, frame.h ?? -1]);
+    expect(image.width).toBe(Math.round(LOGICAL.width * scale));
+
+    // The first card's left edge: background just left of 16 points, the card's fill just right of it.
+    const row = Math.round(200 * scale);
+    const edge = Math.round(16 * scale);
+
+    expect(closeTo(pixelAt(image, edge - 3, row), BACKGROUND)).toBe(true);
+    expect(closeTo(pixelAt(image, edge + 3, row), BLUE)).toBe(true);
+    expect(wrongProbes(image, scale)).toEqual([]);
+
+    for (const [name, box] of LABEL_BOXES) expect(whiteCount(image, scale, box), name).toBeGreaterThan(30 * scale);
+
+    expect(labelPixelsOutsideLabels(image, scale)).toBe(0);
   }, TIMEOUT_MS);
 });

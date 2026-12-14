@@ -10,10 +10,10 @@
 #include <vector>
 
 #include "scx/core/nth.h"
+#include "scx/core/stats.h"
 #include "scx/js/backend.h"
 #include "scx/tree/builder.h"
 #include "scx/tree/reason.h"
-#include "stats.h"
 
 namespace scx::stress_daw {
 

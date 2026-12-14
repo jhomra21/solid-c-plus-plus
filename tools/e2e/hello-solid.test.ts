@@ -1,6 +1,6 @@
 /**
- * End-to-end test of examples/hello-solid: hello-tree written in Solid 2, bundled to one script and
- * run on V8 inside a native executable, against its C++ twin (examples/hello-tree).
+ * End-to-end test of examples/hello-solid: cards written in Solid 2, bundled to one script and
+ * run on V8 inside a native executable, against its C++ twin (examples/cards).
  *
  * Ways this can fail, written before the code (D-18), and the check that catches each:
  *
@@ -9,7 +9,7 @@
  *     Ids differ on purpose: the builder makes a node's children before it inserts the node, Solid's
  *     compiled templates make the element first, so the same 18 nodes are created in another order.
  *  2. The pictures differ (a color, a radius, a font size lost on the way) -> --snap PNGs are
- *     byte-identical to hello-tree's, on the hardware adapter and on WARP, at 1x and 2x.
+ *     byte-identical to cards', on the hardware adapter and on WARP, at 1x and 2x.
  *  3. The reactive update changes more or less than it should (an effect that re-creates nodes, a
  *     style written whole) -> after scxApp.update() the trees differ in exactly the badge, its label
  *     and the label's text node, and nothing else.
@@ -114,7 +114,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
     const made = (async () => {
       const png = `${stem}.png`;
       const tree = `${stem}.tree.json`;
-      const run = await runApp("scx-hello-tree", ["--snap", png, "--tree", tree, "--size", SIZE, "--scale", String(scale)], scenario.environment);
+      const run = await runApp("scx-cards", ["--snap", png, "--tree", tree, "--size", SIZE, "--scale", String(scale)], scenario.environment);
 
       return { png, tree, run };
     })();
@@ -134,7 +134,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
         expect(run.code).toBe(0);
       }, TIMEOUT_MS);
 
-      test("the tree equals hello-tree's tree with ids removed", async () => {
+      test("the tree equals cards' tree with ids removed", async () => {
         const ours = await solid(scenario, scale);
         const theirs = await twin(scenario, scale);
 
@@ -142,7 +142,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
         expect(withoutIds(readText(ours.tree))).toBe(withoutIds(readText(theirs.tree)));
       }, TIMEOUT_MS);
 
-      test("the picture is byte-identical to hello-tree's", async () => {
+      test("the picture is byte-identical to cards'", async () => {
         const ours = await solid(scenario, scale);
         const theirs = await twin(scenario, scale);
         const difference = comparePixels(loadPng(ours.png), loadPng(theirs.png));

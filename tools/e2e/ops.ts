@@ -9,6 +9,9 @@ import { HEADER_WORDS, Opcode, PROTOCOL_MAGIC, PROTOCOL_VERSION } from "../../sc
 export const RECORD_APPLY = 0;
 export const RECORD_FLUSH = 1;
 
+/** Writes a live slot (scx-ops-replay's own record: words are the slot and the float's bits). */
+export const RECORD_LIVE = 2;
+
 const WORD_BYTES = 4;
 const OPCODE_BITS = 8;
 const GENERATION_SHIFT = 24;
@@ -31,6 +34,19 @@ export function f32Bits(value: number): number {
   view.setFloat32(0, value, true);
 
   return view.getUint32(0, true);
+}
+
+/** The record that sets live slot `slot` to `value`, as the engine's own code would between two frames. */
+export function liveRecord(slot: number, value: number): Buffer {
+  const out = Buffer.alloc(5 * WORD_BYTES);
+
+  out.writeUInt32LE(RECORD_LIVE, 0);
+  out.writeUInt32LE(2, WORD_BYTES);
+  out.writeUInt32LE(0, 2 * WORD_BYTES);
+  out.writeUInt32LE(slot, 3 * WORD_BYTES);
+  out.writeUInt32LE(f32Bits(value), 4 * WORD_BYTES);
+
+  return out;
 }
 
 export function opHeader(opcode: number, wordCount: number): number {

@@ -1,12 +1,15 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
 
 #include "app_runtime.h"
+#include "bench.h"
 #include "runner.h"
+#include "scx/core/alloc_counter.h"
 #include "scx/core/startup_trace.h"
 #include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
@@ -34,7 +37,10 @@ class WindowedApp final : public platform::FrameHandler {
         flags_(std::move(flags)),
         renderer_(std::move(renderer)),
         font_(std::move(font)),
-        frames_(&document_, &font_, renderer_.get()) {}
+        document_(flags_.op_words != 0 ? flags_.op_words : tree::kDefaultOpWords),
+        frames_(&document_, &font_, renderer_.get()) {
+    if (flags_.bench) bench_.emplace(flags_.warmup, flags_.bench_frames);
+  }
 
   /** Mounts the app and wires tree changes to the window. False, with the reason, on failure. */
   bool ready(platform::Window& window, std::unique_ptr<AppInstance> app,
@@ -91,6 +97,8 @@ class WindowedApp final : public platform::FrameHandler {
         break;
       case platform::EventKind::kExposed:
         ++exposes_;
+        // The window may have lost its picture: the next frame is drawn whole.
+        frames_.forget_damage();
         break;
     }
   }
@@ -99,13 +107,23 @@ class WindowedApp final : public platform::FrameHandler {
     startup::mark("first_frame_callback");
     const platform::WindowMetrics metrics = window.metrics();
 
+    const AllocationCounter counter = allocation_counter();
+    const std::uint64_t allocs_before = counter != nullptr ? counter() : 0;
+    const auto begun = std::chrono::steady_clock::now();
+
     auto drawn = frames_.draw({
         .width = metrics.logical_width,
         .height = metrics.logical_height,
         .scale = metrics.scale,
         .clear = config_.background,
         .capture = flags_.window_snap.has_value() && frames_drawn_ == 0,
+        .track_damage = true,
+        // A run that counts frames, and the bench, want every frame on the screen.
+        .force = flags_.bench || flags_.frames != 0,
     });
+
+    const auto ended = std::chrono::steady_clock::now();
+    const std::uint64_t allocs = counter != nullptr ? counter() - allocs_before : 0;
 
     if (!drawn) {
       stop(window, drawn.error());
@@ -113,20 +131,19 @@ class WindowedApp final : public platform::FrameHandler {
       return;
     }
 
-    if (drawn->has_value() && flags_.window_snap) {
-      if (auto saved = image::write_png(*flags_.window_snap, (*drawn)->size, (*drawn)->rgba);
-          !saved) {
-        std::cerr << config_.name << ": " << one_line(saved.error()) << '\n';
-        exit_code_ = kExitFailed;
-      }
+    bench_frame(window, std::chrono::nanoseconds(ended - begun).count(), allocs);
+    save_window_snap(window, *drawn);
 
-      window.request_close();
-    }
+    const FrameDamage& damage = frames_.last_damage();
 
+    runtime_->trace(
+        std::format(R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{},"drawn":{},"damage":{}}})",
+                    runtime_->now_ms(), metrics.pixels.width, metrics.pixels.height, metrics.scale,
+                    damage.drawn, damage_json(damage.rect)));
+
+    // Nothing changed on screen: nothing was rendered and nothing is presented.
+    if (!damage.drawn) return;
     ++frames_drawn_;
-    runtime_->trace(std::format(R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{}}})",
-                                runtime_->now_ms(), metrics.pixels.width, metrics.pixels.height,
-                                metrics.scale));
 
     // The window opens only now: its first visible pixels are this finished frame, never a blank.
     startup::mark("show_begin");
@@ -136,14 +153,7 @@ class WindowedApp final : public platform::FrameHandler {
     startup::report();
     log_frame(metrics);
 
-    if (flags_.frames == 0) return;
-
-    // A run limited to N frames keeps asking for the next one, then closes.
-    if (frames_drawn_ >= flags_.frames) {
-      window.request_close();
-    } else {
-      window.invalidate();
-    }
+    count_frame(window);
   }
 
   std::optional<Clock::time_point> deadline() const override {
@@ -186,6 +196,91 @@ class WindowedApp final : public platform::FrameHandler {
     }
   }
 
+  void save_window_snap(platform::Window& window, const std::optional<gpu::Image>& drawn) {
+    if (!drawn || !flags_.window_snap) return;
+
+    if (auto saved = image::write_png(*flags_.window_snap, drawn->size, drawn->rgba); !saved) {
+      std::cerr << config_.name << ": " << one_line(saved.error()) << '\n';
+      exit_code_ = kExitFailed;
+    }
+
+    window.request_close();
+  }
+
+  /** A run limited to N frames keeps asking for the next one, then closes. */
+  void count_frame(platform::Window& window) const {
+    if (flags_.frames == 0) return;
+
+    if (frames_drawn_ >= flags_.frames) {
+      window.request_close();
+    } else {
+      window.invalidate();
+    }
+  }
+
+  /** Records a bench frame, asks for the next one, and writes perf.json after the last. */
+  void bench_frame(platform::Window& window, std::int64_t frame_ns, std::uint64_t allocs) {
+    if (!bench_) return;
+    const FrameTimes& times = frames_.last_times();
+    const gpu::RenderTiming& timing = renderer_->last_timing();
+    const tree::PaintStats& paint = frames_.last_paint();
+
+    bench_->add({
+        .frame_ns = frame_ns,
+        .layout_ns = times.layout_ns,
+        .paint_ns = times.paint_ns,
+        .damage_ns = times.damage_ns,
+        .render_ns = times.render_ns,
+        .acquire_ns = timing.acquire_ns,
+        .record_ns = timing.record_ns,
+        .submit_ns = timing.submit_ns,
+        .present_ns = timing.present_ns,
+        .visited = paint.visited,
+        .culled = paint.culled,
+        .emitted = paint.emitted,
+        .skipped = paint.skipped,
+        .skipped_nodes = paint.skipped_nodes,
+        .glyphs = paint.glyphs,
+        .allocs = allocs,
+    });
+
+    if (!bench_->finished()) {
+      window.invalidate();
+
+      return;
+    }
+
+    write_perf(window);
+    window.request_close();
+  }
+
+  void write_perf(platform::Window& window) {
+    if (!bench_) return;
+    const platform::WindowMetrics metrics = window.metrics();
+
+    const std::string json = bench_->json({
+        .app = config_.name,
+        .adapter = renderer_->adapter().description,
+        .backend = renderer_->adapter().backend,
+        .nodes = static_cast<std::uint32_t>(document_.tree().node_count()),
+        .pixels = metrics.pixels,
+        .scale = metrics.scale,
+        .allocations_counted = allocation_counter() != nullptr,
+        .last_damage = frames_.last_damage().rect,
+    });
+
+    std::cout << json << '\n' << std::flush;
+
+    if (!flags_.perf_out) return;
+    std::ofstream out(*flags_.perf_out, std::ios::trunc);
+
+    out << json << '\n';
+
+    if (out) return;
+    std::cerr << config_.name << ": cannot write " << flags_.perf_out->string() << '\n';
+    exit_code_ = kExitFailed;
+  }
+
   void stop(platform::Window& window, const std::string& message) {
     std::cerr << config_.name << ": " << one_line(message) << '\n';
     exit_code_ = kExitFailed;
@@ -212,6 +307,7 @@ class WindowedApp final : public platform::FrameHandler {
   std::unique_ptr<TraceWriter> trace_;
   std::unique_ptr<Runtime> runtime_;
   FrameRenderer frames_;
+  std::optional<Bench> bench_;
   std::optional<Clock::time_point> exit_at_;
   std::uint32_t frames_drawn_ = 0;
   std::uint32_t resizes_ = 0;

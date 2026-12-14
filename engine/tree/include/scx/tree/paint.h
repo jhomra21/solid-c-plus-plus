@@ -5,6 +5,7 @@
 #include "scx/core/color.h"
 #include "scx/gpu/renderer.h"
 #include "scx/text/font_engine.h"
+#include "scx/tree/batch.h"
 #include "scx/tree/live_slots.h"
 #include "scx/tree/tree.h"
 
@@ -27,17 +28,29 @@ struct PaintStats {
   std::uint32_t glyphs = 0;
 };
 
+/** What paint keeps between frames, so a steady state allocates only the scene it returns. */
+struct PaintScratch {
+  gpu::Scene order;
+  RunBatcher batcher;
+};
+
 struct PaintOptions {
   /** Skip a node's own drawing when its box, with its text ink, is outside the window. */
   bool cull = true;
   /** Filled in when not null. */
   PaintStats* stats = nullptr;
+  /** The buffers to reuse (D-58 F); paint makes its own when null. */
+  PaintScratch* scratch = nullptr;
+  /** Group the instances to cut draw calls (batch.h). Off keeps the tree order, run by run. */
+  bool batch = true;
 };
 
 /**
  * Turns a laid-out tree into the scene one frame draws. It reads the tree and nothing else (D-23).
  * Nodes are walked parent first, children in order, and every fill and every text becomes an
- * instance in that order, so a node painted later covers an earlier one, text included.
+ * instance in that order, so a node painted later covers an earlier one, text included. The
+ * scene's instances are then regrouped (batch.h) so that overlapping ones keep that order and the
+ * rest share draw calls.
  * "scale" is device pixels per logical point.
  *
  * These paint props are read here and never by layout, so they can change every frame with no

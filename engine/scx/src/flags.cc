@@ -154,6 +154,57 @@ Applied set_frames(Flags& flags, std::string_view value) {
   return {};
 }
 
+Applied set_op_words(Flags& flags, std::string_view value) {
+  const auto words = parse_number<std::uint32_t>(value);
+
+  if (!words || *words < kMinOpWords) {
+    return std::unexpected(std::format(
+        "--op-words expects a whole number of at least {}, not \"{}\"", kMinOpWords, value));
+  }
+
+  flags.op_words = *words;
+
+  return {};
+}
+
+Applied set_bench(Flags& flags, std::string_view /*value*/) {
+  flags.bench = true;
+
+  return {};
+}
+
+Applied set_bench_frames(Flags& flags, std::string_view value) {
+  const auto count = parse_number<std::uint32_t>(value);
+
+  if (!count || *count == 0) {
+    return std::unexpected(
+        std::format("--bench-frames expects a positive whole number, not \"{}\"", value));
+  }
+
+  flags.bench_frames = *count;
+
+  return {};
+}
+
+Applied set_warmup(Flags& flags, std::string_view value) {
+  const auto count = parse_number<std::uint32_t>(value);
+
+  if (!count) {
+    return std::unexpected(
+        std::format("--warmup expects a whole number of frames, not \"{}\"", value));
+  }
+
+  flags.warmup = *count;
+
+  return {};
+}
+
+Applied set_perf_out(Flags& flags, std::string_view value) {
+  flags.perf_out = std::filesystem::path(value);
+
+  return {};
+}
+
 Applied set_exit_after(Flags& flags, std::string_view value) {
   const auto count = parse_number<std::uint32_t>(value);
 
@@ -224,6 +275,16 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
     {.name = "--log-frames", .takes_value = false, .windowed_only = true, .apply = set_log_frames},
     {.name = "--window-snap", .takes_value = true, .windowed_only = true, .apply = set_window_snap},
     {.name = "--show", .takes_value = true, .windowed_only = true, .apply = set_show},
+    {.name = "--op-words", .takes_value = true, .windowed_only = false, .apply = set_op_words},
+    {.name = "--bench", .takes_value = false, .windowed_only = true, .apply = set_bench},
+    {
+        .name = "--bench-frames",
+        .takes_value = true,
+        .windowed_only = true,
+        .apply = set_bench_frames,
+    },
+    {.name = "--warmup", .takes_value = true, .windowed_only = true, .apply = set_warmup},
+    {.name = "--perf-out", .takes_value = true, .windowed_only = true, .apply = set_perf_out},
 });
 
 const FlagDef* find_flag(std::string_view name) {
@@ -253,6 +314,24 @@ std::string_view offscreen_flag(const Flags& flags) {
   return flags.script ? "--script" : "--list-scenes";
 }
 
+/** The bench's own flags need --bench, and --bench owns the frame count and the exit. */
+Applied check_bench(const Flags& flags) {
+  const bool own =
+      flags.perf_out || flags.bench_frames != kDefaultBenchFrames || flags.warmup != kDefaultWarmup;
+
+  if (own && !flags.bench) {
+    return std::unexpected("--bench-frames, --warmup and --perf-out need --bench");
+  }
+
+  if (flags.bench && (flags.frames != 0 || flags.exit_after_ms != 0 || flags.window_snap)) {
+    return std::unexpected(
+        "--bench cannot be used with --frames, --exit-after-ms or --window-snap: it counts its "
+        "own frames and closes the window");
+  }
+
+  return {};
+}
+
 Applied check_conflicts(const Flags& flags) {
   const bool offscreen = flags.headless() || flags.list_scenes;
 
@@ -260,6 +339,8 @@ Applied check_conflicts(const Flags& flags) {
     return std::unexpected(std::format("{} cannot be used with {}", flags.windowed_only.front(),
                                        offscreen_flag(flags)));
   }
+
+  if (auto bench = check_bench(flags); !bench) return bench;
 
   if (flags.scale && !flags.headless() && !flags.list_scenes) {
     return std::unexpected("--scale applies to --snap, --tree and --hit only");

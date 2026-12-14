@@ -40,6 +40,11 @@ A scene is a named change to the initial state, applied before the view runs. Th
 | `--log-frames` | Windowed: one JSON line on stdout per frame drawn. |
 | `--window-snap out.png` | Windowed, for tests: write the first frame as presented, then exit. |
 | `--show early\|late` | Windowed: show the window at creation, or (default) after its first frame (D-42). |
+| `--op-words N` | The op buffer's size in words (at least 64; default 65536). A small one makes the writer flush chunks while it builds the scene; the tree must not change. Headless and windowed. |
+| `--bench` | Windowed: draw forced frames (a static tree draws nothing, D-40), and after `--warmup` + `--bench-frames` of them write `perf.json` (below) and close. |
+| `--bench-frames N` | With `--bench`: the frames that are measured. Default 2000. |
+| `--warmup N` | With `--bench`: frames drawn and thrown away first. Default 300. |
+| `--perf-out FILE` | With `--bench`: write the report there too (it is always printed to stdout as one line). |
 
 A flag that takes a value takes the next argument; a value that starts with `--` is a missing value. A repeated flag: the last one wins. `--flag=value` is not accepted.
 
@@ -49,7 +54,7 @@ A flag that takes a value takes the next argument; a value that starts with `--`
 
 Exit 0 is success. Exit 1 is a failure while running (a font that will not load, a scene the tree refused, a GPU error). Exit 2 is a request the runner cannot honor, found before any work: it prints **one line** to stderr, `<app name>: <message>`, and no output file is created or touched.
 
-Written before the code (D-18). Each is a case in `tools/e2e/hello.test.ts`:
+Written before the code (D-18). Rows 1 to 11 are cases in `tools/e2e/hello.test.ts`; rows 22 and 23 are in `tools/e2e/bench.test.ts`:
 
 | # | Failure | Exit | Message names |
 | --- | --- | --- | --- |
@@ -60,14 +65,24 @@ Written before the code (D-18). Each is a case in `tools/e2e/hello.test.ts`:
 | 5 | `--scale` that is not a number, is not finite, is 0 or negative, or is above 8 | 2 | `--scale` |
 | 6 | An output path (`--snap`, `--tree`, `--window-snap`) that cannot be written: a parent that is a file, a directory, an empty path, or no permission | 2 | the path |
 | 7 | `--snap` and no GPU adapter (`SCX_GPU_ADAPTER=none`) | 2 | `--snap` and the adapter message |
-| 8 | A windowed-only flag (`--frames`, `--exit-after-ms`, `--log-frames`, `--window-snap`, `--show`, `--title`) together with `--snap`, `--tree`, `--hit` or `--list-scenes`; or `--scale` with none of `--snap`, `--tree`, `--hit` and `--list-scenes` | 2 | both flags |
+| 8 | A windowed-only flag (`--frames`, `--exit-after-ms`, `--log-frames`, `--window-snap`, `--show`, `--title`, `--bench` and its flags) together with `--snap`, `--tree`, `--hit` or `--list-scenes`; or `--scale` with none of `--snap`, `--tree`, `--hit` and `--list-scenes` | 2 | both flags |
 | 9 | `--font-dir` that is not a directory | 2 | the path |
 | 10 | `--frames` or `--exit-after-ms` that is not a positive whole number | 2 | the flag |
 | 11 | `--hit` that is not `x,y` (one number, three numbers, text, `nan`, `inf`) | 2 | `--hit` |
+| 22 | `--bench-frames`, `--warmup` or `--perf-out` without `--bench`; `--bench` with `--frames`, `--exit-after-ms` or `--window-snap` (it counts its own frames and closes); `--bench-frames 0`; a `--perf-out` path that cannot be written | 2 | the flags |
+| 23 | `--op-words` that is not a whole number of at least 64 | 2 | `--op-words` |
 
 Not exit 2, and covered elsewhere: a font file missing from a valid directory (1), a scene the decoder refuses (1), a GPU validation error (1). Failure 6 is checked before rendering, by opening the file for append and removing it again when it did not exist. A write that fails later (disk full) is exit 1.
 
 `--tree` and `--hit` alone never create a GPU device, so it works with no adapter.
+
+## Frames: damage, run batching and `--bench` (Phase 1 M5)
+
+**Damage (D-57 Q2).** Every windowed frame compares the scene it painted with the last one (`engine/tree/include/scx/tree/damage.h`) and gets the union of what changed, in device pixels: an instance that was added, removed, changed (a prop, a text, a live slot, a transform or a clip) or moved in draw order counts with its old and its new bounds, a shadow with its blur reach (three sigma), and everything is cut to the viewport and rounded outward. A value that is not a number damages the whole viewport. The first frame, a frame after a resize or an expose, and a frame with a new atlas are whole. Frames are still drawn whole: the damage is reported, not used to clip the draw. A frame whose damage is empty is **not rendered and not presented** (the window was asked for a frame by a batch that drew nothing different, D-40); `--frames`, `--bench` and `--window-snap` force every frame. The trace's `frame` line says it: `{"type":"frame",...,"drawn":true,"damage":[x,y,w,h]}`, or `"drawn":false,"damage":null` for the skipped one; headless snapshots in one run report what changed since the last snapshot. `scx-ops-replay --damage --scale S` prints the damage after each record, with no GPU.
+
+**Run batching.** Paint emits instances in tree order, and a box, its text and the next box alternate between the rect and the glyph pipeline: one draw call per switch. `engine/tree/include/scx/tree/batch.h` regroups them into layers (rects, glyphs, rects...) so that two instances which overlap keep their order and the rest share draw calls. The picture is the same (the bounds are a superset of what the shader writes; `tools/e2e/goldens.test.ts` holds a golden made with batching off). On the 5,000-node scene (a switch per cell, thousands of draw calls before) `work` p95 went from 4.64 ms to 1.56 ms on the RTX 5070 Ti, D3D11.
+
+**`--bench`.** Forced frames on the real window (Fifo, so vsync is in `present`), then one JSON object, the same stages and definitions as stress-daw's perf.json (D-46, D-58 A): `ms` has `frame`, `work` (frame minus acquire and present: layout, paint, damage, record, submit; no JS here), `layout`, `paint`, `damage`, `render`, `acquire`, `record`, `submit` and `present`, each with `count`, `p50`, `p95`, `p99`, `max` and `mean` in milliseconds (nearest rank). `paint` counts nodes visited, culled, emitted and skipped, and glyphs. `allocsPerFrame` counts `operator new` on the frame thread, over all frames and the first and last quarter (D-58 F), when the executable lists `engine/core/alloc/alloc_counter.cc` in its sources (`scx-bench-static` does; without it the field says `"counter":"none"`). `damage.lastFrame` is the damage of the last frame. The 5,000-node scene is `examples/bench-static`; `tools/e2e/bench.test.ts` checks `work` p95 < 2 ms on a release build and writes `artifacts/e2e/bench/`.
 
 ## Startup (D-42, D-55)
 

@@ -29,6 +29,7 @@ enum class Lab : std::uint8_t {
   kRefused,
   kTicker,
   kSpin,
+  kInvisible,
   kCovered,
 };
 
@@ -147,6 +148,16 @@ scx::tree::Element covered() {
       .child(scx::tree::el().key("far").absolute(1000, 0).size(10, 10));
 }
 
+/**
+ * A box whose gap alternates, and it has no children to space: a prop op that draws nothing
+ * different, so the frame it asks for has no damage.
+ */
+scx::tree::Element invisible(int count) {
+  const auto gap = static_cast<float>(count % 2 == 0 ? 0 : 6);
+
+  return body().child(scx::tree::el().key("same").size(100, 40).fill(kBlue).gap(gap));
+}
+
 scx::tree::Element body_for(const State& state, const scx::Cx<State>& cx) {
   const bool second = state.step == 2;
 
@@ -175,6 +186,8 @@ scx::tree::Element body_for(const State& state, const scx::Cx<State>& cx) {
       return body().child(label("count", "count=" + std::to_string(state.count)));
     case Lab::kIds:
       return ids(state.step);
+    case Lab::kInvisible:
+      return invisible(state.count);
     case Lab::kCovered:
       return covered();
     case Lab::kRefused:
@@ -183,6 +196,9 @@ scx::tree::Element body_for(const State& state, const scx::Cx<State>& cx) {
 
   return scx::tree::el();
 }
+
+/** How often the invisible scene changes its token. */
+constexpr scx::Millis kInvisibleMs = 100;
 
 /** Counts up every `delay` milliseconds, for ever. A delay of 0 is always due, so the clock never
  * idles. */
@@ -197,6 +213,8 @@ void start(const State& state, const scx::Cx<State>& cx) {
   if (state.lab == Lab::kTicker) arm(cx, 1000);
 
   if (state.lab == Lab::kSpin) arm(cx, 0);
+
+  if (state.lab == Lab::kInvisible) arm(cx, kInvisibleMs);
 }
 
 scx::tree::Element view(const State& state, const scx::Cx<State>& cx) {
@@ -241,6 +259,7 @@ constexpr CaseName kCases[] = {
     {.name = "ticker", .lab = Lab::kTicker, .last_step = 1},
     {.name = "spin", .lab = Lab::kSpin, .last_step = 1},
     {.name = "covered", .lab = Lab::kCovered, .last_step = 1},
+    {.name = "invisible", .lab = Lab::kInvisible, .last_step = 1},
 };
 
 }  // namespace

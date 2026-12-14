@@ -1,4 +1,4 @@
-#include "stats.h"
+#include "scx/core/stats.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 
 #include "scx/core/nth.h"
 
-namespace scx::stress_daw {
+namespace scx {
 
 namespace {
 
@@ -41,4 +41,4 @@ std::string to_json(const Summary& summary) {
       summary.count, summary.p50, summary.p95, summary.p99, summary.max, summary.mean);
 }
 
-}  // namespace scx::stress_daw
+}  // namespace scx

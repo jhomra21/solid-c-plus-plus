@@ -1,0 +1,6 @@
+add_executable(scx-cards main.cc)
+target_link_libraries(scx-cards PRIVATE scx::runner)
+scx_target_defaults(scx-cards)
+if(WIN32)
+  scx_copy_d3d_runtime(scx-cards)
+endif()

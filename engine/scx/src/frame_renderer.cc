@@ -35,9 +35,10 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
 
   startup::mark("layout_done");
 
-  const gpu::Scene scene = tree::paint(document_->tree(), document_->live_slots(), *font_,
-                                       device_size(spec.width, spec.height, spec.scale), spec.scale,
-                                       spec.clear, {.cull = spec.cull, .stats = &paint_stats_});
+  gpu::Scene scene =
+      tree::paint(document_->tree(), document_->live_slots(), *font_,
+                  device_size(spec.width, spec.height, spec.scale), spec.scale, spec.clear,
+                  {.cull = spec.cull, .stats = &paint_stats_, .scratch = &scratch_});
 
   const auto painted = std::chrono::steady_clock::now();
 
@@ -46,6 +47,24 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   startup::mark("paint_done");
 
   const text::AtlasView atlas = font_->atlas();
+
+  times_.damage_ns = 0;
+  damage_ = {};
+
+  if (spec.track_damage) {
+    damage_.rect = tracker_.compare(scene);
+    times_.damage_ns = nanoseconds_between(painted, std::chrono::steady_clock::now());
+    // A new atlas version may have put other glyphs under the same coordinates: draw then too.
+    damage_.drawn =
+        !damage_.rect.empty() || spec.capture || spec.force || atlas.version != atlas_version_;
+  }
+
+  if (!damage_.drawn) {
+    times_.render_ns = 0;
+    tracker_.keep(std::move(scene));
+
+    return std::optional<gpu::Image>();
+  }
 
   if (atlas.version != atlas_version_) {
     atlas_version_ = atlas.version;
@@ -58,6 +77,12 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   auto rendered = renderer_->render(scene, spec.capture);
 
   times_.render_ns = nanoseconds_between(painted, std::chrono::steady_clock::now());
+
+  if (spec.track_damage && rendered) {
+    tracker_.keep(std::move(scene));
+  } else {
+    tracker_.forget();
+  }
 
   return rendered;
 }

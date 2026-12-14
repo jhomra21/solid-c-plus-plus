@@ -8,6 +8,7 @@
 #include "scx/core/color.h"
 #include "scx/gpu/renderer.h"
 #include "scx/text/font_engine.h"
+#include "scx/tree/damage.h"
 #include "scx/tree/document.h"
 #include "scx/tree/paint.h"
 
@@ -23,6 +24,19 @@ struct FrameSpec {
   bool capture = false;
   /** Skip nodes that are outside the window (D-46). Off draws every node, for comparison. */
   bool cull = true;
+  /**
+   * Compare the frame with the last one (tree/damage.h): last_damage() then says what changed, and
+   * a frame with nothing changed is not rendered or presented. A frame that is captured or forced
+   * is always drawn. Off: every frame is drawn and nothing is compared (no cost).
+   */
+  bool track_damage = false;
+  bool force = false;
+};
+
+/** What the last draw() found: the damage in device pixels, and whether it drew the frame. */
+struct FrameDamage {
+  tree::PixelRect rect;
+  bool drawn = true;
 };
 
 /** Where the last draw() spent its time, in nanoseconds. */
@@ -31,6 +45,8 @@ struct FrameTimes {
   std::int64_t paint_ns = 0;
   /** The atlas upload (when the atlas changed) and the whole of Renderer::render. */
   std::int64_t render_ns = 0;
+  /** Comparing the scene with the last one; zero unless FrameSpec::track_damage. */
+  std::int64_t damage_ns = 0;
 };
 
 /**
@@ -52,6 +68,12 @@ class FrameRenderer {
   /** What paint did in the most recent draw(). */
   const tree::PaintStats& last_paint() const { return paint_stats_; }
 
+  /** The damage of the most recent draw(), and whether the frame was drawn (D-57, Q2). */
+  const FrameDamage& last_damage() const { return damage_; }
+
+  /** The next tracked frame reports the whole viewport: the window was resized or exposed. */
+  void forget_damage() { tracker_.forget(); }
+
  private:
   tree::Document* document_;
   text::FontEngine* font_;
@@ -59,6 +81,9 @@ class FrameRenderer {
   std::uint64_t atlas_version_ = 0;
   FrameTimes times_;
   tree::PaintStats paint_stats_;
+  tree::DamageTracker tracker_;
+  tree::PaintScratch scratch_;
+  FrameDamage damage_;
 };
 
 /** The device size of a logical size: each side rounded to whole pixels, at least one. */

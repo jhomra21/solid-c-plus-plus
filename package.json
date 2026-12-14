@@ -15,6 +15,7 @@
     "test:lint-rules": "bun test tools/lint",
     "test:build": "bun test tools/build",
     "test:e2e": "bun test tools/e2e",
+    "test:asan": "bun tools/build/asan.ts",
     "configure": "bun tools/build/cmake.ts configure",
     "build": "bun tools/build/cmake.ts build",
     "smoke": "bun tools/build/cmake.ts smoke",
@@ -26,6 +27,7 @@
     "bench:compare": "bun tools/bench/compare.ts",
     "bench:js-frames": "bun tools/bench/js-frames.ts",
     "bench:mem-limit": "bun tools/bench/mem-limit.ts",
+    "stall": "bun tools/bench/stall.ts",
     "bench:typecheck": "tsc -p tools/bench",
     "schema": "bun tools/schema/generate.ts",
     "schema:check": "bun tools/schema/generate.ts --check"
