@@ -11,6 +11,8 @@
  *  4. The tolerance helper accepts too much or too little -> its own cases: a one-level change on every pixel passes, three levels on 1% does not.
  *  5. The tapped hello is not the "on" scene -> the after-tap snapshot of tap.json is checked against the golden of --scene on.
  *  6. Run batching (batch.h) changes a picture -> the 5,000-node golden was made with batching off and is checked with it on.
+ *  7. A kept batch is patched or reused and draws another picture than a fresh process would -> hello after its tap, with batching forced on
+ *     (a fill patched, the knob rebuilt) and off, is identical, byte for byte, to a fresh process started in that state.
  *
  * Goldens: tools/e2e/fixtures/{hello,reconcile-lab,bench-static}/. SCX_UPDATE_GOLDENS=1 rewrites them from the hardware adapter.
  */
@@ -95,6 +97,20 @@ describe("[golden] hello, the reconcile lab and the 5,000-node scene against the
       }, TIMEOUT_MS);
     }
   }
+
+  test("[batch-reuse] the picture after the tap, with the batch kept from the frame before, is a fresh process's, batching on and off", async () => {
+    mkdirSync(join("artifacts", "e2e", "hello-script"), { recursive: true });
+
+    for (const mode of ["on", "off"]) {
+      const environment = { ...PRIMARY.environment, SCX_BATCH: mode };
+      const run = await runExecutable("scx-hello", ["--script", join(FIXTURES, "hello-script", "tap.json")], environment);
+      const fresh = join(ARTIFACT_DIR, `batch-${mode}-fresh-on.png`);
+
+      expect(run.code, run.stderr).toBe(0);
+      expect((await runExecutable("scx-hello", ["--scene", "on", "--snap", fresh], environment)).code).toBe(0);
+      expectIdentical(join("artifacts", "e2e", "hello-script", "after.png"), fresh, `tapped hello, batching ${mode}`);
+    }
+  }, TIMEOUT_MS);
 
   test("the picture after the tap of hello-script is the golden of --scene on", async () => {
     mkdirSync(join("artifacts", "e2e", "hello-script"), { recursive: true });

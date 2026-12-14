@@ -18,7 +18,9 @@
 // refused batch left the tree exactly as it was. --damage-check implies --damage and turns on the
 // damage checking mode: a frame whose marks missed a change prints the message and exits 1, and
 // every line also has "damageFull" (the compare of every instance of both frames, which the
-// "damage" must lie inside) and "compare":{"full","marked","runs","items"}, what the compare did.
+// "damage" must lie inside) and "compare":{"full","marked","runs","items","batch"}: what the
+// compare did and how the frame's batch was made (rebuilt, patched, reused). The mode batches
+// every frame that has damage, as the window does, and checks the batch.
 // --tree writes the final tree, laid out at --size.
 
 #include <algorithm>
@@ -154,7 +156,8 @@ class Replay {
         damage_(options.damage),
         check_(options.damage_check),
         hit_(options.hit),
-        retained_(scx::tree::BatchMode::kAuto, options.damage_check) {}
+        retained_(options.damage_check ? scx::tree::BatchMode::kOn : scx::tree::BatchMode::kAuto,
+                  options.damage_check) {}
 
   void run(const Record& record, const std::string& name);
   std::string dump();
@@ -165,6 +168,7 @@ class Replay {
  private:
   std::string hit_json();
   std::string damage_json();
+  std::string_view batch_frame(const scx::tree::PixelRect& rect);
   void run_live(const Record& record, const std::string& name);
   void print(std::string_view body);
 
@@ -200,6 +204,31 @@ std::string Replay::hit_json() {
                      found ? std::to_string(found->id) : std::string("null"));
 }
 
+/** What the window does with a frame that has damage: batch it. Returns how the batch was made. */
+std::string_view Replay::batch_frame(const scx::tree::PixelRect& rect) {
+  using scx::tree::BatchHow;
+
+  if (rect.empty()) return "none";
+  retained_.scene();
+
+  if (std::string problem = retained_.check_scene(); !problem.empty() && failure_.empty()) {
+    failure_ = std::move(problem);
+  }
+
+  switch (retained_.stats().batch_how) {
+    case BatchHow::kNone:
+      return "none";
+    case BatchHow::kRebuilt:
+      return "rebuilt";
+    case BatchHow::kPatched:
+      return "patched";
+    case BatchHow::kReused:
+      return "reused";
+  }
+
+  return "none";
+}
+
 /** The damage of the picture the tree paints now against the last one painted, as JSON. */
 std::string Replay::damage_json() {
   if (!damage_) return {};
@@ -218,6 +247,8 @@ std::string Replay::damage_json() {
     failure_ = std::move(problem);
   }
 
+  const std::string_view batch = check_ ? batch_frame(rect) : "none";
+
   retained_.keep();
 
   const auto json = [](const scx::tree::PixelRect& one) {
@@ -231,8 +262,9 @@ std::string Replay::damage_json() {
   const scx::tree::DamageInfo& info = retained_.damage_info();
 
   return std::format(
-      R"(,"damage":{},"damageFull":{},"compare":{{"full":{},"marked":{},"runs":{},"items":{}}})",
-      json(rect), json(retained_.full_damage()), info.full, info.marked, info.runs, info.compared);
+      R"(,"damage":{},"damageFull":{},"compare":{{"full":{},"marked":{},"runs":{},"items":{},"batch":"{}"}})",
+      json(rect), json(retained_.full_damage()), info.full, info.marked, info.runs, info.compared,
+      batch);
 }
 
 void Replay::print(std::string_view body) {

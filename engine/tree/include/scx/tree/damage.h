@@ -86,6 +86,17 @@ class DamageTracker {
   /** What the last compare() did. */
   const DamageInfo& info() const { return info_; }
 
+  /**
+   * Whether the last compare() found the two frames to have the same instances in the same
+   * places but for those at changed(): every dirty run has a partner of the same length, and each
+   * instance that differs is of the same kind (rect or glyph) as before. False after a full
+   * compare.
+   */
+  bool same_shape() const { return same_shape_; }
+
+  /** The draw positions of the instances that differ, ascending, when same_shape(). Empty: none. */
+  std::span<const std::uint32_t> changed() const { return changed_; }
+
  private:
   struct Incremental;
 
@@ -98,8 +109,12 @@ class DamageTracker {
   PixelRect compare_pairs(const gpu::Scene& previous, const gpu::Scene& scene);
 
   /** The bounds of what differs between two paired dirty runs (before_ and after_ hold their
-   * items). */
-  void add_pair(Bounds& into, const gpu::Scene& previous, const gpu::Scene& scene);
+   * items, `first` is where the run starts in draw order). */
+  void add_pair(Bounds& into, const gpu::Scene& previous, const gpu::Scene& scene,
+                std::uint32_t first);
+
+  /** Updates same_shape_ and changed_ with a pair that starts at draw position `first`. */
+  void note_changes(const gpu::Scene& previous, const gpu::Scene& scene, std::uint32_t first);
 
   // PERF: scratch kept between frames so a steady-state compare allocates nothing (D-58 F).
   std::vector<DrawRef> before_;
@@ -108,6 +123,8 @@ class DamageTracker {
   std::vector<char> added_;
   std::vector<int> trace_;
   std::unique_ptr<Incremental> inc_;
+  std::vector<std::uint32_t> changed_;
+  bool same_shape_ = false;
   DamageInfo info_;
 };
 

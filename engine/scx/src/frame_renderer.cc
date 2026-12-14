@@ -60,6 +60,37 @@ std::expected<void, std::string> FrameRenderer::upload_atlas(const text::AtlasVi
   return renderer_->upload_atlas(atlas.size, atlas.pixels);
 }
 
+std::expected<const gpu::Scene*, std::string> FrameRenderer::checked_scene() {
+  const gpu::Scene& scene = retained_.scene();
+
+  if (std::string problem = retained_.check_scene(); !problem.empty()) {
+    retained_.forget();
+
+    return std::unexpected(std::move(problem));
+  }
+
+  return &scene;
+}
+
+std::expected<void, std::string> FrameRenderer::compare_with_kept(
+    const FrameSpec& spec, const text::AtlasView& atlas,
+    std::chrono::steady_clock::time_point painted) {
+  damage_.rect = retained_.compare();
+  times_.damage_ns = nanoseconds_between(painted, std::chrono::steady_clock::now());
+
+  if (std::string problem = retained_.check(); !problem.empty()) {
+    retained_.forget();
+
+    return std::unexpected(std::move(problem));
+  }
+
+  // A new atlas version may have put other glyphs under the same coordinates: draw then too.
+  damage_.drawn =
+      !damage_.rect.empty() || spec.capture || spec.force || atlas.version != atlas_version_;
+
+  return {};
+}
+
 std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const FrameSpec& spec) {
   startup::mark("frame_begin");
   const auto started = std::chrono::steady_clock::now();
@@ -84,18 +115,9 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   damage_ = {};
 
   if (spec.track_damage) {
-    damage_.rect = retained_.compare();
-    times_.damage_ns = nanoseconds_between(painted, std::chrono::steady_clock::now());
-
-    if (std::string problem = retained_.check(); !problem.empty()) {
-      retained_.forget();
-
-      return std::unexpected(std::move(problem));
+    if (auto compared = compare_with_kept(spec, atlas, painted); !compared) {
+      return std::unexpected(compared.error());
     }
-
-    // A new atlas version may have put other glyphs under the same coordinates: draw then too.
-    damage_.drawn =
-        !damage_.rect.empty() || spec.capture || spec.force || atlas.version != atlas_version_;
   }
 
   if (!damage_.drawn) {
@@ -106,14 +128,16 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   }
 
   // Batching is part of making the scene, so paint_ns counts it, as it always has.
-  const gpu::Scene& scene = retained_.scene();
+  const auto scene = checked_scene();
+
+  if (!scene) return std::unexpected(scene.error());
   const auto rendering = std::chrono::steady_clock::now();
 
   times_.paint_ns += retained_.stats().batch_ns;
 
   if (auto uploaded = upload_atlas(atlas); !uploaded) return std::unexpected(uploaded.error());
 
-  auto rendered = renderer_->render(scene, spec.capture);
+  auto rendered = renderer_->render(**scene, spec.capture);
 
   times_.render_ns = nanoseconds_between(rendering, std::chrono::steady_clock::now());
 

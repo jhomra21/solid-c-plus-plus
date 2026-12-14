@@ -51,6 +51,10 @@ class RetainedPaint {
    */
   std::string check();
 
+  /** The checking mode, after scene(): the batched scene is the tree-order one regrouped (the
+   * check of RunBatcher::verify). Empty when it holds or the mode is off. */
+  std::string check_scene();
+
   /** The full compare of the last check() (the incremental result when the check is off). */
   const PixelRect& full_damage() const { return full_damage_; }
 
@@ -74,6 +78,10 @@ class RetainedPaint {
   std::array<PaintFrame, 2> frames_;
   std::size_t current_ = 0;
   bool has_previous_ = false;
+  /** batched_ is the batch of the kept frame, so it can be reused or patched. */
+  bool batch_kept_ = false;
+  /** scene() ran for the frame just painted. */
+  bool scene_made_ = false;
   gpu::Scene batched_;
   RunBatcher batcher_;
   DamageTracker tracker_;

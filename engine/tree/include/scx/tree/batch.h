@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string>
 #include <vector>
 
 #include "scx/gpu/renderer.h"
@@ -42,6 +44,23 @@ class RunBatcher {
   /** Writes `tree_order` into `out` with its instances grouped in layers and `runs` set. */
   void batch(const gpu::Scene& tree_order, gpu::Scene& out);
 
+  /**
+   * Brings `out`, made by the last batch() of the previous frame, up to date with `tree_order` of
+   * this one, when only the instances at the draw positions in `changed` differ (the same kind at
+   * each, the same count of instances, and so the same index in the lists). A layer stays right for
+   * any bounds inside the ones it was made with, since the pairs that overlap can only get fewer:
+   * each changed instance whose new bounds lie inside its kept ones is copied over its slot. False,
+   * with `out` untouched, when one does not fit; the caller then calls batch().
+   */
+  bool patch(const gpu::Scene& tree_order, std::span<const std::uint32_t> changed, gpu::Scene& out);
+
+  /**
+   * The checking mode: whether `out` is `tree_order` regrouped. Every instance is in the slot the
+   * batcher says, byte for byte, each slot once, and every pair of instances whose bounds overlap
+   * is drawn in tree order. Empty when it holds, else a message. It allocates.
+   */
+  std::string verify(const gpu::Scene& tree_order, const gpu::Scene& out) const;
+
  private:
   struct Item {
     float left = 0;
@@ -49,15 +68,22 @@ class RunBatcher {
     float right = 0;
     float bottom = 0;
     std::uint32_t layer = 0;
-    std::uint32_t index = 0;
+    std::uint32_t index = 0;  // in the tree-order list of its kind
+    std::uint32_t slot = 0;   // in the output list of its kind
     bool glyph = false;
   };
+
+  static_assert(sizeof(Item) == 32);
 
   struct Link {
     std::uint32_t item = 0;
     std::uint32_t next = 0;
   };
 
+  static void fit(Item& item, const gpu::Scene& tree_order);
+  /** Whether `fresh` reaches nothing that `kept` did not (an item that draws nothing reaches none).
+   */
+  static bool within(const Item& fresh, const Item& kept);
   void place(Item& item);
   void insert(const Item& item, std::uint32_t at);
   std::uint32_t floor_layer(const Item& item) const;

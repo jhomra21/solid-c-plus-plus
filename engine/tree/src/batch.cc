@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <limits>
 
 #include "bounds.h"
+#include "draw_items.h"
 #include "scx/core/nth.h"
 
 namespace scx::tree {
@@ -44,29 +46,32 @@ void RunBatcher::gather(const gpu::Scene& tree_order) {
   links_.clear();
 
   for (Item& item : items_) {
-    Bounds bounds;
-
-    if (item.glyph) {
-      add_instance(bounds, nth(tree_order.glyphs, item.index));
-    } else {
-      add_instance(bounds, nth(tree_order.rects, item.index));
-    }
-
-    // A value that is not a number can reach anywhere: it overlaps everything.
-    if (!bounds.valid) bounds.add(0, 0, width_, height_);
-
-    item.left = std::max(bounds.left, 0.0F);
-    item.top = std::max(bounds.top, 0.0F);
-    item.right = std::min(bounds.right, width_);
-    item.bottom = std::min(bounds.bottom, height_);
-
-    // Nothing of it is in the window (or nothing is drawn): it overlaps nothing.
-    if (bounds.empty || item.right <= item.left || item.bottom <= item.top) {
-      item.right = item.left;
-    }
-
+    fit(item, tree_order);
     place(item);
   }
+}
+
+void RunBatcher::fit(Item& item, const gpu::Scene& tree_order) {
+  const auto width = static_cast<float>(tree_order.viewport.width);
+  const auto height = static_cast<float>(tree_order.viewport.height);
+  Bounds bounds;
+
+  if (item.glyph) {
+    add_instance(bounds, nth(tree_order.glyphs, item.index));
+  } else {
+    add_instance(bounds, nth(tree_order.rects, item.index));
+  }
+
+  // A value that is not a number can reach anywhere: it overlaps everything.
+  if (!bounds.valid) bounds.add(0, 0, width, height);
+
+  item.left = std::max(bounds.left, 0.0F);
+  item.top = std::max(bounds.top, 0.0F);
+  item.right = std::min(bounds.right, width);
+  item.bottom = std::min(bounds.bottom, height);
+
+  // Nothing of it is in the window (or nothing is drawn): it overlaps nothing.
+  if (bounds.empty || item.right <= item.left || item.bottom <= item.top) item.right = item.left;
 }
 
 /** The first layer the item may be in: after every earlier item it overlaps. */
@@ -171,15 +176,254 @@ void RunBatcher::scatter(const gpu::Scene& tree_order, gpu::Scene& out) {
   out.glyphs.resize(totals.glyphs);
 
   // Stable: items of one layer keep their tree order.
-  for (const Item& item : items_) {
-    const std::uint32_t slot = nth(counts_, item.layer)++;
+  for (Item& item : items_) {
+    item.slot = nth(counts_, item.layer)++;
 
     if (item.glyph) {
-      nth(out.glyphs, slot) = nth(tree_order.glyphs, item.index);
+      nth(out.glyphs, item.slot) = nth(tree_order.glyphs, item.index);
     } else {
-      nth(out.rects, slot) = nth(tree_order.rects, item.index);
+      nth(out.rects, item.slot) = nth(tree_order.rects, item.index);
     }
   }
+}
+
+bool RunBatcher::within(const Item& fresh, const Item& kept) {
+  if (fresh.right <= fresh.left) return true;
+
+  return kept.right > kept.left && fresh.left >= kept.left && fresh.top >= kept.top &&
+         fresh.right <= kept.right && fresh.bottom <= kept.bottom;
+}
+
+bool RunBatcher::patch(const gpu::Scene& tree_order, std::span<const std::uint32_t> changed,
+                       gpu::Scene& out) {
+  if (static_cast<float>(tree_order.viewport.width) != width_ ||
+      static_cast<float>(tree_order.viewport.height) != height_) {
+    return false;
+  }
+
+  for (const std::uint32_t at : changed) {
+    if (at >= items_.size()) return false;
+    const Item& kept = nth(items_, at);
+    const std::size_t listed = kept.glyph ? tree_order.glyphs.size() : tree_order.rects.size();
+
+    if (kept.index >= listed) return false;
+    Item fresh = kept;
+
+    fit(fresh, tree_order);
+
+    if (!within(fresh, kept)) return false;
+  }
+
+  for (const std::uint32_t at : changed) {
+    const Item& kept = nth(items_, at);
+
+    if (kept.glyph) {
+      nth(out.glyphs, kept.slot) = nth(tree_order.glyphs, kept.index);
+    } else {
+      nth(out.rects, kept.slot) = nth(tree_order.rects, kept.index);
+    }
+  }
+
+  return true;
+}
+
+namespace {
+
+struct Placed {
+  std::uint32_t index = 0;
+  bool glyph = false;
+};
+
+/** What the batcher kept of one instance: where it came from and where it went. */
+struct Kept {
+  std::uint32_t index = 0;
+  std::uint32_t slot = 0;
+  bool glyph = false;
+  float left = 0;
+  float top = 0;
+  float right = 0;
+  float bottom = 0;
+};
+
+/** The tree-order scene's instances in draw order, or all rects then all glyphs without runs. */
+std::vector<Placed> placements(const gpu::Scene& scene) {
+  std::vector<Placed> order;
+
+  if (scene.runs.empty()) {
+    for (std::uint32_t at = 0; at < scene.rects.size(); ++at) order.push_back({.index = at});
+
+    for (std::uint32_t at = 0; at < scene.glyphs.size(); ++at) {
+      order.push_back({.index = at, .glyph = true});
+    }
+
+    return order;
+  }
+
+  for (const gpu::DrawRun& run : scene.runs) {
+    for (std::uint32_t at = 0; at < run.count; ++at) {
+      order.push_back({.index = run.first + at, .glyph = run.kind == gpu::DrawKind::kGlyphs});
+    }
+  }
+
+  return order;
+}
+
+/** The checking mode's walk over a batch: see RunBatcher::verify. */
+class BatchWalk {
+ public:
+  BatchWalk(const gpu::Scene& tree_order, const gpu::Scene& out, const std::vector<Kept>& kept)
+      : tree_order_(&tree_order),
+        out_(&out),
+        kept_(&kept),
+        order_(placements(tree_order)),
+        columns_(cell_count(static_cast<float>(tree_order.viewport.width))),
+        rows_(cell_count(static_cast<float>(tree_order.viewport.height))),
+        cells_(static_cast<std::size_t>(columns_) * rows_),
+        rect_used_(out.rects.size(), 0),
+        glyph_used_(out.glyphs.size(), 0) {
+    const std::vector<Placed> drawn = placements(out);
+
+    drawn_ = drawn.size();
+    rect_at_.assign(out.rects.size(), kNone);
+    glyph_at_.assign(out.glyphs.size(), kNone);
+
+    for (std::uint32_t at = 0; at < drawn.size(); ++at) {
+      const Placed& put = nth(drawn, at);
+
+      nth(put.glyph ? glyph_at_ : rect_at_, put.index) = at;
+    }
+  }
+
+  std::string counts() const {
+    if (order_.size() == kept_->size() && order_.size() == drawn_ &&
+        out_->rects.size() == tree_order_->rects.size() &&
+        out_->glyphs.size() == tree_order_->glyphs.size()) {
+      return {};
+    }
+
+    return std::format("batch check: {} instances in tree order, {} in the batch, {} kept",
+                       order_.size(), drawn_, kept_->size());
+  }
+
+  /** Whether the instance at draw position `at` is in its slot, once. */
+  std::string placed(std::uint32_t at) {
+    const Placed& want = nth(order_, at);
+    const Kept& kept = nth(*kept_, at);
+    const std::size_t slots = want.glyph ? out_->glyphs.size() : out_->rects.size();
+
+    if (kept.index != want.index || kept.glyph != want.glyph || kept.slot >= slots) {
+      return std::format("batch check: draw position {} is kept as another instance or slot", at);
+    }
+
+    const bool same = holds_instance(want, kept);
+
+    char& used = nth(want.glyph ? glyph_used_ : rect_used_, kept.slot);
+    where_.push_back(nth(want.glyph ? glyph_at_ : rect_at_, kept.slot));
+
+    if (same && used == 0) {
+      used = 1;
+
+      return {};
+    }
+
+    return std::format("batch check: the {} at draw position {} is not in its slot {} of the batch",
+                       want.glyph ? "glyph" : "rect", at, kept.slot);
+  }
+
+  /** Whether the instance at `at` is drawn after every earlier one it overlaps. */
+  std::string ordered(std::uint32_t at) {
+    const Kept& item = nth(*kept_, at);
+    const std::uint32_t put = nth(where_, at);
+
+    if (item.right <= item.left) return {};
+
+    for (std::uint32_t row = cell_at(item.top, rows_); row <= cell_at(item.bottom, rows_); ++row) {
+      for (std::uint32_t column = cell_at(item.left, columns_);
+           column <= cell_at(item.right, columns_); ++column) {
+        std::vector<std::uint32_t>& cell =
+            nth(cells_, (static_cast<std::size_t>(row) * columns_) + column);
+
+        for (const std::uint32_t earlier : cell) {
+          if (overlap(nth(*kept_, earlier), item) && nth(where_, earlier) > put) {
+            return std::format(
+                "batch check: draw positions {} and {} overlap and are drawn in the other order",
+                earlier, at);
+          }
+        }
+
+        cell.push_back(at);
+      }
+    }
+
+    return {};
+  }
+
+ private:
+  /** Whether the slot of `kept` in the batch holds the instance `want` of tree order. */
+  bool holds_instance(const Placed& want, const Kept& kept) const {
+    if (want.glyph) {
+      return same_bytes(nth(tree_order_->glyphs, want.index), nth(out_->glyphs, kept.slot));
+    }
+
+    return same_bytes(nth(tree_order_->rects, want.index), nth(out_->rects, kept.slot));
+  }
+
+  static bool overlap(const Kept& a, const Kept& b) {
+    return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  }
+
+  const gpu::Scene* tree_order_;
+  const gpu::Scene* out_;
+  const std::vector<Kept>* kept_;
+  std::vector<Placed> order_;
+  std::size_t drawn_ = 0;
+  std::uint32_t columns_;
+  std::uint32_t rows_;
+  std::vector<std::vector<std::uint32_t>> cells_;
+  std::vector<char> rect_used_;
+  std::vector<char> glyph_used_;
+  std::vector<std::uint32_t> rect_at_;
+  std::vector<std::uint32_t> glyph_at_;
+  std::vector<std::uint32_t> where_;  // draw position in the batch, by tree-order position
+};
+
+}  // namespace
+
+std::string RunBatcher::verify(const gpu::Scene& tree_order, const gpu::Scene& out) const {
+  std::vector<Kept> kept;
+
+  // The bounds are made again here, from the instances, and not taken from what was kept.
+  for (const Item& item : items_) {
+    Item fresh = item;
+
+    if (item.index < (item.glyph ? tree_order.glyphs.size() : tree_order.rects.size())) {
+      fit(fresh, tree_order);
+    }
+
+    const Kept placed{
+        .index = item.index,
+        .slot = item.slot,
+        .glyph = item.glyph,
+        .left = fresh.left,
+        .top = fresh.top,
+        .right = fresh.right,
+        .bottom = fresh.bottom,
+    };
+
+    kept.push_back(placed);
+  }
+
+  BatchWalk walk(tree_order, out, kept);
+
+  if (std::string problem = walk.counts(); !problem.empty()) return problem;
+
+  for (std::uint32_t at = 0; at < kept.size(); ++at) {
+    if (std::string problem = walk.placed(at); !problem.empty()) return problem;
+
+    if (std::string problem = walk.ordered(at); !problem.empty()) return problem;
+  }
+
+  return {};
 }
 
 void RunBatcher::batch(const gpu::Scene& tree_order, gpu::Scene& out) {

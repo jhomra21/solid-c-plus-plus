@@ -9,7 +9,7 @@ namespace scx::tree {
 
 namespace {
 
-/** The deepest node of \`frame\` whose subtree holds the draw position, as words for a message. */
+/** The deepest node of `frame` whose subtree holds the draw position, as words for a message. */
 std::string owner_of(const Tree& tree, const PaintFrame& frame, std::uint32_t position) {
   std::uint32_t owner = 0;
   std::uint32_t narrowest = 0;
@@ -35,7 +35,7 @@ std::string owner_of(const Tree& tree, const PaintFrame& frame, std::uint32_t po
   return std::format("node slot {} key \"{}\"", owner, key != nullptr ? *key : std::string());
 }
 
-/** Moves \`position\` past the dirty runs that start at or before it. */
+/** Moves `position` past the dirty runs that start at or before it. */
 void skip_dirty(const std::vector<DirtyRun>& runs, std::size_t& next, std::size_t& position) {
   while (next < runs.size() && nth(runs, next).first <= position) {
     position = std::max<std::size_t>(position, nth(runs, next).first + nth(runs, next).count);

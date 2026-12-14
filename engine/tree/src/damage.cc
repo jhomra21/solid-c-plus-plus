@@ -218,7 +218,33 @@ PixelRect DamageTracker::compare_full(const PaintFrame* previous_frame, const Pa
   return to_pixels(bounds, scene.viewport);
 }
 
-void DamageTracker::add_pair(Bounds& into, const gpu::Scene& previous, const gpu::Scene& scene) {
+void DamageTracker::note_changes(const gpu::Scene& previous, const gpu::Scene& scene,
+                                 std::uint32_t first) {
+  if (before_.size() != after_.size()) {
+    same_shape_ = false;
+
+    return;
+  }
+
+  for (std::uint32_t at = 0; at < before_.size(); ++at) {
+    const DrawRef was = nth(before_, at);
+    const DrawRef is = nth(after_, at);
+
+    if (same_item(previous, was, scene, is)) continue;
+
+    if (was.glyph != is.glyph) {
+      same_shape_ = false;
+
+      return;
+    }
+
+    changed_.push_back(first + at);
+  }
+}
+
+void DamageTracker::add_pair(Bounds& into, const gpu::Scene& previous, const gpu::Scene& scene,
+                             std::uint32_t first) {
+  if (same_shape_) note_changes(previous, scene, first);
   info_.compared += static_cast<std::uint32_t>(before_.size() + after_.size());
   const auto [head, tail] = common_ends(previous, before_, scene, after_);
   const std::size_t gone = before_.size() - head - tail;
@@ -272,6 +298,8 @@ bool worth_pairing(const gpu::Scene& previous, const std::vector<DirtyRun>& befo
 PixelRect DamageTracker::compare(const PaintFrame* previous_frame, const PaintFrame& current,
                                  const Tree& tree) {
   info_ = {};
+  same_shape_ = false;
+  changed_.clear();
 
   if (previous_frame == nullptr || !marks_cover(tree, *previous_frame, current)) {
     return compare_full(previous_frame, current);
@@ -298,6 +326,8 @@ PixelRect DamageTracker::compare_pairs(const gpu::Scene& previous, const gpu::Sc
   std::size_t i = 0;
   std::size_t j = 0;
 
+  same_shape_ = true;
+
   // Runs with the same number of unmarked instances before them sit in the same gap. A run with
   // no partner was added or removed whole.
   while (i < inc.before.size() || j < inc.after.size()) {
@@ -306,11 +336,13 @@ PixelRect DamageTracker::compare_pairs(const gpu::Scene& previous, const gpu::Sc
     before_.clear();
     after_.clear();
 
+    const std::uint32_t first = j < inc.after.size() ? nth(inc.after, j).first : 0;
+
     if (side != Side::kAfter) dirty_items(previous, nth(inc.before, i++), before_);
 
     if (side != Side::kBefore) dirty_items(scene, nth(inc.after, j++), after_);
 
-    add_pair(bounds, previous, scene);
+    add_pair(bounds, previous, scene, first);
   }
 
   return to_pixels(bounds, scene.viewport);

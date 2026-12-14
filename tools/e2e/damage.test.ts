@@ -52,6 +52,11 @@
  * 28. A run with no partner (a node that exists in one frame only) is missed [slot-reuse] [removal] [outside].
  * 30. The marks are collected and then ignored: every compare is the full one, and nothing is gained -> a one-prop change reports no full
  *     compare and compares only the changed instance of each frame [prop-change], and an idle frame compares nothing [same-value].
+ * 31. BATCH REUSE (every case here batches each frame that has damage and the check verifies the batch: every instance in its slot, overlapping
+ *     ones in tree order): a patched instance that grew past its kept bounds is drawn under what it now covers -> a node that grows past its first
+ *     size is rebuilt, not patched [batch-grow], and one that shrinks or comes back inside the first size is patched [batch-patch].
+ * 32. A frame that drew nothing leaves a batch of an older frame behind, and the next frame patches that -> a change after a frame with no damage
+ *     is rebuilt [batch-stale].
  * 29. A frame whose marks cover most of it is still right: it takes the full compare [cap] [mass-change].
  */
 import { describe, expect, test } from "bun:test";
@@ -79,7 +84,7 @@ const ABSOLUTE = 1;
 
 type Rect = readonly [number, number, number, number];
 
-type Line = { readonly op: string; readonly status?: string; readonly damage: Rect | null; readonly damageFull: Rect | null; readonly compare: { readonly full: boolean; readonly marked: number; readonly runs: number; readonly items: number } };
+type Line = { readonly op: string; readonly status?: string; readonly damage: Rect | null; readonly damageFull: Rect | null; readonly compare: { readonly full: boolean; readonly marked: number; readonly runs: number; readonly items: number; readonly batch: string } };
 
 const WHOLE: Rect = [0, 0, VIEW, VIEW];
 
@@ -197,7 +202,7 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
 
     expectBetween(lines[1]?.damage ?? null, RED, grow(RED, 2));
     // [marks-used] the marks decide it: no full compare, and only the one instance of each frame is compared (the page's 8 are not).
-    expect(lines[1]?.compare, "compare " + JSON.stringify(lines[1]?.compare)).toEqual({ full: false, marked: 1, runs: 2, items: 2 });
+    expect(lines[1]?.compare, "compare " + JSON.stringify(lines[1]?.compare)).toEqual({ full: false, marked: 1, runs: 2, items: 2, batch: "patched" });
     expect(lines[0]?.compare.full).toBe(true);
   }, TIMEOUT_MS);
 
@@ -414,6 +419,27 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
     const edit = change(2, (batch) => batch.setF32(PAGE, Prop.opacity, 0.5));
 
     expectBetween(await lastDamage("mass-change", [baseline(), edit]), [0, 0, 160, 180], WHOLE);
+  }, TIMEOUT_MS);
+
+  test("[batch-patch] [batch-grow] a node that shrinks or comes back inside its first size is patched, and one that grows past it is rebuilt", async () => {
+    const width = (frame: number, value: number): Buffer => change(frame, (batch) => batch.setF32(RED_BOX, Prop.width, value));
+    const lines = await replay("batch-grow", [baseline(), change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0x00ffffff)), width(3, 20), width(4, 40), width(5, 80), width(6, 70)]);
+
+    expect(lines.map((line) => line.compare.batch)).toEqual(["rebuilt", "patched", "patched", "patched", "rebuilt", "patched"]);
+  }, TIMEOUT_MS);
+
+  test("[batch-grow] a node drawn after the label that grows over the label's glyphs is rebuilt, because patched it would be drawn under them", async () => {
+    const add = change(2, (batch) => place(batch.create(LATE, ElementType.view).insert(PAGE, LATE), LATE, 150, 150, 10, 10, 0xffff00ff));
+    const size = (frame: number, left: number, width: number): Buffer => change(frame, (batch) => batch.setF32(LATE, Prop.left, left).setF32(LATE, Prop.width, width));
+    const lines = await replay("batch-grow-over", [baseline(), add, change(3, (batch) => batch.setColor(LATE, Prop.fill, 0x00ffffff)), size(4, 20, 180)]);
+
+    expect(lines.map((line) => line.compare.batch)).toEqual(["rebuilt", "rebuilt", "patched", "rebuilt"]);
+  }, TIMEOUT_MS);
+
+  test("[batch-stale] a change after a frame that had no damage is rebuilt, not patched onto an older batch", async () => {
+    const lines = await replay("batch-stale", [baseline(), change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0xff0000ff)), change(3, (batch) => batch.setColor(RED_BOX, Prop.fill, 0x00ffffff))]);
+
+    expect(lines.map((line) => line.compare.batch)).toEqual(["rebuilt", "none", "rebuilt"]);
   }, TIMEOUT_MS);
 
   test("[text] a changed word damages its glyphs inside the label, not the page", async () => {

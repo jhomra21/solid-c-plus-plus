@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -78,6 +79,14 @@ class FrameRenderer {
   void forget_damage() { retained_.forget(); }
 
  private:
+  /** The damage of the frame just painted against the kept one, and whether to draw it. */
+  std::expected<void, std::string> compare_with_kept(const FrameSpec& spec,
+                                                     const text::AtlasView& atlas,
+                                                     std::chrono::steady_clock::time_point painted);
+
+  /** The scene to draw, after the checking mode has looked at it. */
+  std::expected<const gpu::Scene*, std::string> checked_scene();
+
   /** Uploads the glyph atlas when it changed since the last frame. */
   std::expected<void, std::string> upload_atlas(const text::AtlasView& atlas);
 

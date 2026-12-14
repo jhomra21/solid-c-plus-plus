@@ -42,7 +42,7 @@ class DirtyRuns {
 
   void collect(const Tree& tree, const PaintFrame& previous, const PaintFrame& current);
 
-  /** \`frame\`'s dirty runs, sorted by position and merged where they touch or nest. */
+  /** `frame`'s dirty runs, sorted by position and merged where they touch or nest. */
   void runs_of(const PaintFrame& frame, std::vector<DirtyRun>& out);
 
  private:

@@ -49,17 +49,37 @@ const gpu::Scene& RetainedPaint::scene() {
   const gpu::Scene& order = current().order;
 
   stats_.batched = false;
+  stats_.batch_how = BatchHow::kNone;
   stats_.batch_ns = 0;
+  scene_made_ = true;
   stats_.runs_after = stats_.runs_before;
 
   const bool batch = batch_ == BatchMode::kOn ||
                      (batch_ == BatchMode::kAuto &&
                       batching_pays(stats_.runs_before, order.rects.size() + order.glyphs.size()));
 
-  if (!batch) return order;
+  if (!batch) {
+    batch_kept_ = false;
+
+    return order;
+  }
+
   const auto started = std::chrono::steady_clock::now();
 
-  batcher_.batch(order, batched_);
+  // The kept batch is the one of the kept frame, and the compare says how this frame differs.
+  BatchHow how = BatchHow::kRebuilt;
+
+  if (batch_kept_ && has_previous_ && tracker_.same_shape()) {
+    if (tracker_.changed().empty()) {
+      how = BatchHow::kReused;
+    } else if (batcher_.patch(order, tracker_.changed(), batched_)) {
+      how = BatchHow::kPatched;
+    }
+  }
+
+  if (how == BatchHow::kRebuilt) batcher_.batch(order, batched_);
+  batch_kept_ = true;
+  stats_.batch_how = how;
   stats_.batched = true;
   stats_.runs_after = static_cast<std::uint32_t>(batched_.runs.size());
   stats_.batch_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -69,7 +89,16 @@ const gpu::Scene& RetainedPaint::scene() {
   return batched_;
 }
 
+std::string RetainedPaint::check_scene() {
+  if (checker_ == nullptr || !stats_.batched) return {};
+
+  return batcher_.verify(current().order, batched_);
+}
+
 void RetainedPaint::keep() {
+  // A frame kept without a scene() (nothing to draw) leaves the batch of an older frame behind.
+  if (!scene_made_) batch_kept_ = false;
+  scene_made_ = false;
   has_previous_ = true;
   current_ ^= 1U;
 
@@ -78,6 +107,8 @@ void RetainedPaint::keep() {
 
 void RetainedPaint::forget() {
   has_previous_ = false;
+  batch_kept_ = false;
+  scene_made_ = false;
 
   // Nothing is compared against the next frame, so the marks made so far have no use.
   if (document_ != nullptr) document_->clear_paint_marks();

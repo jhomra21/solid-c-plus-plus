@@ -12,6 +12,10 @@
 
 namespace scx::tree {
 
+/** How the batched scene of a frame was made: from nothing, by changing a few instances of the one
+ * kept from the frame before, or not at all. kNone: the frame was not batched. */
+enum class BatchHow : std::uint8_t { kNone, kRebuilt, kPatched, kReused };
+
 /** What one paint did. Nodes are counted by their own drawing: a fill, a text, or both. */
 struct PaintStats {
   /** Nodes walked, drawn or not; the nodes inside a skipped subtree are not counted. */
@@ -32,6 +36,7 @@ struct PaintStats {
   std::uint32_t runs_after = 0;
   /** Whether the batcher ran this frame (runs_after equals runs_before when it did not). */
   bool batched = false;
+  BatchHow batch_how = BatchHow::kNone;
   /** Time spent in the batcher, zero when it did not run. */
   std::int64_t batch_ns = 0;
 };
