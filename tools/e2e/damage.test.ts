@@ -253,18 +253,26 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
   }, TIMEOUT_MS);
 });
 
-type Frame = { readonly type: string; readonly t?: number; readonly drawn?: boolean; readonly damage?: Rect | null };
+type Frame = { readonly type: string; readonly t?: number; readonly drawn?: boolean; readonly damage?: Rect | null; readonly cause?: string };
 
 function frameLines(path: string): Frame[] {
   // SAFETY: the runner writes these fields on its frame lines (engine/scx/README.md).
   return (readTrace(path) as readonly Frame[]).filter((line) => line.type === "frame");
 }
 
-function drawnCount(stdout: string): number {
-  const stats = stdout.split(/\r?\n/u).find((line) => line.includes('"type":"stats"'));
+type Stats = { readonly frames: number; readonly resized: number; readonly exposed: number };
 
-  // SAFETY: the runner's stats line has a frames count (engine/scx/README.md).
-  return (JSON.parse(stats ?? "{}") as { frames?: number }).frames ?? -1;
+function stats(stdout: string): Stats {
+  const line = stdout.split(/\r?\n/u).find((entry) => entry.includes('"type":"stats"'));
+
+  // SAFETY: the runner's stats line has these counts (engine/scx/README.md).
+  const parsed = JSON.parse(line ?? "{}") as { frames?: number; resized?: number; exposed?: number };
+
+  return { frames: parsed.frames ?? -1, resized: parsed.resized ?? -1, exposed: parsed.exposed ?? -1 };
+}
+
+function drawnCount(stdout: string): number {
+  return stats(stdout).frames;
 }
 
 function rectOf(box: { x: number; y: number; width: number; height: number } | undefined): Rect {
@@ -327,9 +335,16 @@ describe("damage in the real apps", () => {
 
     expect(frames[0]?.drawn).toBe(true);
     expect(frames[0]?.damage).not.toBeNull();
-    // Two at most: the first, and the one the window's own resize to its DPI asks for. None after the first half second.
-    expect(drawnCount(run.stdout)).toBeLessThanOrEqual(3);
-    expect(frames.filter((frame) => (frame.t ?? 0) > 500)).toEqual([]);
+    expect(frames[0]?.cause).toBe("first");
+
+    // No timing: how long the window takes to settle depends on the machine (ASan on a paravirtual Metal device is slow). A frame
+    // after the first needs a reason the OS gave (the Mac exposes a window when it first becomes visible), never a tree change.
+    const later = frames.slice(1);
+    const counts = stats(run.stdout);
+
+    expect(later.filter((frame) => frame.cause === undefined || /invalidate/u.test(frame.cause)), "frames with no OS event behind them").toEqual([]);
+    expect(counts.frames).toBeLessThanOrEqual(1 + counts.resized + counts.exposed);
+    expect(counts.frames).toBeLessThanOrEqual(3);
   }, TIMEOUT_MS);
 
   test("[empty-skip] a batch that draws nothing different asks for a frame, and no frame is drawn", async () => {

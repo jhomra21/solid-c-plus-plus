@@ -1,12 +1,12 @@
 /**
  * End-to-end test of `--bench` and of the 5,000-node scene (Phase 1 M5, D-57 P2): the window draws forced frames, and perf.json says
  * how long the engine's own work took. The criterion: `work` p95 under 2 ms on a release build, windowed, 2,000 frames after 300 of
- * warm-up, with no JS (this scene has none). Debug and sanitizer builds run the same frames and check the report, not the time.
+ * warm-up, with no JS (this scene has none). Debug and sanitizer builds run 50 frames after 10 and check the report, not the time.
  *
  * Ways this can fail, written before the code (D-18), and the check that catches each:
  *
  *  1. The scene is not 5,000 nodes (the number is the criterion) -> perf.json's "nodes" is at least 5000 and paint visited all of them.
- *  2. The bench measures fewer frames than asked, or counts the warm-up -> "measured" is 2000 and each stage's count is 2000.
+ *  2. The bench measures fewer frames than asked, or counts the warm-up -> "measured" is what was asked and each stage's count is the same.
  *  3. A frame is skipped (damage found nothing, D-40) and so not measured -> the bench forces frames: the count says so.
  *  4. "work" includes the wait for the display -> work p95 is far below frame p50 (vsync) and equals frame minus acquire and present.
  *  5. The scene draws one call per box, label and dot (a rect/glyph switch per cell) -> the allocations and the time do not change with
@@ -27,6 +27,12 @@ const DIRECTORY = join("artifacts", "e2e", "bench");
 const TIMEOUT_MS = 180_000;
 const WORK_LIMIT_MS = 2;
 const RELEASE = (process.env["SCX_PRESET"] ?? "").endsWith("release");
+
+// Debug and sanitizer builds draw a short run: 2,300 frames under ASan on a paravirtual Metal device take longer than any sane timeout, and
+// only a release build has a time to check.
+const WARMUP = RELEASE ? 300 : 10;
+
+const MEASURED = RELEASE ? 2000 : 50;
 
 type Summary = { readonly count: number; readonly p50: number; readonly p95: number; readonly p99: number; readonly max: number; readonly mean: number };
 
@@ -62,16 +68,16 @@ function stage(perf: { readonly ms: Record<string, Summary> }, name: string): Su
 
 describe("--bench", () => {
   test(
-    "the 5,000-node scene: 2,000 forced frames after 300, work p95 under 2 ms on a release build",
+    "the 5,000-node scene: forced frames after a warm-up (2,000 after 300 on a release build, 50 after 10 otherwise), work p95 under 2 ms on a release build",
     async () => {
-      const perf = await bench("bench-static", "scx-bench-static", []);
+      const perf = await bench("bench-static", "scx-bench-static", RELEASE ? [] : ["--bench-frames", String(MEASURED), "--warmup", String(WARMUP)]);
       const stages = Object.values(perf.ms);
 
       expect(perf.type).toBe("scx-bench");
       expect(perf.nodes).toBeGreaterThanOrEqual(5000);
-      expect(perf.warmup).toBe(300);
-      expect(perf.measured).toBe(2000);
-      expect(stages.every((stage) => stage.count === 2000)).toBe(true);
+      expect(perf.warmup).toBe(WARMUP);
+      expect(perf.measured).toBe(MEASURED);
+      expect(stages.every((stage) => stage.count === MEASURED)).toBe(true);
       expect(perf.paint["visited"]?.p50).toBeGreaterThanOrEqual(5000);
 
       const work = stage(perf, "work");

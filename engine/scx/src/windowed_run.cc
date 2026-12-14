@@ -5,6 +5,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "app_runtime.h"
 #include "bench.h"
@@ -83,6 +84,7 @@ class WindowedApp final : public platform::FrameHandler {
         break;
       case platform::EventKind::kResized:
         ++resizes_;
+        resized_ = true;
         renderer_->resize(event.metrics.pixels);
         runtime_->set_viewport(&font_, event.metrics.logical_width, event.metrics.logical_height);
         break;
@@ -97,6 +99,7 @@ class WindowedApp final : public platform::FrameHandler {
         break;
       case platform::EventKind::kExposed:
         ++exposes_;
+        exposed_ = true;
         // The window may have lost its picture: the next frame is drawn whole.
         frames_.forget_damage();
         break;
@@ -136,10 +139,10 @@ class WindowedApp final : public platform::FrameHandler {
 
     const FrameDamage& damage = frames_.last_damage();
 
-    runtime_->trace(
-        std::format(R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{},"drawn":{},"damage":{}}})",
-                    runtime_->now_ms(), metrics.pixels.width, metrics.pixels.height, metrics.scale,
-                    damage.drawn, damage_json(damage.rect)));
+    runtime_->trace(std::format(
+        R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{},"drawn":{},"damage":{},"cause":"{}"}})",
+        runtime_->now_ms(), metrics.pixels.width, metrics.pixels.height, metrics.scale,
+        damage.drawn, damage_json(damage.rect), take_cause()));
 
     // Nothing changed on screen: nothing was rendered and nothing is presented.
     if (!damage.drawn) return;
@@ -194,6 +197,28 @@ class WindowedApp final : public platform::FrameHandler {
     if (auto handled = runtime_->input(std::span(&input, 1)); !handled) {
       stop(window, handled.error());
     }
+  }
+
+  /**
+   * Why this frame was asked for: "first" for the first one, else the OS events handled since the
+   * last frame ("resize", "expose", joined with "+"), else "invalidate" (a tree change, a timer or
+   * a requested frame). An idle window has no frame of the last kind.
+   */
+  std::string take_cause() {
+    std::string cause;
+
+    if (!first_traced_) cause = "first";
+
+    if (resized_) cause += cause.empty() ? "resize" : "+resize";
+
+    if (exposed_) cause += cause.empty() ? "expose" : "+expose";
+
+    if (cause.empty()) cause = "invalidate";
+    first_traced_ = true;
+    resized_ = false;
+    exposed_ = false;
+
+    return cause;
   }
 
   void save_window_snap(platform::Window& window, const std::optional<gpu::Image>& drawn) {
@@ -316,6 +341,9 @@ class WindowedApp final : public platform::FrameHandler {
   std::uint32_t frames_drawn_ = 0;
   std::uint32_t resizes_ = 0;
   std::uint32_t exposes_ = 0;
+  bool first_traced_ = false;
+  bool resized_ = false;
+  bool exposed_ = false;
   int exit_code_ = 0;
 };
 
