@@ -51,6 +51,7 @@ async function inherit(command: readonly string[], environment: Environment): Pr
   return child.exited;
 }
 
+/** Configures the preset when its build folder has no cache, then builds the targets. A fresh CI checkout has only the preset it asked for. */
 async function build(preset: string, environment: Environment): Promise<number> {
   const cmake = await findCmake();
 
@@ -85,8 +86,7 @@ async function leakCheckWorks(preset: string, environment: Environment): Promise
 async function leaksTool(): Promise<number> {
   mkdirSync(join("artifacts", "asan"), { recursive: true });
   const environment = await hostEnvironment();
-  const cmake = await findCmake();
-  const built = await inherit([cmake, "--build", join("build", "mac-debug"), "--target", ...TARGETS], environment);
+  const built = await build("mac-debug", environment);
 
   if (built !== 0) return built;
 
