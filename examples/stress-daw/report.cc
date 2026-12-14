@@ -88,14 +88,20 @@ std::string count_json(std::span<const FrameRecord> frames,
 /** What paint did per frame: nodes walked, skipped as off-window, drawn, and glyph instances. */
 std::string paint_json(const Options& options, std::span<const FrameRecord> frames) {
   return std::format(
-      R"({{"cull":{},"visited":{},"culled":{},"emitted":{},"skipped":{},"skippedNodes":{},"glyphs":{}}})",
+      R"({{"cull":{},"visited":{},"culled":{},"emitted":{},"skipped":{},"skippedNodes":{},"glyphs":{},)"
+      R"("runsBefore":{},"runsAfter":{},"batched":{},"batchMs":{}}})",
       options.cull,
       count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.visited); }),
       count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.culled); }),
       count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.emitted); }),
       count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.skipped); }),
       count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.skipped_nodes); }),
-      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.glyphs); }));
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.glyphs); }),
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.runs_before); }),
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.runs_after); }),
+      count_json(frames, [](const FrameRecord& f) { return static_cast<double>(f.batched); }),
+      count_json(frames,
+                 [](const FrameRecord& f) { return static_cast<double>(f.batch_ns) / 1e6; }));
 }
 
 /**

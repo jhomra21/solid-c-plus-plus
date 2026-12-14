@@ -29,6 +29,11 @@ struct BenchFrame {
   std::uint32_t skipped = 0;
   std::uint32_t skipped_nodes = 0;
   std::uint32_t glyphs = 0;
+  /** Draw runs before and after batching, whether the batcher ran (0 or 1), and its time. */
+  std::uint32_t runs_before = 0;
+  std::uint32_t runs_after = 0;
+  std::uint32_t batched = 0;
+  std::int64_t batch_ns = 0;
   /** Calls to operator new on the frame thread during the frame; zero without a counter. */
   std::uint64_t allocs = 0;
 

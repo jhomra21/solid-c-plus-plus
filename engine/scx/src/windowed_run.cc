@@ -241,6 +241,10 @@ class WindowedApp final : public platform::FrameHandler {
         .skipped = paint.skipped,
         .skipped_nodes = paint.skipped_nodes,
         .glyphs = paint.glyphs,
+        .runs_before = paint.runs_before,
+        .runs_after = paint.runs_after,
+        .batched = paint.batched ? 1U : 0U,
+        .batch_ns = paint.batch_ns,
         .allocs = allocs,
     });
 

@@ -1,11 +1,31 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "scx/gpu/renderer.h"
 
 namespace scx::tree {
+
+/** Whether paint runs the batcher: kAuto when it pays (batching_pays), always, or never. */
+enum class BatchMode : std::uint8_t { kAuto, kOn, kOff };
+
+/** A frame with fewer draw runs than this is not batched: its draw calls cost less than the pass.
+ */
+constexpr std::uint32_t kBatchMinRuns = 256;
+
+/** The longest average run (instances per draw run) that is still batched. See the README. */
+constexpr std::uint32_t kBatchMaxRunLength = 4;
+
+/**
+ * The batcher costs about 75 to 150 ns per instance and each draw run it removes saves about 1 us
+ * on Direct3D 11, so it pays when runs are short: many switches for few instances. Both numbers
+ * are known before batching.
+ */
+inline bool batching_pays(std::uint32_t runs, std::size_t instances) {
+  return runs >= kBatchMinRuns && instances <= static_cast<std::size_t>(runs) * kBatchMaxRunLength;
+}
 
 /**
  * Cuts the number of draw calls of a scene without changing its picture. Paint emits instances in

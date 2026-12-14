@@ -4,6 +4,10 @@ add_library(scx::frame ALIAS scx-frame)
 target_include_directories(scx-frame PUBLIC include)
 target_link_libraries(scx-frame PUBLIC scx::core scx::tree scx::gpu scx::text)
 target_compile_features(scx-frame PUBLIC cxx_std_23)
+if(MSVC)
+  # getenv is fine here: SCX_BATCH is read once, when the renderer is made.
+  target_compile_definitions(scx-frame PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 scx_target_defaults(scx-frame)
 
 # The runner behind scx::run: native only, it needs a window layer.

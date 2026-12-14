@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <string_view>
 
 #include "scx/core/startup_trace.h"
 #include "scx/tree/paint.h"
@@ -19,12 +21,30 @@ PixelSize device_size(float width, float height, float scale) {
 
 namespace {
 
+tree::BatchMode batch_mode_from_environment() {
+  const char* named = std::getenv("SCX_BATCH");
+
+  if (named == nullptr) return tree::BatchMode::kAuto;
+  const std::string_view value(named);
+
+  if (value == "on") return tree::BatchMode::kOn;
+
+  return value == "off" ? tree::BatchMode::kOff : tree::BatchMode::kAuto;
+}
+
 std::int64_t nanoseconds_between(std::chrono::steady_clock::time_point from,
                                  std::chrono::steady_clock::time_point to) {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
 }
 
 }  // namespace
+
+FrameRenderer::FrameRenderer(tree::Document* document, text::FontEngine* font,
+                             gpu::Renderer* renderer)
+    : document_(document),
+      font_(font),
+      renderer_(renderer),
+      batch_mode_(batch_mode_from_environment()) {}
 
 std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const FrameSpec& spec) {
   startup::mark("frame_begin");
@@ -35,10 +55,10 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
 
   startup::mark("layout_done");
 
-  gpu::Scene scene =
-      tree::paint(document_->tree(), document_->live_slots(), *font_,
-                  device_size(spec.width, spec.height, spec.scale), spec.scale, spec.clear,
-                  {.cull = spec.cull, .stats = &paint_stats_, .scratch = &scratch_});
+  gpu::Scene scene = tree::paint(
+      document_->tree(), document_->live_slots(), *font_,
+      device_size(spec.width, spec.height, spec.scale), spec.scale, spec.clear,
+      {.cull = spec.cull, .stats = &paint_stats_, .scratch = &scratch_, .batch = batch_mode_});
 
   const auto painted = std::chrono::steady_clock::now();
 

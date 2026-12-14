@@ -33,6 +33,11 @@ struct FrameRecord {
   std::uint32_t skipped = 0;
   std::uint32_t skipped_nodes = 0;
   std::uint32_t glyphs = 0;
+  /** Draw runs before and after batching, whether the batcher ran (0 or 1), and its time. */
+  std::uint32_t runs_before = 0;
+  std::uint32_t runs_after = 0;
+  std::uint32_t batched = 0;
+  std::int64_t batch_ns = 0;
   /** The text cache during the frame: lookups that hit and missed, evictions, atlas resets. */
   std::uint64_t text_hits = 0;
   std::uint64_t text_misses = 0;

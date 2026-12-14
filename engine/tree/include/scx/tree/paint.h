@@ -26,6 +26,13 @@ struct PaintStats {
   /** Instances in the scene. */
   std::uint32_t rects = 0;
   std::uint32_t glyphs = 0;
+  /** Draw runs (rect/glyph switches) in tree order, and in the scene paint returned. */
+  std::uint32_t runs_before = 0;
+  std::uint32_t runs_after = 0;
+  /** Whether the batcher ran this frame (runs_after equals runs_before when it did not). */
+  bool batched = false;
+  /** Time spent in the batcher, zero when it did not run. */
+  std::int64_t batch_ns = 0;
 };
 
 /** What paint keeps between frames, so a steady state allocates only the scene it returns. */
@@ -41,8 +48,9 @@ struct PaintOptions {
   PaintStats* stats = nullptr;
   /** The buffers to reuse (D-58 F); paint makes its own when null. */
   PaintScratch* scratch = nullptr;
-  /** Group the instances to cut draw calls (batch.h). Off keeps the tree order, run by run. */
-  bool batch = true;
+  /** Group the instances to cut draw calls: when (batch.h). Off keeps the tree order, run by run.
+   */
+  BatchMode batch = BatchMode::kAuto;
 };
 
 /**

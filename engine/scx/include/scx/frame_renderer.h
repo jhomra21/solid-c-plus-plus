@@ -50,14 +50,14 @@ struct FrameTimes {
 };
 
 /**
- * Layout, paint, atlas upload and render for one document. Windowed and offscreen frames both go
- * through here, so a snapshot shows what a window shows. The three objects are borrowed and must
- * outlive it.
+ * Layout, paint, atlas upload and render for one document. SCX_BATCH=on or off forces draw-run
+ * batching on or off for every frame, to measure with and without (batch.h); unset it is automatic.
+ * Windowed and offscreen frames both go through here, so a snapshot shows what a window shows. The
+ * three objects are borrowed and must outlive it.
  */
 class FrameRenderer {
  public:
-  FrameRenderer(tree::Document* document, text::FontEngine* font, gpu::Renderer* renderer)
-      : document_(document), font_(font), renderer_(renderer) {}
+  FrameRenderer(tree::Document* document, text::FontEngine* font, gpu::Renderer* renderer);
 
   /** The captured image, or an empty optional when `capture` was off. */
   std::expected<std::optional<gpu::Image>, std::string> draw(const FrameSpec& spec);
@@ -80,6 +80,7 @@ class FrameRenderer {
   gpu::Renderer* renderer_;
   std::uint64_t atlas_version_ = 0;
   FrameTimes times_;
+  tree::BatchMode batch_mode_;
   tree::PaintStats paint_stats_;
   tree::DamageTracker tracker_;
   tree::PaintScratch scratch_;

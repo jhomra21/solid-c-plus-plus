@@ -59,13 +59,19 @@ std::string paint_json(std::span<const BenchFrame> frames) {
   const auto count = [&frames](const Pick& pick) { return summary_json(frames, pick, 1); };
 
   return std::format(
-      R"({{"visited":{},"culled":{},"emitted":{},"skipped":{},"skippedNodes":{},"glyphs":{}}})",
+      R"({{"visited":{},"culled":{},"emitted":{},"skipped":{},"skippedNodes":{},"glyphs":{},)"
+      R"("runsBefore":{},"runsAfter":{},"batched":{},"batchMs":{}}})",
       count([](const BenchFrame& f) { return static_cast<double>(f.visited); }),
       count([](const BenchFrame& f) { return static_cast<double>(f.culled); }),
       count([](const BenchFrame& f) { return static_cast<double>(f.emitted); }),
       count([](const BenchFrame& f) { return static_cast<double>(f.skipped); }),
       count([](const BenchFrame& f) { return static_cast<double>(f.skipped_nodes); }),
-      count([](const BenchFrame& f) { return static_cast<double>(f.glyphs); }));
+      count([](const BenchFrame& f) { return static_cast<double>(f.glyphs); }),
+      count([](const BenchFrame& f) { return static_cast<double>(f.runs_before); }),
+      count([](const BenchFrame& f) { return static_cast<double>(f.runs_after); }),
+      count([](const BenchFrame& f) { return static_cast<double>(f.batched); }),
+      summary_json(
+          frames, [](const BenchFrame& f) { return static_cast<double>(f.batch_ns); }, kNsPerMs));
 }
 
 /** The same shape as stress-daw's allocsPerFrame: all frames, and the first and last quarter. */

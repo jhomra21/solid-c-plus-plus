@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -955,11 +956,33 @@ gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font
     options.stats->glyphs = static_cast<std::uint32_t>(scene.glyphs.size());
   }
 
-  if (!options.batch) return std::move(scene);
+  const auto runs = static_cast<std::uint32_t>(scene.runs.size());
+
+  const bool run_batcher = options.batch == BatchMode::kOn ||
+                           (options.batch == BatchMode::kAuto &&
+                            batching_pays(runs, scene.rects.size() + scene.glyphs.size()));
+
+  if (options.stats != nullptr) {
+    options.stats->runs_before = runs;
+    options.stats->runs_after = runs;
+    options.stats->batched = false;
+    options.stats->batch_ns = 0;
+  }
+
+  if (!run_batcher) return std::move(scene);
 
   gpu::Scene batched;
+  const auto started = std::chrono::steady_clock::now();
 
   scratch.batcher.batch(scene, batched);
+
+  if (options.stats != nullptr) {
+    options.stats->batched = true;
+    options.stats->runs_after = static_cast<std::uint32_t>(batched.runs.size());
+    options.stats->batch_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                  std::chrono::steady_clock::now() - started)
+                                  .count();
+  }
 
   return batched;
 }

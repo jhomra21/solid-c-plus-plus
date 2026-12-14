@@ -233,6 +233,10 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   record.skipped = painted.skipped;
   record.skipped_nodes = painted.skipped_nodes;
   record.glyphs = painted.glyphs;
+  record.runs_before = painted.runs_before;
+  record.runs_after = painted.runs_after;
+  record.batched = painted.batched ? 1U : 0U;
+  record.batch_ns = painted.batch_ns;
   record.text_hits = text_after.hits - text_before.hits;
   record.text_misses = text_after.misses - text_before.misses;
   record.text_evictions = text_after.evictions - text_before.evictions;
