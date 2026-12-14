@@ -97,6 +97,7 @@ describe("[golden] hello, the reconcile lab and the 5,000-node scene against the
   }
 
   test("the picture after the tap of hello-script is the golden of --scene on", async () => {
+    mkdirSync(join("artifacts", "e2e", "hello-script"), { recursive: true });
     const run = await runExecutable("scx-hello", ["--script", join(FIXTURES, "hello-script", "tap.json")], PRIMARY.environment);
 
     expect(run.code, run.stderr).toBe(0);

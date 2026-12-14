@@ -47,7 +47,6 @@
 
 namespace {
 
-constexpr std::uint32_t kKindApply = 0;
 constexpr std::uint32_t kKindFlush = 1;
 constexpr std::uint32_t kKindLive = 2;
 

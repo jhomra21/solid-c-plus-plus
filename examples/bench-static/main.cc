@@ -9,11 +9,13 @@
 namespace {
 
 /**
- * A static scene of 5,081 nodes for the frame-time criterion of D-57 (P2): a grid of 40 rows of
- * 42 cells, each cell a bordered box with a number and a dot, with a few gradients, shadows,
+ * A static scene of 5,431 nodes for the frame-time criterion of D-57 (P2): a grid of 30 rows of
+ * 36 cells, each cell a bordered box with a number and three dots, with a few gradients, shadows,
  * clips and transforms among them. Nothing in it changes, so a window shows it once; `--bench`
- * forces a redraw of every frame and tools/e2e/bench-static.test.ts checks that the `work` stage
- * stays under 2 ms at the 95th percentile. Everything is inside the window, so culling skips none.
+ * forces a redraw of every frame and tools/e2e/bench.test.ts checks that the `work` stage
+ * stays under 2 ms at the 95th percentile. The scene is 936 by 660 points so that it fits the
+ * small displays of CI runners: a window larger than the display is cut down, and culling would
+ * then skip the nodes outside it.
  */
 constexpr scx::Color kPage = scx::unpack_rgba8(0x14161aff);
 constexpr scx::Color kCell = scx::unpack_rgba8(0x23262eff);
@@ -24,16 +26,16 @@ constexpr scx::Color kDot = scx::unpack_rgba8(0x3b82f6ff);
 constexpr scx::Color kDotTo = scx::unpack_rgba8(0x22c55eff);
 constexpr scx::Color kShadow = scx::unpack_rgba8(0x000000b3);
 
-constexpr int kRows = 40;
-constexpr int kColumns = 42;
-constexpr float kCellWidth = 38;
-constexpr float kRowHeight = 24;
+constexpr int kRows = 30;
+constexpr int kColumns = 36;
+constexpr float kCellWidth = 26;
+constexpr float kRowHeight = 22;
 constexpr float kWidth = kCellWidth * kColumns;
 constexpr float kHeight = kRowHeight * kRows;
-constexpr float kBoxWidth = 36;
-constexpr float kBoxHeight = 22;
-constexpr float kLabelSize = 10;
-constexpr float kDotSize = 6;
+constexpr float kBoxWidth = 24;
+constexpr float kBoxHeight = 20;
+constexpr float kLabelSize = 9;
+constexpr float kDotSize = 4;
 constexpr std::uint32_t kFontWeight = 600;
 
 struct State {};
@@ -46,21 +48,26 @@ scx::tree::Element cell(int row, int column) {
   auto label = scx::tree::text(std::format("{}", index % 1000))
                    .font_size(kLabelSize)
                    .font_weight(kFontWeight)
-                   .line_height(12)
+                   .line_height(11)
                    .color(kText);
 
-  auto dot = scx::tree::el().size(kDotSize, kDotSize).radius(kDotSize / 2).absolute(28, 3);
+  const auto dot = [index](float y) {
+    auto made = scx::tree::el().size(kDotSize, kDotSize).radius(kDotSize / 2).absolute(17, y);
 
-  dot = index % 5 == 0 ? std::move(dot).gradient(kDotTo, 90).fill(kDot) : std::move(dot).fill(kDot);
+    return index % 5 == 0 ? std::move(made).gradient(kDotTo, 90).fill(kDot)
+                          : std::move(made).fill(kDot);
+  };
 
   auto box = scx::tree::el()
                  .size(kBoxWidth, kBoxHeight)
-                 .padding(3)
-                 .radius(4)
+                 .padding(2)
+                 .radius(3)
                  .fill(alt ? kCellAlt : kCell)
                  .border(1, kEdge)
                  .child(std::move(label))
-                 .child(std::move(dot));
+                 .child(dot(3))
+                 .child(dot(8))
+                 .child(dot(13));
 
   if (index % 97 == 0) box = std::move(box).shadow(0, 2, 6, 0, kShadow);
 
