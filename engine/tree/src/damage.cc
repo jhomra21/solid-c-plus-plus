@@ -191,6 +191,8 @@ PixelRect DamageTracker::compare_full(const PaintFrame* previous_frame, const Pa
 
   if (previous_frame == nullptr || scene.viewport != previous_frame->order.viewport ||
       !same_bytes(scene.clear, previous_frame->order.clear)) {
+    info_.whole = true;
+
     return whole(scene.viewport);
   }
 

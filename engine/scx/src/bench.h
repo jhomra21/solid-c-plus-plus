@@ -14,6 +14,8 @@ namespace scx::detail {
 struct BenchFrame {
   /** From before the layout to after the render call, which is after present. */
   std::int64_t frame_ns = 0;
+  /** Writing and applying the frame's edit (--bench-touch, --bench-move); inside frame_ns. */
+  std::int64_t apply_ns = 0;
   std::int64_t layout_ns = 0;
   std::int64_t paint_ns = 0;
   std::int64_t damage_ns = 0;
@@ -34,6 +36,12 @@ struct BenchFrame {
   std::uint32_t runs_after = 0;
   std::uint32_t batched = 0;
   std::int64_t batch_ns = 0;
+  /** How the compare went (DamageMode), the slots the tree marked and the instances it compared. */
+  std::uint32_t damage_mode = 0;
+  std::uint32_t marked = 0;
+  std::uint32_t compared = 0;
+  /** How the batch was made (tree::BatchHow as a number; 0 when the frame was not batched). */
+  std::uint32_t batch_how = 0;
   /** Calls to operator new on the frame thread during the frame; zero without a counter. */
   std::uint64_t allocs = 0;
 
@@ -44,6 +52,10 @@ struct BenchFrame {
   std::int64_t work_ns() const { return frame_ns - acquire_ns - present_ns; }
 };
 
+/** How a frame's damage was found: from the marks, by comparing everything, or nothing to compare
+ * against. */
+enum class DamageMode : std::uint8_t { kIncremental, kFull, kWhole };
+
 /** What perf.json says about the run besides the frames. */
 struct BenchMeta {
   std::string app;
@@ -53,6 +65,13 @@ struct BenchMeta {
   PixelSize pixels;
   float scale = 1;
   bool allocations_counted = false;
+  /** The damage checking mode was on: the times are not the engine's. */
+  bool check = false;
+  /** What each frame's edit was ("none", "touch", "move" or "cold"), N, and the nodes it changed.
+   */
+  std::string edit = "none";
+  std::uint32_t edit_count = 0;
+  std::uint32_t edit_targets = 0;
   /** The damage of the last frame, and how many of the measured frames it was not empty for. */
   tree::PixelRect last_damage;
 };

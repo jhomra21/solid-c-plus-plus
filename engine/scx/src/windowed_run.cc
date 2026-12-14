@@ -9,6 +9,7 @@
 
 #include "app_runtime.h"
 #include "bench.h"
+#include "bench_edit.h"
 #include "runner.h"
 #include "scx/core/alloc_counter.h"
 #include "scx/core/startup_trace.h"
@@ -28,6 +29,45 @@ std::int64_t unix_milliseconds() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
 }
 
+std::int64_t nanoseconds_since(std::chrono::steady_clock::time_point started) {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -
+                                                              started)
+      .count();
+}
+
+BenchEditMode edit_mode(const Flags& flags) {
+  if (flags.bench_touch != 0) return BenchEditMode::kTouch;
+
+  if (flags.bench_move != 0) return BenchEditMode::kMove;
+
+  return flags.bench_cold ? BenchEditMode::kCold : BenchEditMode::kNone;
+}
+
+std::uint32_t edit_count(const Flags& flags) {
+  return flags.bench_touch != 0 ? flags.bench_touch : flags.bench_move;
+}
+
+const char* edit_name(BenchEditMode mode) {
+  switch (mode) {
+    case BenchEditMode::kTouch:
+      return "touch";
+    case BenchEditMode::kMove:
+      return "move";
+    case BenchEditMode::kCold:
+      return "cold";
+    case BenchEditMode::kNone:
+      break;
+  }
+
+  return "none";
+}
+
+std::uint32_t damage_mode(const tree::DamageInfo& info) {
+  if (info.whole) return static_cast<std::uint32_t>(DamageMode::kWhole);
+
+  return static_cast<std::uint32_t>(info.full ? DamageMode::kFull : DamageMode::kIncremental);
+}
+
 /** The windowed frame loop: draws on demand (D-40) and shows the window after its first frame
  * (D-42). */
 class WindowedApp final : public platform::FrameHandler {
@@ -41,6 +81,7 @@ class WindowedApp final : public platform::FrameHandler {
         document_(flags_.op_words != 0 ? flags_.op_words : tree::kDefaultOpWords),
         frames_(&document_, &font_, renderer_.get()) {
     if (flags_.bench) bench_.emplace(flags_.warmup, flags_.bench_frames);
+    edit_ = BenchEdit(edit_mode(flags_), edit_count(flags_));
   }
 
   /** Mounts the app and wires tree changes to the window. False, with the reason, on failure. */
@@ -113,6 +154,13 @@ class WindowedApp final : public platform::FrameHandler {
     const AllocationCounter counter = allocation_counter();
     const std::uint64_t allocs_before = counter != nullptr ? counter() : 0;
     const auto begun = std::chrono::steady_clock::now();
+
+    // The bench's edit is part of the frame: apply, marks and what they save all land in `work`.
+    if (const std::string refused = edit_frame(); !refused.empty()) {
+      stop(window, refused);
+
+      return;
+    }
 
     auto drawn = frames_.draw({
         .width = metrics.logical_width,
@@ -243,6 +291,18 @@ class WindowedApp final : public platform::FrameHandler {
     }
   }
 
+  /** Writes the edit of --bench-touch and --bench-move, or drops the kept frame for --bench-cold.
+   */
+  std::string edit_frame() {
+    if (edit_.mode() == BenchEditMode::kCold) frames_.forget_damage();
+    const auto started = std::chrono::steady_clock::now();
+    std::string refused = edit_.apply(document_);
+
+    apply_ns_ = nanoseconds_since(started);
+
+    return refused;
+  }
+
   /** Records a bench frame, asks for the next one, and writes perf.json after the last. */
   void bench_frame(platform::Window& window, std::int64_t frame_ns, std::uint64_t allocs) {
     if (!bench_) return;
@@ -252,6 +312,7 @@ class WindowedApp final : public platform::FrameHandler {
 
     bench_->add({
         .frame_ns = frame_ns,
+        .apply_ns = apply_ns_,
         .layout_ns = times.layout_ns,
         .paint_ns = times.paint_ns,
         .damage_ns = times.damage_ns,
@@ -270,6 +331,10 @@ class WindowedApp final : public platform::FrameHandler {
         .runs_after = paint.runs_after,
         .batched = paint.batched ? 1U : 0U,
         .batch_ns = paint.batch_ns,
+        .damage_mode = damage_mode(frames_.last_damage_info()),
+        .marked = frames_.last_damage_info().marked,
+        .compared = frames_.last_damage_info().compared,
+        .batch_how = static_cast<std::uint32_t>(paint.batch_how),
         .allocs = allocs,
     });
 
@@ -295,6 +360,10 @@ class WindowedApp final : public platform::FrameHandler {
         .pixels = metrics.pixels,
         .scale = metrics.scale,
         .allocations_counted = allocation_counter() != nullptr,
+        .check = frames_.checking(),
+        .edit = edit_name(edit_.mode()),
+        .edit_count = edit_.count(),
+        .edit_targets = edit_.targets(),
         .last_damage = frames_.last_damage().rect,
     });
 
@@ -337,6 +406,8 @@ class WindowedApp final : public platform::FrameHandler {
   std::unique_ptr<Runtime> runtime_;
   FrameRenderer frames_;
   std::optional<Bench> bench_;
+  BenchEdit edit_{BenchEditMode::kNone, 0};
+  std::int64_t apply_ns_ = 0;
   std::optional<Clock::time_point> exit_at_;
   std::uint32_t frames_drawn_ = 0;
   std::uint32_t resizes_ = 0;

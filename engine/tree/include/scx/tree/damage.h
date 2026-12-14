@@ -34,6 +34,9 @@ struct DrawRef {
 struct DamageInfo {
   /** The full compare ran (or there was nothing to compare against). */
   bool full = false;
+  /** There was nothing to compare against, or the viewport or clear color differed: the whole
+   * viewport. */
+  bool whole = false;
   /** Slots the tree marked since the last kept frame. */
   std::uint32_t marked = 0;
   /** Dirty runs in the frame just painted. */

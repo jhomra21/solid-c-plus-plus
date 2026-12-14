@@ -19,6 +19,18 @@
  * 10. The damage checking mode (it allocates and reads every instance) slows the timed run and fills the allocation count -> the measured run sets
  *     SCX_DAMAGE_CHECK=0, and a separate short run of the same scene has it on, so the 5,000-node scene is also checked for a missed mark.
  *
+ * Added with the incremental damage and the batch reuse (plans/phase-1-m5-incremental-damage.md, sections 5 and 6). After them a forced frame
+ * of the static scene compares nothing and reuses its batch, so the 2 ms gate alone would no longer see a slow compare or a slow batcher:
+ * 11. The static run stops measuring the compare -> perf.json says what it did: every frame incremental, no instance marked or compared, the batch reused.
+ * 12. --bench-touch N changes N fills before each frame, and the compare or the patch silently becomes a full one -> the touched frames are
+ *     incremental, N marked, a few instances compared (not the scene), and the batch patched. Gated like static: work p95 under 2 ms on release.
+ * 13. --bench-move N (a translate: the bounds change, so the batch is rebuilt) and --bench-cold (every frame a first one) are reported
+ *     with no limit: the batch is rebuilt in every frame of both, and cold compares nothing against a kept frame (damage mode "whole").
+ * 14. Every drawing node touched at once (--bench-touch with more than there are) runs and reports, with no limit.
+ * 15. The checking mode makes a measured run slower and its allocations wrong -> perf.json says "check": false for the measured runs, and the
+ *     checked ones are separate short runs of every mode.
+ * 16. The edit flags are used wrongly (without --bench, N of 0, two at once, with --script) -> usage errors, exit 2.
+ *
  * Artifact: artifacts/e2e/bench/bench-static-perf.json (the whole report, every stage with p50, p95, p99, max).
  */
 import { describe, expect, test } from "bun:test";
@@ -35,6 +47,9 @@ const WORK_LIMIT_MS = 2;
 const ALLOCS_BEFORE_KEPT_FRAMES = 47;
 const RELEASE = (process.env["SCX_PRESET"] ?? "").endsWith("release");
 
+// What a frame of --bench-touch 64 costs in operator new: the batch the 64 ops are written into and applied from.
+const ALLOCS_TOUCH = 300;
+
 // Debug and sanitizer builds draw a short run: 2,300 frames under ASan on a paravirtual Metal device take longer than any sane timeout, and
 // only a release build has a time to check.
 const WARMUP = RELEASE ? 300 : 10;
@@ -49,9 +64,16 @@ type Perf = {
   readonly warmup: number;
   readonly measured: number;
   readonly ms: Readonly<Record<string, Summary>>;
-  readonly paint: Readonly<Record<string, Summary>>;
+  readonly paint: Readonly<Record<string, Summary>> & { readonly batch: { readonly reused: number; readonly patched: number; readonly rebuilt: number } };
   readonly allocsPerFrame: { readonly counter: string; readonly firstQuarter?: Summary; readonly lastQuarter?: Summary };
-  readonly damage: { readonly lastFrame: readonly number[] };
+  readonly damage: {
+    readonly lastFrame: readonly number[];
+    readonly mode: { readonly incremental: number; readonly full: number; readonly whole: number };
+    readonly marked: Summary;
+    readonly comparedItems: Summary;
+    readonly check: boolean;
+  };
+  readonly edit: { readonly mode: string; readonly count: number; readonly targets: number };
 };
 
 async function bench(name: string, executable: string, extra: readonly string[], check = false): Promise<Perf> {
@@ -76,12 +98,17 @@ function stage(perf: { readonly ms: Record<string, Summary> }, name: string): Su
 }
 
 /** F: a steady-state frame allocates the same every time, and no more than before the frames were kept. */
-function expectSteadyAllocations(perf: Perf): void {
+function expectSteadyAllocations(perf: Perf, limit = ALLOCS_BEFORE_KEPT_FRAMES): void {
   const { counter, firstQuarter, lastQuarter } = perf.allocsPerFrame;
 
   expect(counter).toContain("operator new");
   expect(lastQuarter?.p50 ?? Infinity).toBeLessThanOrEqual(firstQuarter?.p50 ?? 0);
-  expect(lastQuarter?.p50 ?? Infinity).toBeLessThanOrEqual(ALLOCS_BEFORE_KEPT_FRAMES);
+  expect(lastQuarter?.p50 ?? Infinity).toBeLessThanOrEqual(limit);
+}
+
+/** The frame counts of a run: the defaults on a release build, a short run otherwise. */
+function frames(): string[] {
+  return RELEASE ? [] : ["--bench-frames", String(MEASURED), "--warmup", String(WARMUP)];
 }
 
 describe("--bench", () => {
@@ -110,6 +137,14 @@ describe("--bench", () => {
       expectSteadyAllocations(perf);
       expect(perf.damage.lastFrame).toEqual([0, 0, 0, 0]);
 
+      // [11] nothing changed: nothing is marked or compared, and the batch of the frame before is drawn again.
+      expect(perf.damage.mode.incremental).toBe(1);
+      expect(perf.damage.marked.max).toBe(0);
+      expect(perf.damage.comparedItems.max).toBe(0);
+      expect(perf.paint.batch.reused).toBe(1);
+      expect(perf.damage.check).toBe(false);
+      expect(perf.edit.mode).toBe("none");
+
       console.log(`bench-static ${RELEASE ? "release" : "non-release"}: ${perf.nodes} nodes, work p50 ${work.p50} p95 ${work.p95} p99 ${work.p99} max ${work.max} ms`);
 
       if (RELEASE) expect(work.p95).toBeLessThan(WORK_LIMIT_MS);
@@ -118,12 +153,73 @@ describe("--bench", () => {
   );
 
   test(
-    "the 5,000-node scene with the damage checking mode on: 50 forced frames after 10 are checked for a missed mark, in every build",
+    "the 5,000-node scene with the damage checking mode on: 50 forced frames after 10 of every mode are checked for a missed mark, in every build",
     async () => {
-      const perf = await bench("bench-static-check", "scx-bench-static", ["--bench-frames", "50", "--warmup", "10"], true);
+      for (const [name, flags] of [["static", []], ["touch", ["--bench-touch", "64"]], ["move", ["--bench-move", "64"]], ["cold", ["--bench-cold"]]] as const) {
+        const perf = await bench("bench-static-check-" + name, "scx-bench-static", ["--bench-frames", "50", "--warmup", "10", ...flags], true);
 
-      expect(perf.measured).toBe(50);
-      expect(perf.damage.lastFrame).toEqual([0, 0, 0, 0]);
+        expect(perf.measured, name).toBe(50);
+        expect(perf.damage.check, name).toBe(true);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "--bench-touch 64: 64 fills change before every frame; incremental, patched and gated like the static run (work p95 under 2 ms on a release build)",
+    async () => {
+      const perf = await bench("bench-touch", "scx-bench-static", [...frames(), "--bench-touch", "64"]);
+      const work = stage(perf, "work");
+
+      expect(perf.edit).toEqual({ mode: "touch", count: 64, targets: 64 });
+      expect(perf.damage.mode.incremental).toBe(1);
+      expect(perf.damage.marked.p50).toBe(64);
+      expect(perf.damage.comparedItems.p50).toBeGreaterThanOrEqual(64);
+      expect(perf.damage.comparedItems.max).toBeLessThan(1000);
+      expect(perf.paint.batch.patched).toBe(1);
+      expect(perf.damage.check).toBe(false);
+      expect(stage(perf, "apply").p50).toBeGreaterThan(0);
+      expectSteadyAllocations(perf, ALLOCS_TOUCH);
+
+      console.log(`bench-touch ${RELEASE ? "release" : "non-release"}: work p50 ${work.p50} p95 ${work.p95} p99 ${work.p99} max ${work.max} ms, damage p95 ${stage(perf, "damage").p95} ms`);
+
+      if (RELEASE) expect(work.p95).toBeLessThan(WORK_LIMIT_MS);
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "--bench-move 64 and --bench-cold: reported, no limit; the batch is rebuilt every frame, and cold compares against nothing",
+    async () => {
+      const move = await bench("bench-move", "scx-bench-static", [...frames(), "--bench-move", "64"]);
+      const cold = await bench("bench-cold", "scx-bench-static", [...frames(), "--bench-cold"]);
+
+      expect(move.edit).toEqual({ mode: "move", count: 64, targets: 64 });
+      expect(move.damage.marked.p50).toBe(64);
+      expect(move.paint.batch.rebuilt).toBe(1);
+      expect(cold.edit.mode).toBe("cold");
+      expect(cold.damage.mode.whole).toBe(1);
+      expect(cold.paint.batch.rebuilt).toBe(1);
+
+      for (const [name, perf] of [["move", move], ["cold", cold]] as const) {
+        const work = stage(perf, "work");
+
+        console.log(`bench-${name} ${RELEASE ? "release" : "non-release"}: work p50 ${work.p50} p95 ${work.p95} p99 ${work.p99} max ${work.max} ms, damage p95 ${stage(perf, "damage").p95} ms, batch p95 ${perf.paint["batchMs"]?.p95} ms`);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "--bench-touch with more nodes than the scene has touches every drawing node: reported, no limit",
+    async () => {
+      const perf = await bench("bench-touch-all", "scx-bench-static", [...frames(), "--bench-touch", "100000"]);
+      const work = stage(perf, "work");
+
+      expect(perf.edit.targets).toBeGreaterThan(1000);
+      expect(perf.edit.targets).toBeLessThan(perf.edit.count);
+
+      console.log(`bench-touch-all ${RELEASE ? "release" : "non-release"}: ${perf.edit.targets} nodes, work p50 ${work.p50} p95 ${work.p95} p99 ${work.p99} max ${work.max} ms, damage p95 ${stage(perf, "damage").p95} ms`);
     },
     TIMEOUT_MS,
   );
@@ -141,7 +237,7 @@ describe("--bench", () => {
   );
 
   test("bench flags used wrongly are usage errors", async () => {
-    for (const flags of [["--bench-frames", "5"], ["--bench", "--snap", join(DIRECTORY, "x.png")], ["--bench", "--frames", "5"], ["--bench", "--bench-frames", "0"], ["--op-words", "63", "--tree", join(DIRECTORY, "x.json")], ["--op-words", "many", "--tree", join(DIRECTORY, "x.json")], ["--bench", "--perf-out", DIRECTORY]]) {
+    for (const flags of [["--bench-frames", "5"], ["--bench", "--snap", join(DIRECTORY, "x.png")], ["--bench", "--frames", "5"], ["--bench", "--bench-frames", "0"], ["--op-words", "63", "--tree", join(DIRECTORY, "x.json")], ["--op-words", "many", "--tree", join(DIRECTORY, "x.json")], ["--bench", "--perf-out", DIRECTORY], ["--bench-touch", "5"], ["--bench", "--bench-touch", "0"], ["--bench", "--bench-move", "x"], ["--bench", "--bench-touch", "5", "--bench-move", "5"], ["--bench", "--bench-cold", "--bench-touch", "5"], ["--script", join("tools", "e2e", "fixtures", "hello-script", "tap.json"), "--bench", "--bench-touch", "5"]]) {
       const run = await runExecutable("scx-hello", flags, PRIMARY.environment);
 
       expect(run.code, flags.join(" ")).toBe(2);

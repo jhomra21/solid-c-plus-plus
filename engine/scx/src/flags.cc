@@ -186,6 +186,38 @@ Applied set_bench_frames(Flags& flags, std::string_view value) {
   return {};
 }
 
+Applied set_bench_touch(Flags& flags, std::string_view value) {
+  const auto count = parse_number<std::uint32_t>(value);
+
+  if (!count || *count == 0) {
+    return std::unexpected(
+        std::format("--bench-touch expects a positive whole number, not \"{}\"", value));
+  }
+
+  flags.bench_touch = *count;
+
+  return {};
+}
+
+Applied set_bench_move(Flags& flags, std::string_view value) {
+  const auto count = parse_number<std::uint32_t>(value);
+
+  if (!count || *count == 0) {
+    return std::unexpected(
+        std::format("--bench-move expects a positive whole number, not \"{}\"", value));
+  }
+
+  flags.bench_move = *count;
+
+  return {};
+}
+
+Applied set_bench_cold(Flags& flags, std::string_view /*value*/) {
+  flags.bench_cold = true;
+
+  return {};
+}
+
 Applied set_warmup(Flags& flags, std::string_view value) {
   const auto count = parse_number<std::uint32_t>(value);
 
@@ -283,6 +315,19 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
         .windowed_only = true,
         .apply = set_bench_frames,
     },
+    {
+        .name = "--bench-touch",
+        .takes_value = true,
+        .windowed_only = true,
+        .apply = set_bench_touch,
+    },
+    {
+        .name = "--bench-move",
+        .takes_value = true,
+        .windowed_only = true,
+        .apply = set_bench_move,
+    },
+    {.name = "--bench-cold", .takes_value = false, .windowed_only = true, .apply = set_bench_cold},
     {.name = "--warmup", .takes_value = true, .windowed_only = true, .apply = set_warmup},
     {.name = "--perf-out", .takes_value = true, .windowed_only = true, .apply = set_perf_out},
 });
@@ -314,13 +359,28 @@ std::string_view offscreen_flag(const Flags& flags) {
   return flags.script ? "--script" : "--list-scenes";
 }
 
+/** The bench's edit flags given: touch, move and cold. */
+int edit_flags(const Flags& flags) {
+  return static_cast<int>(flags.bench_touch != 0) + static_cast<int>(flags.bench_move != 0) +
+         static_cast<int>(flags.bench_cold);
+}
+
+/** Whether a flag only --bench understands was given. */
+bool bench_flags_given(const Flags& flags) {
+  return flags.perf_out || flags.bench_frames != kDefaultBenchFrames ||
+         flags.warmup != kDefaultWarmup || edit_flags(flags) != 0;
+}
+
 /** The bench's own flags need --bench, and --bench owns the frame count and the exit. */
 Applied check_bench(const Flags& flags) {
-  const bool own =
-      flags.perf_out || flags.bench_frames != kDefaultBenchFrames || flags.warmup != kDefaultWarmup;
+  if (bench_flags_given(flags) && !flags.bench) {
+    return std::unexpected(
+        "--bench-frames, --warmup, --perf-out, --bench-touch, --bench-move and --bench-cold need "
+        "--bench");
+  }
 
-  if (own && !flags.bench) {
-    return std::unexpected("--bench-frames, --warmup and --perf-out need --bench");
+  if (edit_flags(flags) > 1) {
+    return std::unexpected("--bench-touch, --bench-move and --bench-cold are used one at a time");
   }
 
   if (flags.bench && (flags.frames != 0 || flags.exit_after_ms != 0 || flags.window_snap)) {

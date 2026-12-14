@@ -75,6 +75,12 @@ class FrameRenderer {
   /** The damage of the most recent draw(), and whether the frame was drawn (D-57, Q2). */
   const FrameDamage& last_damage() const { return damage_; }
 
+  /** What the most recent draw()'s compare did (incremental or full, how much it looked at). */
+  const tree::DamageInfo& last_damage_info() const { return retained_.damage_info(); }
+
+  /** Whether the damage checking mode is on (it slows every frame; a measured run must not). */
+  bool checking() const { return retained_.checking(); }
+
   /** The next tracked frame reports the whole viewport: the window was resized or exposed. */
   void forget_damage() { retained_.forget(); }
 

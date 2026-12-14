@@ -57,6 +57,11 @@ struct Flags {
   bool bench = false;
   std::uint32_t bench_frames = kDefaultBenchFrames;
   std::uint32_t warmup = kDefaultWarmup;
+  /** --bench-touch N, --bench-move N: change N drawing nodes before each bench frame; --bench-cold:
+   * treat each as a first frame. At most one (engine/scx/README.md). */
+  std::uint32_t bench_touch = 0;
+  std::uint32_t bench_move = 0;
+  bool bench_cold = false;
   std::optional<std::filesystem::path> perf_out;
   std::uint32_t exit_after_ms = 0;
   bool log_frames = false;

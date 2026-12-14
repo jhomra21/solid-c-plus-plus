@@ -58,6 +58,9 @@ class RetainedPaint {
   /** The full compare of the last check() (the incremental result when the check is off). */
   const PixelRect& full_damage() const { return full_damage_; }
 
+  /** Whether the checking mode is on. */
+  bool checking() const { return checker_ != nullptr; }
+
   /** What the last compare() did. */
   const DamageInfo& damage_info() const { return tracker_.info(); }
 

@@ -34,6 +34,7 @@ std::string stages_json(std::span<const BenchFrame> frames) {
   const std::vector<std::pair<const char*, Pick>> stages{
       {"frame", [](const BenchFrame& f) { return static_cast<double>(f.frame_ns); }},
       {"work", [](const BenchFrame& f) { return static_cast<double>(f.work_ns()); }},
+      {"apply", [](const BenchFrame& f) { return static_cast<double>(f.apply_ns); }},
       {"layout", [](const BenchFrame& f) { return static_cast<double>(f.layout_ns); }},
       {"paint", [](const BenchFrame& f) { return static_cast<double>(f.paint_ns); }},
       {"damage", [](const BenchFrame& f) { return static_cast<double>(f.damage_ns); }},
@@ -55,12 +56,51 @@ std::string stages_json(std::span<const BenchFrame> frames) {
   return json;
 }
 
+/** The share of the frames that satisfy `test`. */
+double share(std::span<const BenchFrame> frames,
+             const std::function<bool(const BenchFrame&)>& test) {
+  if (frames.empty()) return 0;
+  const auto hits = std::ranges::count_if(frames, test);
+
+  return static_cast<double>(hits) / static_cast<double>(frames.size());
+}
+
+/** How the batch was made, as shares of the frames (tree::BatchHow: 1 rebuilt, 2 patched, 3
+ * reused). */
+std::string batch_json(std::span<const BenchFrame> frames) {
+  const auto how = [&frames](std::uint32_t wanted) {
+    return share(frames, [wanted](const BenchFrame& f) { return f.batch_how == wanted; });
+  };
+
+  return std::format(R"({{"reused":{},"patched":{},"rebuilt":{}}})", how(3), how(2), how(1));
+}
+
+std::string damage_json(std::span<const BenchFrame> frames, const tree::PixelRect& last,
+                        bool check) {
+  const auto mode = [&frames](DamageMode wanted) {
+    return share(frames, [wanted](const BenchFrame& f) {
+      return f.damage_mode == static_cast<std::uint32_t>(wanted);
+    });
+  };
+
+  return std::format(
+      R"({{"lastFrame":[{},{},{},{}],"mode":{{"incremental":{},"full":{},"whole":{}}},)"
+      R"("marked":{},"comparedItems":{},"check":{}}})",
+      last.x, last.y, last.width, last.height, mode(DamageMode::kIncremental),
+      mode(DamageMode::kFull), mode(DamageMode::kWhole),
+      summary_json(
+          frames, [](const BenchFrame& f) { return static_cast<double>(f.marked); }, 1),
+      summary_json(
+          frames, [](const BenchFrame& f) { return static_cast<double>(f.compared); }, 1),
+      check);
+}
+
 std::string paint_json(std::span<const BenchFrame> frames) {
   const auto count = [&frames](const Pick& pick) { return summary_json(frames, pick, 1); };
 
   return std::format(
       R"({{"visited":{},"culled":{},"emitted":{},"skipped":{},"skippedNodes":{},"glyphs":{},)"
-      R"("runsBefore":{},"runsAfter":{},"batched":{},"batchMs":{}}})",
+      R"("runsBefore":{},"runsAfter":{},"batched":{},"batchMs":{},"batch":{}}})",
       count([](const BenchFrame& f) { return static_cast<double>(f.visited); }),
       count([](const BenchFrame& f) { return static_cast<double>(f.culled); }),
       count([](const BenchFrame& f) { return static_cast<double>(f.emitted); }),
@@ -71,7 +111,8 @@ std::string paint_json(std::span<const BenchFrame> frames) {
       count([](const BenchFrame& f) { return static_cast<double>(f.runs_after); }),
       count([](const BenchFrame& f) { return static_cast<double>(f.batched); }),
       summary_json(
-          frames, [](const BenchFrame& f) { return static_cast<double>(f.batch_ns); }, kNsPerMs));
+          frames, [](const BenchFrame& f) { return static_cast<double>(f.batch_ns); }, kNsPerMs),
+      batch_json(frames));
 }
 
 /** The same shape as stress-daw's allocsPerFrame: all frames, and the first and last quarter. */
@@ -112,16 +153,16 @@ std::span<const BenchFrame> Bench::measured() const {
 
 std::string Bench::json(const BenchMeta& meta) const {
   const auto frames = measured();
-  const tree::PixelRect& damage = meta.last_damage;
 
   return std::format(
       R"({{"type":"scx-bench","app":"{}","backend":"{}","adapter":"{}","nodes":{},"pixels":[{},{}],"scale":{},)"
       R"("warmup":{},"measured":{},"workDefinition":"{}","ms":{{{}}},"paint":{},"allocsPerFrame":{},)"
-      R"("damage":{{"lastFrame":[{},{},{},{}]}}}})",
+      R"("damage":{},"edit":{{"mode":"{}","count":{},"targets":{}}}}})",
       escape(meta.app), escape(meta.backend), escape(meta.adapter), meta.nodes, meta.pixels.width,
       meta.pixels.height, meta.scale, warmup_, frames.size(), kWorkDefinition, stages_json(frames),
-      paint_json(frames), allocs_json(frames, meta.allocations_counted), damage.x, damage.y,
-      damage.width, damage.height);
+      paint_json(frames), allocs_json(frames, meta.allocations_counted),
+      damage_json(frames, meta.last_damage, meta.check), escape(meta.edit), meta.edit_count,
+      meta.edit_targets);
 }
 
 }  // namespace scx::detail
