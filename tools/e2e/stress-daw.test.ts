@@ -61,6 +61,10 @@
  *     operator new calls per frame (alloc_counter.cc, in perf.json as allocsPerFrame) of the last quarter of the measured frames are no
  *     more than those of the first quarter, in both variants, after 100 warm-up frames.
  * 23. The counter counts nothing (the replaced operator new is not the one linked) -> a measured frame has at least one allocation.
+ *
+ * Added with incremental damage:
+ * 24. The damage checking mode (SCX_DAMAGE_CHECK=1, which runExecutable sets for every other suite) slows the timed frames -> every run here
+ *     sets SCX_DAMAGE_CHECK=0.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -112,7 +116,7 @@ type Perf = {
 const STAGES = ["frame", "work", "tick", "js", "apply", "layout", "paint", "render", "acquire", "record", "submit", "present"];
 
 function run(args: readonly string[], environment: Readonly<Record<string, string>> = {}): Promise<Run> {
-  return runExecutable(EXECUTABLE, ["--bundle", BUNDLE, ...args], environment, TIMEOUT_MS - 10_000);
+  return runExecutable(EXECUTABLE, ["--bundle", BUNDLE, ...args], { SCX_DAMAGE_CHECK: "0", ...environment }, TIMEOUT_MS - 10_000);
 }
 
 function perfOf(result: Run, path: string): Perf {

@@ -33,6 +33,7 @@
  *     on the background.
  * 14. (from hello-window) No adapter: the program says so and exits non-zero -> covered for every example by the usage tests of
  *     engine/scx/README.md (the failure table); the WARP adapter keeps a machine without a GPU on a path.
+ * 15. A frame whose changes no mutation marked (incremental damage) -> every run here has SCX_DAMAGE_CHECK=1, so the frame fails with the node named.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -123,7 +124,7 @@ async function runHello(args: readonly string[], environment: Readonly<Record<st
   const child = Bun.spawn([executablePath(), ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, ...environment },
+    env: { ...process.env, SCX_DAMAGE_CHECK: "1", ...environment },
   });
 
   const timer = setTimeout(() => child.kill(), TIMEOUT_MS - 5000);

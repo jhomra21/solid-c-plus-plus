@@ -32,6 +32,13 @@ tree::BatchMode batch_mode_from_environment() {
   return value == "off" ? tree::BatchMode::kOff : tree::BatchMode::kAuto;
 }
 
+/** SCX_DAMAGE_CHECK=1 turns on the damage checking mode (tree/retained_paint.h): off by default. */
+bool damage_check_from_environment() {
+  const char* named = std::getenv("SCX_DAMAGE_CHECK");
+
+  return named != nullptr && std::string_view(named) == "1";
+}
+
 std::int64_t nanoseconds_between(std::chrono::steady_clock::time_point from,
                                  std::chrono::steady_clock::time_point to) {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
@@ -44,7 +51,14 @@ FrameRenderer::FrameRenderer(tree::Document* document, text::FontEngine* font,
     : document_(document),
       font_(font),
       renderer_(renderer),
-      retained_(batch_mode_from_environment()) {}
+      retained_(batch_mode_from_environment(), damage_check_from_environment()) {}
+
+std::expected<void, std::string> FrameRenderer::upload_atlas(const text::AtlasView& atlas) {
+  if (atlas.version == atlas_version_) return {};
+  atlas_version_ = atlas.version;
+
+  return renderer_->upload_atlas(atlas.size, atlas.pixels);
+}
 
 std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const FrameSpec& spec) {
   startup::mark("frame_begin");
@@ -72,6 +86,13 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   if (spec.track_damage) {
     damage_.rect = retained_.compare();
     times_.damage_ns = nanoseconds_between(painted, std::chrono::steady_clock::now());
+
+    if (std::string problem = retained_.check(); !problem.empty()) {
+      retained_.forget();
+
+      return std::unexpected(std::move(problem));
+    }
+
     // A new atlas version may have put other glyphs under the same coordinates: draw then too.
     damage_.drawn =
         !damage_.rect.empty() || spec.capture || spec.force || atlas.version != atlas_version_;
@@ -90,13 +111,7 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
 
   times_.paint_ns += retained_.stats().batch_ns;
 
-  if (atlas.version != atlas_version_) {
-    atlas_version_ = atlas.version;
-
-    if (auto uploaded = renderer_->upload_atlas(atlas.size, atlas.pixels); !uploaded) {
-      return std::unexpected(uploaded.error());
-    }
-  }
+  if (auto uploaded = upload_atlas(atlas); !uploaded) return std::unexpected(uploaded.error());
 
   auto rendered = renderer_->render(scene, spec.capture);
 

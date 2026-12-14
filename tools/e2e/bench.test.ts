@@ -16,6 +16,8 @@
  *  8. A bench flag is used wrongly -> usage errors (exit 2, one line): --bench-frames without --bench, --bench with --snap or --frames.
  *  9. Paint or the damage tracker allocates the scene's vectors again every frame (the frame is moved out of paint and into the tracker, the batched
  *     scene is a fresh local) -> the allocations per frame stay at or under what the scene cost before the frames were kept (47 on Windows release).
+ * 10. The damage checking mode slows the timed run -> a release run sets SCX_DAMAGE_CHECK=0; the short debug and sanitizer runs keep it on, so the 5,000-node
+ *     scene is also checked for a missed mark.
  *
  * Artifact: artifacts/e2e/bench/bench-static-perf.json (the whole report, every stage with p50, p95, p99, max).
  */
@@ -55,7 +57,9 @@ type Perf = {
 async function bench(name: string, executable: string, extra: readonly string[]): Promise<Perf> {
   mkdirSync(DIRECTORY, { recursive: true });
   const out = join(DIRECTORY, `${name}-perf.json`);
-  const run = await runExecutable(executable, ["--bench", "--perf-out", out, ...extra], PRIMARY.environment, 150_000);
+  // The checking mode allocates and reads every instance: it is off for the run whose time is the criterion, on for the short ones.
+  const environment = RELEASE ? { ...PRIMARY.environment, SCX_DAMAGE_CHECK: "0" } : PRIMARY.environment;
+  const run = await runExecutable(executable, ["--bench", "--perf-out", out, ...extra], environment, 150_000);
 
   expect(run.code, run.stderr).toBe(0);
 

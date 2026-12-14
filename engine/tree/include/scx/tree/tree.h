@@ -131,6 +131,17 @@ struct Node {
 };
 
 /**
+ * What a mutation can have changed in what paint draws for a slot (the damage plan, section 4.1).
+ * kSelf: the node's own instances. kSubtree: its instances and all its descendants' (a prop that
+ * descendants inherit, a moved rect, an insert or a remove). A mark means "damage the old and the
+ * new span of this slot", so it never matters which node holds the slot.
+ */
+enum class PaintMark : std::uint8_t { kNone, kSelf, kSubtree };
+
+/** Marks past this many become "everything": the full compare is cheaper by then. */
+constexpr std::uint32_t kMaxPaintMarks = 1024;
+
+/**
  * The engine's retained tree. Painting and the tree dump read it and nothing else (D-23). All
  * changes come from the decoder, one batch at a time: begin_batch, mutations, then commit_batch,
  * or rollback_batch to put every touched node back, which is how a bad op drops its whole batch.
@@ -199,6 +210,14 @@ class Tree {
   /** Called when layout has rebuilt everything in dirty() and freed(). */
   void clear_dirty();
 
+  /** The slots a mutation marked since the last clear_paint_marks(), each once. */
+  std::span<const std::uint32_t> paint_marked() const { return paint_marked_; }
+  PaintMark paint_mark(std::uint32_t index) const;
+  /** True at the start, after a rollback and past kMaxPaintMarks: compare everything. */
+  bool paint_all() const { return paint_all_; }
+  /** Whoever paints calls this after it has compared the frame; nothing else does. */
+  void clear_paint_marks();
+
  private:
   struct Slot {
     std::unique_ptr<Node> node;
@@ -232,6 +251,9 @@ class Tree {
   void clear_group(std::uint32_t index, const PropInfo& info);
   /** Recomputes the node's transformed and clips flags from its props and bindings. */
   void refresh_paint_flags(std::uint32_t index);
+  void mark_paint(std::uint32_t index, PaintMark mark);
+  /** A text node draws nothing itself: a change to it is a change to its text element's glyphs. */
+  void mark_text_parent(std::uint32_t index);
 
   std::vector<Slot> slots_;
   std::vector<Saved> saved_;
@@ -244,6 +266,10 @@ class Tree {
   std::vector<std::uint32_t> freed_;
   bool layout_pending_ = false;
   Rect viewport_;
+  // One byte per slot, beside slots_ and not in Node, so a batch never copies or restores them.
+  std::vector<std::uint8_t> paint_marks_;
+  std::vector<std::uint32_t> paint_marked_;
+  bool paint_all_ = true;
 };
 
 /** The text of a text element: its text-node children, in order. */

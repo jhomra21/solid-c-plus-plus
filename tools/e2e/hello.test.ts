@@ -21,6 +21,7 @@
  *  8. `--frames N` hangs or draws the wrong count -> it exits 0 with N frames.
  *  9. A resize or a minimize and restore is not redrawn -> NOT covered here (no window-control harness
  *     yet); see engine/platform/README.md.
+ * 10. A frame whose changes no mutation marked (incremental damage) -> every run here has SCX_DAMAGE_CHECK=1, so the frame fails with the node named.
  */
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
@@ -57,7 +58,7 @@ function executablePath(): string {
 }
 
 async function run(args: readonly string[]): Promise<Run> {
-  const child = Bun.spawn([executablePath(), ...args], { stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn([executablePath(), ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "1" } });
   const timer = setTimeout(() => child.kill(), TIMEOUT_MS - 5000);
   const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 
@@ -278,7 +279,7 @@ describeOnWindows("hello backends", () => {
     const child = Bun.spawn([executablePath(), "--scene", "on", "--snap", path], {
       stdout: "pipe",
       stderr: "pipe",
-      env: { ...process.env, ...environment },
+      env: { ...process.env, SCX_DAMAGE_CHECK: "1", ...environment },
     });
 
     const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);

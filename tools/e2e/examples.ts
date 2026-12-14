@@ -25,6 +25,10 @@ export const PRIMARY: Scenario = HARDWARE;
 
 export const PLATFORM = process.platform === "darwin" ? "mac" : "win";
 
+/**
+ * Runs an executable with the damage checking mode on (SCX_DAMAGE_CHECK=1, plans/phase-1-m5-incremental-damage.md section 4.6), so every
+ * C++ suite also fails on a change that no mutation marked. A timed run passes SCX_DAMAGE_CHECK: "0" in `environment`.
+ */
 export async function runExecutable(
   name: string,
   args: readonly string[],
@@ -32,7 +36,7 @@ export async function runExecutable(
   timeoutMs = 55_000,
   backend?: Backend,
 ): Promise<Run> {
-  const child = Bun.spawn([binary(name, backend), ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...environment } });
+  const child = Bun.spawn([binary(name, backend), ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "1", ...environment } });
   const timer = setTimeout(() => child.kill(), timeoutMs);
   const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 

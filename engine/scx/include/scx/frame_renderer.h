@@ -53,6 +53,8 @@ struct FrameTimes {
 /**
  * Layout, paint, atlas upload and render for one document. SCX_BATCH=on or off forces draw-run
  * batching on or off for every frame, to measure with and without (batch.h); unset it is automatic.
+ * SCX_DAMAGE_CHECK=1 turns on the damage checking mode (tree/retained_paint.h): a frame whose marks
+ * missed a change fails draw() with a message.
  * Windowed and offscreen frames both go through here, so a snapshot shows what a window shows. The
  * three objects are borrowed and must outlive it.
  */
@@ -76,6 +78,9 @@ class FrameRenderer {
   void forget_damage() { retained_.forget(); }
 
  private:
+  /** Uploads the glyph atlas when it changed since the last frame. */
+  std::expected<void, std::string> upload_atlas(const text::AtlasView& atlas);
+
   tree::Document* document_;
   text::FontEngine* font_;
   gpu::Renderer* renderer_;

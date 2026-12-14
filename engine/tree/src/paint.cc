@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "scx/core/nth.h"
 #include "scx/tree/transform.h"
 
 namespace scx::tree {
@@ -143,22 +144,49 @@ void apply_clip(gpu::GlyphInstance& instance, const Clip& clip) {
 class Painter {
  public:
   Painter(const Tree* tree, const LiveSlots* live, text::FontEngine* font, float scale,
-          PixelSize viewport, bool cull, gpu::Scene* scene)
+          PixelSize viewport, bool cull, PaintFrame* frame)
       : tree_(tree),
         live_(live),
         font_(font),
         scale_(scale),
         viewport_(viewport),
         cull_(cull),
-        scene_(scene) {}
+        scene_(&frame->order),
+        spans_(&frame->spans),
+        bound_(&frame->live) {}
 
+  /** Paints the node and its subtree, and records where they landed (a culled subtree has none). */
   void paint_node(std::uint32_t index, const Frame& parent, float parent_opacity,
+                  const Clip& clip) {
+    NodeSpan& span = nth(*spans_, index);
+
+    span = {
+        .rect_first = static_cast<std::uint32_t>(scene_->rects.size()),
+        .glyph_first = static_cast<std::uint32_t>(scene_->glyphs.size()),
+        .run_first = scene_->runs.empty() ? 0 : static_cast<std::uint32_t>(scene_->runs.size() - 1),
+    };
+
+    span.rect_end = span.rect_first;
+    span.glyph_end = span.glyph_first;
+    paint_body(index, parent, parent_opacity, clip);
+    span.rect_end = static_cast<std::uint32_t>(scene_->rects.size());
+    span.glyph_end = static_cast<std::uint32_t>(scene_->glyphs.size());
+  }
+
+  const PaintStats& stats() const { return stats_; }
+
+  void reset_stats() { stats_ = {}; }
+
+ private:
+  void paint_body(std::uint32_t index, const Frame& parent, float parent_opacity,
                   const Clip& clip) {
     const Node& node = *tree_->node(index);
     const float opacity = parent_opacity * own_opacity(node);
     const NodeTransform own = transform_of(node, *live_);
 
     ++stats_.visited;
+
+    if (!node.bindings.empty()) bound_->push_back(index);
 
     // A scale of 0 flattens the node and everything under it to nothing: nothing is drawn, and
     // nothing here divides by it.
@@ -176,11 +204,6 @@ class Painter {
     paint_own(index, node, draw);
   }
 
-  const PaintStats& stats() const { return stats_; }
-
-  void reset_stats() { stats_ = {}; }
-
- private:
   /**
    * Opacity multiplies into descendants (D-57): a child of a half-opaque parent draws at half of
    * its own. Clamped here as well as by the decoder, for a scene that did not come from it.
@@ -203,6 +226,10 @@ class Painter {
 
     if (!draw.clip.empty && is_text) drawn = merge(drawn, paint_text(node, draw));
 
+    NodeSpan& span = nth(*spans_, index);
+
+    span.own = static_cast<std::uint32_t>(scene_->rects.size() - span.rect_first) +
+               static_cast<std::uint32_t>(scene_->glyphs.size() - span.glyph_first);
     tally(drawn);
 
     if (!is_text && !draw.clip.empty) {
@@ -917,6 +944,8 @@ class Painter {
   PixelSize viewport_;
   bool cull_;
   gpu::Scene* scene_;
+  std::vector<NodeSpan>* spans_;
+  std::vector<std::uint32_t>* bound_;
   PaintStats stats_;
 };
 
@@ -927,13 +956,21 @@ void paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font, Pixe
   font.begin_frame(scale);
   gpu::Scene& scene = frame.order;
 
+  const auto begin = [&] {
+    scene.rects.clear();
+    scene.glyphs.clear();
+    scene.runs.clear();
+    frame.spans.assign(tree.slot_count(), NodeSpan{});
+    frame.live.clear();
+  };
+
   frame.atlas_reset = false;
-  scene.rects.clear();
-  scene.glyphs.clear();
-  scene.runs.clear();
+  frame.scale = scale;
+  frame.cull = options.cull;
   scene.viewport = viewport;
   scene.clear = clear;
-  Painter painter(&tree, &live, &font, scale, viewport, options.cull, &scene);
+  begin();
+  Painter painter(&tree, &live, &font, scale, viewport, options.cull, &frame);
 
   painter.paint_node(Tree::root_index(), Frame{}, 1.0F, Clip{});
 
@@ -942,9 +979,7 @@ void paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font, Pixe
   if (font.atlas_reset_since_frame()) {
     frame.atlas_reset = true;
     font.begin_retry();
-    scene.rects.clear();
-    scene.glyphs.clear();
-    scene.runs.clear();
+    begin();
     painter.reset_stats();
     painter.paint_node(Tree::root_index(), Frame{}, 1.0F, Clip{});
   }

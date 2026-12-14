@@ -5,6 +5,7 @@
 #include <span>
 
 #include "bounds.h"
+#include "draw_items.h"
 #include "scx/core/nth.h"
 
 namespace scx::tree {
@@ -35,16 +36,6 @@ PixelRect to_pixels(const Bounds& bounds, PixelSize viewport) {
   };
 }
 
-/** The same instance, bit for bit. Padding-free trivially copyable structs (instance.h). */
-template <typename Instance>
-bool same_bytes(const Instance& a, const Instance& b) {
-  // SAFETY: both are trivially copyable and have no padding (static_asserts in instance.h).
-  const auto left = std::as_bytes(std::span(&a, 1));
-  const auto right = std::as_bytes(std::span(&b, 1));
-
-  return std::equal(left.begin(), left.end(), right.begin());
-}
-
 }  // namespace
 
 PixelRect whole(PixelSize viewport) {
@@ -57,46 +48,6 @@ PixelRect whole(PixelSize viewport) {
 }
 
 namespace {
-
-using Order = std::vector<DrawRef>;
-
-/** The instances in draw order: the runs when there are some, else all rects and then all glyphs.
- */
-void draw_order(const gpu::Scene& scene, Order& out) {
-  out.clear();
-
-  if (scene.runs.empty()) {
-    for (std::uint32_t at = 0; at < scene.rects.size(); ++at) out.push_back({.index = at});
-
-    for (std::uint32_t at = 0; at < scene.glyphs.size(); ++at) {
-      out.push_back({.index = at, .glyph = true});
-    }
-
-    return;
-  }
-
-  for (const gpu::DrawRun& run : scene.runs) {
-    for (std::uint32_t at = 0; at < run.count; ++at) {
-      out.push_back({.index = run.first + at, .glyph = run.kind == gpu::DrawKind::kGlyphs});
-    }
-  }
-}
-
-bool same_item(const gpu::Scene& a, DrawRef x, const gpu::Scene& b, DrawRef y) {
-  if (x.glyph != y.glyph) return false;
-
-  if (x.glyph) return same_bytes(nth(a.glyphs, x.index), nth(b.glyphs, y.index));
-
-  return same_bytes(nth(a.rects, x.index), nth(b.rects, y.index));
-}
-
-void add_item(Bounds& into, const gpu::Scene& scene, DrawRef item) {
-  if (item.glyph) {
-    add_instance(into, nth(scene.glyphs, item.index));
-  } else {
-    add_instance(into, nth(scene.rects, item.index));
-  }
-}
 
 /**
  * Myers' shortest edit script between two lists, looking for at most kMaxEdits edits. The rows of

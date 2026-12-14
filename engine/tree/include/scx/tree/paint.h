@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "scx/core/color.h"
 #include "scx/gpu/renderer.h"
@@ -35,11 +36,35 @@ struct PaintStats {
   std::int64_t batch_ns = 0;
 };
 
+/**
+ * Where one node's subtree landed in a tree-order scene. A subtree is one contiguous range in
+ * Scene::rects, one in Scene::glyphs and one in draw order, because paint is a pre-order walk. All
+ * zero: not painted this frame.
+ */
+struct NodeSpan {
+  std::uint32_t rect_first = 0;  // subtree range in Scene::rects
+  std::uint32_t rect_end = 0;
+  std::uint32_t glyph_first = 0;  // subtree range in Scene::glyphs
+  std::uint32_t glyph_end = 0;
+  std::uint32_t run_first = 0;  // index of the first draw run that can hold its instances
+  std::uint32_t own = 0;        // its own instances: the first `own` of the subtree in draw order
+};
+
+static_assert(sizeof(NodeSpan) == 24);
+
 /** One painted frame in tree order, never batched. Its vectors are reused from frame to frame. */
 struct PaintFrame {
   gpu::Scene order;
+  /** Indexed by slot, sized Tree::slot_count() at the paint. */
+  std::vector<NodeSpan> spans;
+  /** Visited nodes that have a binding: they are marked every frame (live slots have no version).
+   */
+  std::vector<std::uint32_t> live;
   /** The glyph atlas was emptied while painting, so every glyph's uv may differ from last frame. */
   bool atlas_reset = false;
+  /** The inputs besides the tree that decide what the instances are. */
+  float scale = 1;
+  bool cull = true;
 };
 
 struct PaintOptions {

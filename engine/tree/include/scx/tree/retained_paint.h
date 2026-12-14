@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
+#include <string>
 
 #include "scx/core/color.h"
 #include "scx/core/nth.h"
@@ -14,6 +16,8 @@
 
 namespace scx::tree {
 
+class DamageCheck;
+
 /**
  * Everything one window keeps between frames to paint, compare and batch (D-58 F: no scene vector
  * is allocated in a steady state). One frame is: paint() into the next PaintFrame, compare() it
@@ -22,7 +26,13 @@ namespace scx::tree {
  */
 class RetainedPaint {
  public:
-  explicit RetainedPaint(BatchMode batch = BatchMode::kAuto) : batch_(batch) {}
+  /** `check` turns on the checking mode: check() then verifies the marks (SCX_DAMAGE_CHECK). */
+  explicit RetainedPaint(BatchMode batch = BatchMode::kAuto, bool check = false);
+  ~RetainedPaint();
+  RetainedPaint(const RetainedPaint&) = delete;
+  RetainedPaint& operator=(const RetainedPaint&) = delete;
+  RetainedPaint(RetainedPaint&&) = delete;
+  RetainedPaint& operator=(RetainedPaint&&) = delete;
 
   /** Paints the document's tree, already laid out, into the frame that is not the kept one. */
   void paint(Document& document, text::FontEngine& font, PixelSize viewport, float scale,
@@ -35,11 +45,18 @@ class RetainedPaint {
    * tree order. Valid until the next paint(). Call it once per frame. */
   const gpu::Scene& scene();
 
-  /** The frame just painted becomes the one the next compare() measures against. */
+  /**
+   * The checking mode, after compare(): empty when everything holds, else a message that names the
+   * check and the node, and the caller fails the frame with it. Always empty when it is off.
+   */
+  std::string check();
+
+  /** The frame just painted becomes the one the next compare() measures against. The tree's marks
+   * are spent. */
   void keep();
 
   /** The next compare() is against nothing: the window was exposed, resized or lost its picture. */
-  void forget() { has_previous_ = false; }
+  void forget();
 
   /** What the last paint() did, and whether and how long scene() batched. */
   const PaintStats& stats() const { return stats_; }
@@ -47,6 +64,7 @@ class RetainedPaint {
  private:
   PaintFrame& current() { return nth(frames_, current_); }
 
+  Document* document_ = nullptr;
   std::array<PaintFrame, 2> frames_;
   std::size_t current_ = 0;
   bool has_previous_ = false;
@@ -55,6 +73,7 @@ class RetainedPaint {
   DamageTracker tracker_;
   BatchMode batch_;
   PaintStats stats_;
+  std::unique_ptr<DamageCheck> checker_;
 };
 
 }  // namespace scx::tree

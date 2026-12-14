@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 
+#include "paint_props.h"
 #include "scx/core/nth.h"
 #include "scx/tree/schema_info.h"
 
@@ -44,6 +45,7 @@ void PropStore::unset(PropId prop) {
 }
 
 Tree::Tree() : live_count_(1) {
+  paint_marked_.reserve(kMaxPaintMarks);
   ensure_slot(id_index(kRootId));
   nth(slots_, id_index(kRootId)).node = std::make_unique<Node>();
   mark_dirty(id_index(kRootId));
@@ -130,6 +132,8 @@ void Tree::rollback_batch() {
     }
   }
 
+  // Marks made inside the batch name nodes that may no longer be there.
+  paint_all_ = true;
   live_count_ = start_.live_count;
   frame_seq_ = start_.frame_seq;
   dirty_.resize(start_.dirty_size);
@@ -212,6 +216,46 @@ void Tree::refresh_paint_flags(std::uint32_t index) {
   target.clips = target.props.u32(PropId::kClip) != 0;
 }
 
+PaintMark Tree::paint_mark(std::uint32_t index) const {
+  return index < paint_marks_.size() ? static_cast<PaintMark>(nth(paint_marks_, index))
+                                     : PaintMark::kNone;
+}
+
+void Tree::mark_paint(std::uint32_t index, PaintMark mark) {
+  if (paint_all_) return;
+
+  if (index >= paint_marks_.size()) {
+    paint_marks_.resize(std::max<std::size_t>(slots_.size(), static_cast<std::size_t>(index) + 1));
+  }
+
+  std::uint8_t& held = nth(paint_marks_, index);
+
+  if (held == 0) {
+    if (paint_marked_.size() >= kMaxPaintMarks) {
+      paint_all_ = true;
+
+      return;
+    }
+
+    paint_marked_.push_back(index);
+  }
+
+  held = std::max(held, static_cast<std::uint8_t>(mark));
+}
+
+void Tree::mark_text_parent(std::uint32_t index) {
+  const Node& target = *nth(slots_, index).node;
+
+  if (target.is_text_node && target.parent != 0) mark_paint(target.parent, PaintMark::kSelf);
+}
+
+void Tree::clear_paint_marks() {
+  for (const std::uint32_t index : paint_marked_) nth(paint_marks_, index) = 0;
+
+  paint_marked_.clear();
+  paint_all_ = false;
+}
+
 // A clear node has clear ancestors (paint makes a node only after its children, and every change
 // clears the whole path), so the walk stops at the first clear one. Text nodes are never made by
 // paint, so they do not stop it.
@@ -289,6 +333,14 @@ void Tree::destroy(std::uint32_t index) {
   }
 }
 
+namespace {
+
+PaintMark mark_of(PropId prop) {
+  return paint_inherits(prop) ? PaintMark::kSubtree : PaintMark::kSelf;
+}
+
+}  // namespace
+
 void Tree::insert(std::uint32_t parent, std::uint32_t child, std::uint32_t before) {
   if (const std::uint32_t old_parent = node(child)->parent; old_parent != 0) {
     remove(old_parent, child);
@@ -302,10 +354,16 @@ void Tree::insert(std::uint32_t parent, std::uint32_t child, std::uint32_t befor
   target.children.insert(position, child);
   edit(child).parent = parent;
   mark_dirty(parent);
+  mark_paint(child, PaintMark::kSubtree);
+  mark_text_parent(child);
 }
 
 void Tree::remove(std::uint32_t parent, std::uint32_t child) {
   std::erase(edit(parent).children, child);
+  mark_paint(child, PaintMark::kSubtree);
+
+  // The text node's own parent link is cleared next, so its element is marked first.
+  mark_text_parent(child);
   edit(child).parent = 0;
   mark_dirty(parent);
 }
@@ -323,6 +381,7 @@ void Tree::set_bits(std::uint32_t index, PropId prop, std::uint32_t bits) {
 
   edit(index).props.set_bits(prop, bits);
   clear_group(index, info);
+  mark_paint(index, mark_of(prop));
 
   if (info.layout) mark_dirty(index);
 
@@ -334,6 +393,7 @@ void Tree::set_bits(std::uint32_t index, PropId prop, std::uint32_t bits) {
 
 void Tree::set_str(std::uint32_t index, PropId prop, std::string value) {
   edit(index).props.set_str(prop, std::move(value));
+  mark_paint(index, mark_of(prop));
 
   if (prop_info(prop).layout) mark_dirty(index);
 
@@ -345,6 +405,7 @@ void Tree::set_str(std::uint32_t index, PropId prop, std::string value) {
 
 void Tree::unset(std::uint32_t index, PropId prop) {
   edit(index).props.unset(prop);
+  mark_paint(index, mark_of(prop));
 
   if (prop_info(prop).layout) mark_dirty(index);
 
@@ -357,6 +418,7 @@ void Tree::unset(std::uint32_t index, PropId prop) {
 void Tree::set_text(std::uint32_t index, std::string text) {
   edit(index).text = std::move(text);
   mark_dirty(index);
+  mark_text_parent(index);
 }
 
 void Tree::set_listen(std::uint32_t index, std::uint32_t mask) { edit(index).listen_mask = mask; }
@@ -373,6 +435,7 @@ void Tree::add_binding(std::uint32_t index, const LiveBinding& binding) {
     *same = binding;
   }
 
+  mark_paint(index, mark_of(binding.prop));
   refresh_paint_flags(index);
   invalidate_bounds(index);
 }
@@ -386,6 +449,7 @@ void Tree::set_rect(std::uint32_t index, const Rect& rect) {
   }
 
   target.rect = rect;
+  mark_paint(index, PaintMark::kSubtree);
   invalidate_bounds(index);
 }
 

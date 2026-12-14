@@ -10,6 +10,7 @@
  *     with one set_text, then a drawn frame (the change is drawn).
  *  4. A press that ends elsewhere still flips it -> down on the switch, up on the page corner: no second event.
  *  5. The loop draws more than the change needs -> at most two frames after the batch.
+ *  6. A frame whose changes no mutation marked (incremental damage) -> the window runs with SCX_DAMAGE_CHECK=1 and exits 1 naming the node.
  *
  * Artifact: artifacts/e2e/pointer-window/trace.jsonl and the tree it was measured on.
  */
@@ -113,7 +114,7 @@ describe.skipIf(process.platform !== "win32")("windowed pointer input (Win32)", 
     async () => {
       mkdirSync(DIRECTORY, { recursive: true });
       const centre = await switchCentre();
-      const child = Bun.spawn([binary("scx-hello"), "--trace", TRACE, "--exit-after-ms", "60000"], { stdout: "pipe", stderr: "pipe" });
+      const child = Bun.spawn([binary("scx-hello"), "--trace", TRACE, "--exit-after-ms", "60000"], { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "1" } });
 
       try {
         await drive(centre);

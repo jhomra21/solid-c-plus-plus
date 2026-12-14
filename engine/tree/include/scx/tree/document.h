@@ -31,6 +31,8 @@ class Document final : public ChunkSink {
   OpBuffer& buffer() { return buffer_; }
   OpWriter& writer() { return writer_; }
   const Tree& tree() const { return tree_; }
+  /** Called by whoever paints, once it has compared the frame (RetainedPaint); nothing else. */
+  void clear_paint_marks() { tree_.clear_paint_marks(); }
   /** The live slots BIND_LIVE refers to. The engine's own code writes them; paint reads them. */
   LiveSlots& live_slots() { return live_; }
   const LiveSlots& live_slots() const { return live_; }

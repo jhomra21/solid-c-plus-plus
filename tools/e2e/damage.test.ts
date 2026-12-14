@@ -25,6 +25,21 @@
  * 15. A scripted tap on hello reports the switch and the label, and not the page [hello-tap].
  * 16. The diff keeps its working table between frames, and a cell left from an earlier frame decides a later diff -> three reorders in a row, each
  *     with a different shortest edit script, damage what moved and no more [myers-repeat].
+ *
+ * Added with the marks and spans of incremental damage (plans/phase-1-m5-incremental-damage.md, section 3). Every case here runs
+ * scx-ops-replay --damage-check, which fails the run (exit 1, the node named) when an instance outside the marked ranges changed, so a
+ * missing mark is caught even where the rect looks right:
+ * 17. MISSED MARK: a parent's opacity dims a child that has no change of its own (an inherited prop marks the subtree) [opacity-parent].
+ * 18. MISSED MARK: a radius change under a clip changes the clip's corners for the descendants [radius-clip].
+ * 19. MISSED MARK: layout moves a node no op touched (a sibling grew) [layout-shift].
+ * 20. MISSED MARK: a destroyed node's slot is reused in the same batch by a node somewhere else [slot-reuse].
+ * 21. MISSED MARK: a node moves to another parent, so its old and new span are far apart in draw order [reparent].
+ * 22. MISSED MARK: a live-bound node is culled in one frame and drawn in the other [live-culled], and a node that a prop change brings
+ *     into the window [culled-in].
+ * 23. MISSED MARK: a rejected batch rolls back, and the marks made inside it are wrong [rollback].
+ * 24. MISSED MARK: a text node is swapped inside a text element; the text node draws nothing, the element's glyphs change [text-node-swap].
+ * 25. TOO MANY MARKS: one op that moves more than 1,024 nodes (a padding change on a long row) takes the full compare and still gives a
+ *     correct rect [cap].
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -101,7 +116,7 @@ async function replay(name: string, records: readonly Buffer[], scale = 1): Prom
   const file = join(ARTIFACT_DIR, name + ".bin");
 
   writeFileSync(file, Buffer.concat(records));
-  const run = await runExecutable("scx-ops-replay", ["--damage", "--size", String(VIEW) + "x" + String(VIEW), "--scale", String(scale), file]);
+  const run = await runExecutable("scx-ops-replay", ["--damage-check", "--size", String(VIEW) + "x" + String(VIEW), "--scale", String(scale), file]);
 
   writeFileSync(join(ARTIFACT_DIR, name + ".jsonl"), run.stdout);
   expect(run.code, run.stderr).toBe(0);
@@ -243,6 +258,113 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
     expectBetween(lines[2]?.damage ?? null, blue, grow(blue, 2));
     expectBetween(lines[3]?.damage ?? null, RED, grow(RED, 2));
     expectBetween(lines[4]?.damage ?? null, shadow, grow(shadow, 3));
+  }, TIMEOUT_MS);
+
+  test("[opacity-parent] a parent's opacity dims a child that has no change of its own", async () => {
+    const damage = await lastDamage("opacity-parent", [baseline(), change(2, (batch) => batch.setF32(BLUE_BOX, Prop.opacity, 0.5))]);
+    const both = union(BLUE, [100, 20, 60, 20]);
+
+    expectBetween(damage, both, grow(both, 2));
+  }, TIMEOUT_MS);
+
+  test("[radius-clip] a radius under a clip changes the corners the descendants are cut by", async () => {
+    const clipped = [baseline(), change(2, (batch) => batch.setU32(BLUE_BOX, Prop.clip, 1))];
+    const damage = await lastDamage("radius-clip", [...clipped, change(3, (batch) => batch.setF32(BLUE_BOX, Prop.radius, 20))]);
+
+    expectBetween(damage, BLUE, grow(BLUE, 2));
+  }, TIMEOUT_MS);
+
+  test("[layout-shift] a sibling that grows moves a node no op touched", async () => {
+    const FLOW = nodeId(20);
+    const FIRST = nodeId(21);
+    const SECOND = nodeId(22);
+    const first = new OpBatch().create(PAGE, ElementType.view).insert(1, PAGE).setF32(PAGE, Prop.width, VIEW).setF32(PAGE, Prop.height, VIEW);
+
+    first.create(FLOW, ElementType.view).insert(PAGE, FLOW);
+
+    for (const [id, color] of [[FIRST, 0xff0000ff], [SECOND, 0x0000ffff]] as const) {
+      first.create(id, ElementType.view).insert(FLOW, id).setF32(id, Prop.width, 50).setF32(id, Prop.height, 20).setColor(id, Prop.fill, color);
+    }
+
+    const damage = await lastDamage("layout-shift", [first.commit(1).record(), change(2, (batch) => batch.setF32(FIRST, Prop.height, 40))]);
+
+    // The second box moves from y 20 to y 40, and the first grows over its old place.
+    expectBetween(damage, [0, 0, 50, 60], grow([0, 0, 50, 60], 2));
+  }, TIMEOUT_MS);
+
+  test("[slot-reuse] a slot freed and taken again in one batch damages the old node's place and the new node's", async () => {
+    const REUSED = nodeId(5, 1);
+
+    const records = [
+      baseline(),
+      change(2, (batch) => place(batch.destroy(KID).create(REUSED, ElementType.view).insert(PAGE, REUSED), REUSED, 120, 150, 30, 30, 0xffff00ff)),
+    ];
+
+    const damage = await lastDamage("slot-reuse", records);
+    const both = union([100, 20, 60, 20], [120, 150, 30, 30]);
+
+    expectBetween(damage, both, grow(both, 2));
+  }, TIMEOUT_MS);
+
+  test("[reparent] a node that moves to another parent damages its old place and its new one", async () => {
+    const damage = await lastDamage("reparent", [baseline(), change(2, (batch) => batch.insert(RED_BOX, KID))]);
+    const both = union([100, 20, 60, 20], [20, 20, 60, 20]);
+
+    expectBetween(damage, both, grow(both, 2));
+  }, TIMEOUT_MS);
+
+  test("[live-culled] a live-bound node that moves off the window and back damages its place both times", async () => {
+    const lines = await replay("live-culled", [baseline(true), liveRecord(SLOT, 300), liveRecord(SLOT, 0)]);
+    const old = union(BLUE, [100, 20, 60, 20]);
+
+    expectBetween(lines[1]?.damage ?? null, old, grow(old, 2));
+    expectBetween(lines[2]?.damage ?? null, old, grow(old, 2));
+  }, TIMEOUT_MS);
+
+  test("[culled-in] a node that a prop change brings into the window is damaged where it arrives", async () => {
+    const add = change(2, (batch) => place(batch.create(LATE, ElementType.view).insert(PAGE, LATE), LATE, 300, 100, 40, 40, 0xffff00ff));
+    const move = change(3, (batch) => batch.setF32(LATE, Prop.translateX, -150));
+    const lines = await replay("culled-in", [baseline(), add, move]);
+
+    expect(lines[1]?.damage ?? null).toBeNull();
+    expectBetween(lines[2]?.damage ?? null, [150, 100, 40, 40], grow([150, 100, 40, 40], 2));
+  }, TIMEOUT_MS);
+
+  test("[rollback] a rejected batch leaves nothing damaged, and the batch after it is still measured right", async () => {
+    const bad = change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0x00ffffff).raw(99, [1]));
+    const lines = await replay("rollback", [baseline(), bad, change(3, (batch) => batch.setColor(BLUE_BOX, Prop.fill, 0xffff00ff))]);
+
+    expect(lines[1]?.status).toBe("rejected");
+    expect(lines[1]?.damage ?? null).toBeNull();
+    expectBetween(lines[2]?.damage ?? null, BLUE, grow(BLUE, 2));
+  }, TIMEOUT_MS);
+
+  test("[text-node-swap] a text node replaced inside a text element damages the element's glyphs", async () => {
+    const NEW_TEXT = nodeId(30);
+    const swap = change(2, (batch) => batch.remove(LABEL, LABEL_TEXT).destroy(LABEL_TEXT).createText(NEW_TEXT, "world").insert(LABEL, NEW_TEXT));
+    const damage = await lastDamage("text-node-swap", [baseline(), swap]);
+
+    expect(damage).not.toBeNull();
+    expect(contains([16, 156, 90, 40], damage ?? WHOLE), "damage " + JSON.stringify(damage)).toBe(true);
+  }, TIMEOUT_MS);
+
+  test("[cap] one op that moves more than 1,024 nodes takes the full compare and gives a right rect", async () => {
+    const ROW = nodeId(40);
+    const first = new OpBatch().create(PAGE, ElementType.view).insert(1, PAGE).setF32(PAGE, Prop.width, VIEW).setF32(PAGE, Prop.height, VIEW);
+
+    first.create(ROW, ElementType.view).insert(PAGE, ROW).setU32(ROW, Prop.flexDirection, 1);
+
+    for (let at = 0; at < 1100; at += 1) {
+      const id = nodeId(100 + at);
+
+      first.create(id, ElementType.view).insert(ROW, id).setF32(id, Prop.width, 1).setF32(id, Prop.height, 4).setColor(id, Prop.fill, (0x01000000 * (1 + (at % 200)) + at * 0x100 + 0xff) >>> 0);
+    }
+
+    const damage = await lastDamage("cap", [first.commit(1).record(), change(2, (batch) => batch.setF32(ROW, Prop.paddingLeft, 5))]);
+
+    // The row's 1,100 children are 1 point wide and 4 high at the top, each a different color; all of them shift right by 5, so the whole
+    // visible strip changes (same-colored bars would not: a shift by 5 of a repeating pattern leaves its middle as it was).
+    expectBetween(damage, [0, 0, VIEW, 4], WHOLE);
   }, TIMEOUT_MS);
 
   test("[text] a changed word damages its glyphs inside the label, not the page", async () => {

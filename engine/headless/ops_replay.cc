@@ -1,7 +1,7 @@
 // scx-ops-replay: feeds recorded op buffers to the engine and says what became of each.
 //
-//   scx-ops-replay [--tree out.json] [--size WxH] [--scale S] [--damage] [--hit x,y] [--font file]
-//                  script.bin...
+//   scx-ops-replay [--tree out.json] [--size WxH] [--scale S] [--damage] [--damage-check]
+//                  [--hit x,y] [--font file] script.bin...
 //
 // A script is a sequence of records, each: u32 kind, u32 wordCount, u32 stringBytes, then
 // wordCount u32 words (the whole buffer, header included, exactly as the script wants the engine to
@@ -15,7 +15,9 @@
 // as "hit":{"key":..,"id":..}, so a test can see a recycled id; with --damage, also
 // "damage":[x,y,w,h] or null: the device pixels that differ from the picture painted after the
 // record before it, as the engine's damage tracker says, no GPU needed), so a test can see that a
-// refused batch left the tree exactly as it was. --tree writes the final tree, laid out at --size.
+// refused batch left the tree exactly as it was. --damage-check implies --damage and turns on the
+// damage checking mode: a frame whose marks missed a change prints the message and exits 1.
+// --tree writes the final tree, laid out at --size.
 
 #include <algorithm>
 #include <bit>
@@ -59,6 +61,7 @@ struct Options {
   float height = 400;
   float scale = 1;
   bool damage = false;
+  bool damage_check = false;
   std::optional<std::pair<float, float>> hit;
 };
 
@@ -147,10 +150,14 @@ class Replay {
         height_(options.height),
         scale_(options.scale),
         damage_(options.damage),
-        hit_(options.hit) {}
+        hit_(options.hit),
+        retained_(scx::tree::BatchMode::kAuto, options.damage_check) {}
 
   void run(const Record& record, const std::string& name);
   std::string dump();
+
+  /** The first message of the damage checking mode, or empty. */
+  const std::string& failure() const { return failure_; }
 
  private:
   std::string hit_json();
@@ -160,12 +167,13 @@ class Replay {
 
   scx::text::FontEngine font_;
   scx::tree::Document document_;
-  scx::tree::RetainedPaint retained_;
   float width_;
   float height_;
   float scale_;
   bool damage_;
   std::optional<std::pair<float, float>> hit_;
+  scx::tree::RetainedPaint retained_;
+  std::string failure_;
 };
 
 std::string Replay::dump() {
@@ -201,6 +209,10 @@ std::string Replay::damage_json() {
 
   retained_.paint(document_, font_, viewport, scale_, scx::Color{}, true);
   const scx::tree::PixelRect rect = retained_.compare();
+
+  if (std::string problem = retained_.check(); !problem.empty() && failure_.empty()) {
+    failure_ = std::move(problem);
+  }
 
   retained_.keep();
 
@@ -336,8 +348,9 @@ std::optional<Options> parse_options(std::span<const char* const> args) {
       continue;
     }
 
-    if (flag == "--damage") {
+    if (flag == "--damage" || flag == "--damage-check") {
       options.damage = true;
+      options.damage_check = options.damage_check || flag == "--damage-check";
 
       continue;
     }
@@ -373,6 +386,12 @@ int replay_file(Replay& replay, const std::filesystem::path& path) {
     }
 
     replay.run(*record, name);
+
+    if (!replay.failure().empty()) {
+      std::cerr << "scx-ops-replay: " << name << ": " << replay.failure() << '\n';
+
+      return 1;
+    }
   }
 
   return 0;
@@ -383,7 +402,7 @@ int run(std::span<const char* const> args) {
 
   if (!options || options->scripts.empty()) {
     std::cerr << "usage: scx-ops-replay [--tree out.json] [--size WxH] [--scale S] [--damage] "
-                 "[--hit x,y] [--font file] script.bin...\n";
+                 "[--damage-check] [--hit x,y] [--font file] script.bin...\n";
 
     return 2;
   }
