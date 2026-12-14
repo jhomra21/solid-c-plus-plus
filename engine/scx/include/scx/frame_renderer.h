@@ -11,6 +11,7 @@
 #include "scx/tree/damage.h"
 #include "scx/tree/document.h"
 #include "scx/tree/paint.h"
+#include "scx/tree/retained_paint.h"
 
 namespace scx {
 
@@ -66,13 +67,13 @@ class FrameRenderer {
   const FrameTimes& last_times() const { return times_; }
 
   /** What paint did in the most recent draw(). */
-  const tree::PaintStats& last_paint() const { return paint_stats_; }
+  const tree::PaintStats& last_paint() const { return retained_.stats(); }
 
   /** The damage of the most recent draw(), and whether the frame was drawn (D-57, Q2). */
   const FrameDamage& last_damage() const { return damage_; }
 
   /** The next tracked frame reports the whole viewport: the window was resized or exposed. */
-  void forget_damage() { tracker_.forget(); }
+  void forget_damage() { retained_.forget(); }
 
  private:
   tree::Document* document_;
@@ -80,10 +81,7 @@ class FrameRenderer {
   gpu::Renderer* renderer_;
   std::uint64_t atlas_version_ = 0;
   FrameTimes times_;
-  tree::BatchMode batch_mode_;
-  tree::PaintStats paint_stats_;
-  tree::DamageTracker tracker_;
-  tree::PaintScratch scratch_;
+  tree::RetainedPaint retained_;
   FrameDamage damage_;
 };
 

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -923,13 +922,12 @@ class Painter {
 
 }  // namespace
 
-gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font,
-                 PixelSize viewport, float scale, const Color& clear, const PaintOptions& options) {
+void paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font, PixelSize viewport,
+           float scale, const Color& clear, PaintFrame& frame, const PaintOptions& options) {
   font.begin_frame(scale);
-  PaintScratch local;
-  PaintScratch& scratch = options.scratch != nullptr ? *options.scratch : local;
-  gpu::Scene& scene = scratch.order;
+  gpu::Scene& scene = frame.order;
 
+  frame.atlas_reset = false;
   scene.rects.clear();
   scene.glyphs.clear();
   scene.runs.clear();
@@ -942,6 +940,7 @@ gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font
   // A full atlas was emptied while painting: glyph rectangles already in the scene point at
   // pixels that are gone, so the frame is made again against the fresh atlas.
   if (font.atlas_reset_since_frame()) {
+    frame.atlas_reset = true;
     font.begin_retry();
     scene.rects.clear();
     scene.glyphs.clear();
@@ -950,41 +949,14 @@ gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font
     painter.paint_node(Tree::root_index(), Frame{}, 1.0F, Clip{});
   }
 
-  if (options.stats != nullptr) {
-    *options.stats = painter.stats();
-    options.stats->rects = static_cast<std::uint32_t>(scene.rects.size());
-    options.stats->glyphs = static_cast<std::uint32_t>(scene.glyphs.size());
-  }
-
+  if (options.stats == nullptr) return;
   const auto runs = static_cast<std::uint32_t>(scene.runs.size());
 
-  const bool run_batcher = options.batch == BatchMode::kOn ||
-                           (options.batch == BatchMode::kAuto &&
-                            batching_pays(runs, scene.rects.size() + scene.glyphs.size()));
-
-  if (options.stats != nullptr) {
-    options.stats->runs_before = runs;
-    options.stats->runs_after = runs;
-    options.stats->batched = false;
-    options.stats->batch_ns = 0;
-  }
-
-  if (!run_batcher) return std::move(scene);
-
-  gpu::Scene batched;
-  const auto started = std::chrono::steady_clock::now();
-
-  scratch.batcher.batch(scene, batched);
-
-  if (options.stats != nullptr) {
-    options.stats->batched = true;
-    options.stats->runs_after = static_cast<std::uint32_t>(batched.runs.size());
-    options.stats->batch_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                  std::chrono::steady_clock::now() - started)
-                                  .count();
-  }
-
-  return batched;
+  *options.stats = painter.stats();
+  options.stats->rects = static_cast<std::uint32_t>(scene.rects.size());
+  options.stats->glyphs = static_cast<std::uint32_t>(scene.glyphs.size());
+  options.stats->runs_before = runs;
+  options.stats->runs_after = runs;
 }
 
 }  // namespace scx::tree

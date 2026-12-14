@@ -35,30 +35,27 @@ struct PaintStats {
   std::int64_t batch_ns = 0;
 };
 
-/** What paint keeps between frames, so a steady state allocates only the scene it returns. */
-struct PaintScratch {
+/** One painted frame in tree order, never batched. Its vectors are reused from frame to frame. */
+struct PaintFrame {
   gpu::Scene order;
-  RunBatcher batcher;
+  /** The glyph atlas was emptied while painting, so every glyph's uv may differ from last frame. */
+  bool atlas_reset = false;
 };
 
 struct PaintOptions {
   /** Skip a node's own drawing when its box, with its text ink, is outside the window. */
   bool cull = true;
-  /** Filled in when not null. */
+  /** Filled in when not null. The batch fields stay as RetainedPaint sets them. */
   PaintStats* stats = nullptr;
-  /** The buffers to reuse (D-58 F); paint makes its own when null. */
-  PaintScratch* scratch = nullptr;
-  /** Group the instances to cut draw calls: when (batch.h). Off keeps the tree order, run by run.
-   */
-  BatchMode batch = BatchMode::kAuto;
 };
 
 /**
- * Turns a laid-out tree into the scene one frame draws. It reads the tree and nothing else (D-23).
- * Nodes are walked parent first, children in order, and every fill and every text becomes an
- * instance in that order, so a node painted later covers an earlier one, text included. The
- * scene's instances are then regrouped (batch.h) so that overlapping ones keep that order and the
- * rest share draw calls.
+ * Turns a laid-out tree into the scene one frame draws, in tree order, into `frame` (D-58 F: its
+ * vectors are cleared, not freed). It reads the tree and nothing else (D-23). Nodes are walked
+ * parent first, children in order, and every fill and every text becomes an instance in that
+ * order, so a node painted later covers an earlier one, text included. RetainedPaint regroups the
+ * instances (batch.h) when that pays, so that overlapping ones keep that order and the rest share
+ * draw calls.
  * "scale" is device pixels per logical point.
  *
  * These paint props are read here and never by layout, so they can change every frame with no
@@ -85,8 +82,7 @@ struct PaintOptions {
  * none. Text lines come from the font engine's cache; if the glyph atlas was emptied while
  * painting, the frame is painted once more.
  */
-gpu::Scene paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font,
-                 PixelSize viewport, float scale, const Color& clear,
-                 const PaintOptions& options = {});
+void paint(const Tree& tree, const LiveSlots& live, text::FontEngine& font, PixelSize viewport,
+           float scale, const Color& clear, PaintFrame& frame, const PaintOptions& options = {});
 
 }  // namespace scx::tree

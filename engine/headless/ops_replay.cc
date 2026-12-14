@@ -44,6 +44,7 @@
 #include "scx/tree/hit_test.h"
 #include "scx/tree/paint.h"
 #include "scx/tree/reason.h"
+#include "scx/tree/retained_paint.h"
 
 namespace {
 
@@ -159,7 +160,7 @@ class Replay {
 
   scx::text::FontEngine font_;
   scx::tree::Document document_;
-  scx::tree::DamageTracker tracker_;
+  scx::tree::RetainedPaint retained_;
   float width_;
   float height_;
   float scale_;
@@ -198,12 +199,10 @@ std::string Replay::damage_json() {
   const scx::PixelSize viewport{.width = side(width_), .height = side(height_)};
   document_.update_layout(font_, width_, height_);
 
-  scx::gpu::Scene scene = scx::tree::paint(document_.tree(), document_.live_slots(), font_,
-                                           viewport, scale_, scx::Color{});
+  retained_.paint(document_, font_, viewport, scale_, scx::Color{}, true);
+  const scx::tree::PixelRect rect = retained_.compare();
 
-  const scx::tree::PixelRect rect = tracker_.compare(scene);
-
-  tracker_.keep(std::move(scene));
+  retained_.keep();
 
   if (rect.empty()) return R"(,"damage":null)";
 

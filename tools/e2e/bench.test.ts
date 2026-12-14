@@ -14,6 +14,8 @@
  *  6. A frame allocates more as the run goes (a buffer that regrows, a leak) -> the last quarter's allocations per frame do not exceed the first's.
  *  7. perf.json is not written or is not JSON -> the file is read and parsed here.
  *  8. A bench flag is used wrongly -> usage errors (exit 2, one line): --bench-frames without --bench, --bench with --snap or --frames.
+ *  9. Paint or the damage tracker allocates the scene's vectors again every frame (the frame is moved out of paint and into the tracker, the batched
+ *     scene is a fresh local) -> the allocations per frame stay at or under what the scene cost before the frames were kept (47 on Windows release).
  *
  * Artifact: artifacts/e2e/bench/bench-static-perf.json (the whole report, every stage with p50, p95, p99, max).
  */
@@ -26,6 +28,9 @@ import { PRIMARY, runExecutable } from "./examples.ts";
 const DIRECTORY = join("artifacts", "e2e", "bench");
 const TIMEOUT_MS = 180_000;
 const WORK_LIMIT_MS = 2;
+
+// operator new calls per frame of this scene at 0bac3df, before PaintFrame, RetainedPaint and the batched scene were kept between frames.
+const ALLOCS_BEFORE_KEPT_FRAMES = 47;
 const RELEASE = (process.env["SCX_PRESET"] ?? "").endsWith("release");
 
 // Debug and sanitizer builds draw a short run: 2,300 frames under ASan on a paravirtual Metal device take longer than any sane timeout, and
@@ -66,6 +71,15 @@ function stage(perf: { readonly ms: Record<string, Summary> }, name: string): Su
   return found;
 }
 
+/** F: a steady-state frame allocates the same every time, and no more than before the frames were kept. */
+function expectSteadyAllocations(perf: Perf): void {
+  const { counter, firstQuarter, lastQuarter } = perf.allocsPerFrame;
+
+  expect(counter).toContain("operator new");
+  expect(lastQuarter?.p50 ?? Infinity).toBeLessThanOrEqual(firstQuarter?.p50 ?? 0);
+  expect(lastQuarter?.p50 ?? Infinity).toBeLessThanOrEqual(ALLOCS_BEFORE_KEPT_FRAMES);
+}
+
 describe("--bench", () => {
   test(
     "the 5,000-node scene: forced frames after a warm-up (2,000 after 300 on a release build, 50 after 10 otherwise), work p95 under 2 ms on a release build",
@@ -89,9 +103,7 @@ describe("--bench", () => {
       expect(work.mean).toBeCloseTo(frame.mean - acquire.mean - present.mean, 3);
       expect(work.p50).toBeLessThan(frame.p50 + 1e-9);
 
-      // F: a steady-state frame allocates the same every time.
-      expect(perf.allocsPerFrame.counter).toContain("operator new");
-      expect(perf.allocsPerFrame.lastQuarter?.p50 ?? Infinity).toBeLessThanOrEqual(perf.allocsPerFrame.firstQuarter?.p50 ?? 0);
+      expectSteadyAllocations(perf);
       expect(perf.damage.lastFrame).toEqual([0, 0, 0, 0]);
 
       console.log(`bench-static ${RELEASE ? "release" : "non-release"}: ${perf.nodes} nodes, work p50 ${work.p50} p95 ${work.p95} p99 ${work.p99} max ${work.max} ms`);

@@ -23,6 +23,8 @@
  * 13. A value that is not a number must not make a degenerate or out-of-viewport rect [non-finite].
  * 14. A window that is idle presents nothing, and a batch that changes nothing visible draws nothing (D-40) [idle] [empty-skip].
  * 15. A scripted tap on hello reports the switch and the label, and not the page [hello-tap].
+ * 16. The diff keeps its working table between frames, and a cell left from an earlier frame decides a later diff -> three reorders in a row, each
+ *     with a different shortest edit script, damage what moved and no more [myers-repeat].
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -229,6 +231,18 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
     const damage = await lastDamage("reorder", records);
 
     expectBetween(damage, [100, 20, 60, 20], grow(union(BLUE, [100, 20, 60, 20]), 2));
+  }, TIMEOUT_MS);
+
+  test("[myers-repeat] reorders in a row each damage what moved, whatever the diff worked on before", async () => {
+    const lift = (frame: number, id: number): Buffer => change(frame, (batch) => batch.remove(PAGE, id).insert(PAGE, id));
+    const lines = await replay("myers-repeat", [baseline(), lift(2, RED_BOX), lift(3, BLUE_BOX), lift(4, RED_BOX), lift(5, SHADOW_BOX)]);
+    const blue = union(BLUE, [100, 20, 60, 20]);
+    const shadow: Rect = [60 - 30, 100 - 30, 40 + 60, 40 + 60];
+
+    expectBetween(lines[1]?.damage ?? null, RED, grow(RED, 2));
+    expectBetween(lines[2]?.damage ?? null, blue, grow(blue, 2));
+    expectBetween(lines[3]?.damage ?? null, RED, grow(RED, 2));
+    expectBetween(lines[4]?.damage ?? null, shadow, grow(shadow, 3));
   }, TIMEOUT_MS);
 
   test("[text] a changed word damages its glyphs inside the label, not the page", async () => {

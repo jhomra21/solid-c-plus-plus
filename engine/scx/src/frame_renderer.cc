@@ -44,7 +44,7 @@ FrameRenderer::FrameRenderer(tree::Document* document, text::FontEngine* font,
     : document_(document),
       font_(font),
       renderer_(renderer),
-      batch_mode_(batch_mode_from_environment()) {}
+      retained_(batch_mode_from_environment()) {}
 
 std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const FrameSpec& spec) {
   startup::mark("frame_begin");
@@ -55,10 +55,8 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
 
   startup::mark("layout_done");
 
-  gpu::Scene scene = tree::paint(
-      document_->tree(), document_->live_slots(), *font_,
-      device_size(spec.width, spec.height, spec.scale), spec.scale, spec.clear,
-      {.cull = spec.cull, .stats = &paint_stats_, .scratch = &scratch_, .batch = batch_mode_});
+  retained_.paint(*document_, *font_, device_size(spec.width, spec.height, spec.scale), spec.scale,
+                  spec.clear, spec.cull);
 
   const auto painted = std::chrono::steady_clock::now();
 
@@ -72,7 +70,7 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   damage_ = {};
 
   if (spec.track_damage) {
-    damage_.rect = tracker_.compare(scene);
+    damage_.rect = retained_.compare();
     times_.damage_ns = nanoseconds_between(painted, std::chrono::steady_clock::now());
     // A new atlas version may have put other glyphs under the same coordinates: draw then too.
     damage_.drawn =
@@ -81,10 +79,16 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
 
   if (!damage_.drawn) {
     times_.render_ns = 0;
-    tracker_.keep(std::move(scene));
+    retained_.keep();
 
     return std::optional<gpu::Image>();
   }
+
+  // Batching is part of making the scene, so paint_ns counts it, as it always has.
+  const gpu::Scene& scene = retained_.scene();
+  const auto rendering = std::chrono::steady_clock::now();
+
+  times_.paint_ns += retained_.stats().batch_ns;
 
   if (atlas.version != atlas_version_) {
     atlas_version_ = atlas.version;
@@ -96,12 +100,12 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
 
   auto rendered = renderer_->render(scene, spec.capture);
 
-  times_.render_ns = nanoseconds_between(painted, std::chrono::steady_clock::now());
+  times_.render_ns = nanoseconds_between(rendering, std::chrono::steady_clock::now());
 
   if (spec.track_damage && rendered) {
-    tracker_.keep(std::move(scene));
+    retained_.keep();
   } else {
-    tracker_.forget();
+    retained_.forget();
   }
 
   return rendered;
