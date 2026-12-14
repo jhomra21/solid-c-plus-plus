@@ -34,6 +34,30 @@ bool marks_cover(const Tree& tree, const PaintFrame& previous, const PaintFrame&
          previous.cull == current.cull;
 }
 
+void dirty_items(const gpu::Scene& scene, const DirtyRun& run, std::vector<DrawRef>& out) {
+  std::uint32_t rect_at = run.rect_first;
+  std::uint32_t glyph_at = run.first - run.rect_first;
+  std::uint32_t left = run.count;
+
+  // A run of the scene may start before the dirty run does, so its earlier instances are skipped.
+  for (std::size_t at = run.run_first; at < scene.runs.size() && left > 0; ++at) {
+    const gpu::DrawRun& draw = nth(scene.runs, at);
+    const bool glyph = draw.kind == gpu::DrawKind::kGlyphs;
+    std::uint32_t& cursor = glyph ? glyph_at : rect_at;
+    const std::uint32_t from = std::max(draw.first, cursor);
+
+    if (from >= draw.first + draw.count) continue;
+    const std::uint32_t taken = std::min(draw.first + draw.count - from, left);
+
+    for (std::uint32_t item = 0; item < taken; ++item) {
+      out.push_back({.index = from + item, .glyph = glyph});
+    }
+
+    cursor = from + taken;
+    left -= taken;
+  }
+}
+
 DirtyRuns::DirtyRuns() {
   marked_.reserve(2 * static_cast<std::size_t>(kMaxPaintMarks));
   raw_.reserve(2 * static_cast<std::size_t>(kMaxPaintMarks));
@@ -67,11 +91,22 @@ void DirtyRuns::runs_of(const PaintFrame& frame, std::vector<DirtyRun>& out) {
     const std::uint32_t end =
         marked.kind == PaintMark::kSubtree ? span.rect_end + span.glyph_end : first + span.own;
 
-    if (end > first)
-      raw_.push_back({.first = first, .count = end - first, .run_first = span.run_first});
+    if (end > first) {
+      const DirtyRun found{
+          .first = first,
+          .count = end - first,
+          .run_first = span.run_first,
+          .rect_first = span.rect_first,
+      };
+
+      raw_.push_back(found);
+    }
   }
 
-  std::ranges::sort(raw_, {}, &DirtyRun::first);
+  // Equal starts have the same counts before them; the earlier run_first walks every instance.
+  std::ranges::sort(raw_, [](const DirtyRun& a, const DirtyRun& b) {
+    return a.first != b.first ? a.first < b.first : a.run_first < b.run_first;
+  });
   std::uint32_t dirty_before = 0;
 
   for (const DirtyRun& run : raw_) {
@@ -90,6 +125,7 @@ void DirtyRuns::runs_of(const PaintFrame& frame, std::vector<DirtyRun>& out) {
         .count = run.count,
         .clean_before = run.first - dirty_before,
         .run_first = run.run_first,
+        .rect_first = run.rect_first,
     };
 
     out.push_back(separate);

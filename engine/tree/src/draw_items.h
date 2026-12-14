@@ -31,4 +31,8 @@ bool same_item(const gpu::Scene& a, DrawRef x, const gpu::Scene& b, DrawRef y);
 
 void add_item(Bounds& into, const gpu::Scene& scene, DrawRef item);
 
+/** Device pixels a bounds covers, rounded outward and cut to the viewport; the whole viewport for
+ * a value that is not a number, empty for nothing. */
+PixelRect to_pixels(const Bounds& bounds, PixelSize viewport);
+
 }  // namespace scx::tree

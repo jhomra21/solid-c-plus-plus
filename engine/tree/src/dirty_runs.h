@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "scx/tree/damage.h"
 #include "scx/tree/paint.h"
 #include "scx/tree/tree.h"
 
@@ -14,9 +15,13 @@ struct DirtyRun {
   std::uint32_t count = 0;
   std::uint32_t clean_before = 0;  // first minus the dirty instances before it
   std::uint32_t run_first = 0;     // where to start walking Scene::runs
+  std::uint32_t rect_first = 0;    // rects before it; the glyphs before it are first - rect_first
 };
 
-static_assert(sizeof(DirtyRun) == 16);
+static_assert(sizeof(DirtyRun) == 20);
+
+/** Appends the draw refs of `run` to `out`, in draw order, walking `scene.runs`. */
+void dirty_items(const gpu::Scene& scene, const DirtyRun& run, std::vector<DrawRef>& out);
 
 /**
  * Whether the marks can tell what changed between two frames: the tree has not lost track of them

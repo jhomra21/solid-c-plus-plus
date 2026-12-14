@@ -22,13 +22,27 @@ void RetainedPaint::paint(Document& document, text::FontEngine& font, PixelSize 
 PixelRect RetainedPaint::compare() {
   const PaintFrame* previous = has_previous_ ? &nth(frames_, current_ ^ 1U) : nullptr;
 
-  return tracker_.compare(previous, current());
+  damage_ = document_ != nullptr ? tracker_.compare(previous, current(), document_->tree())
+                                 : tracker_.compare_full(previous, current());
+
+  return damage_;
 }
 
 std::string RetainedPaint::check() {
-  if (checker_ == nullptr || !has_previous_ || document_ == nullptr) return {};
+  full_damage_ = damage_;
 
-  return checker_->unmarked(document_->tree(), nth(frames_, current_ ^ 1U), current());
+  if (checker_ == nullptr || !has_previous_ || document_ == nullptr) return {};
+  const PaintFrame& previous = nth(frames_, current_ ^ 1U);
+
+  if (std::string problem = checker_->unmarked(document_->tree(), previous, current());
+      !problem.empty()) {
+    return problem;
+  }
+
+  std::string problem = checker_->damage(previous, current(), damage_);
+  full_damage_ = checker_->full();
+
+  return problem;
 }
 
 const gpu::Scene& RetainedPaint::scene() {

@@ -1,12 +1,17 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "scx/gpu/renderer.h"
 #include "scx/tree/paint.h"
+#include "scx/tree/tree.h"
 
 namespace scx::tree {
+
+struct Bounds;
 
 /** A rectangle of whole device pixels, origin top left. A zero width or height is empty. */
 struct PixelRect {
@@ -23,6 +28,18 @@ struct PixelRect {
 struct DrawRef {
   std::uint32_t index = 0;
   bool glyph = false;
+};
+
+/** What the last compare did, for the bench and the tests. */
+struct DamageInfo {
+  /** The full compare ran (or there was nothing to compare against). */
+  bool full = false;
+  /** Slots the tree marked since the last kept frame. */
+  std::uint32_t marked = 0;
+  /** Dirty runs in the frame just painted. */
+  std::uint32_t runs = 0;
+  /** Instances put into a pairwise or full comparison, both frames together. */
+  std::uint32_t compared = 0;
 };
 
 /**
@@ -42,18 +59,47 @@ struct DrawRef {
  */
 class DamageTracker {
  public:
+  DamageTracker();
+  ~DamageTracker();
+  DamageTracker(const DamageTracker&) = delete;
+  DamageTracker& operator=(const DamageTracker&) = delete;
+  DamageTracker(DamageTracker&&) = delete;
+  DamageTracker& operator=(DamageTracker&&) = delete;
+
   /**
    * The damage of `current` against `previous`. The whole viewport when there is no previous
    * frame (null: the first one, or the window was exposed, resized or lost) or when the viewport or
    * the clear color differ. Empty when the two would draw the same picture.
+   *
+   * It compares only what the tree's marks and the live nodes say may differ (the plan's 4.4):
+   * the dirty runs of the two frames are paired by the number of unmarked instances before them,
+   * and each pair is diffed alone. Everything outside them is the same sequence in both frames, by
+   * the marks' invariant (tree.h, PaintMark). When the marks cannot tell (marks_cover) or the dirty
+   * runs cover more than half of a frame, it runs the full compare.
    */
-  PixelRect compare(const PaintFrame* previous, const PaintFrame& current);
+  PixelRect compare(const PaintFrame* previous, const PaintFrame& current, const Tree& tree);
+
+  /** The compare of every instance of both frames, with no marks: what compare() must stay inside.
+   */
+  PixelRect compare_full(const PaintFrame* previous, const PaintFrame& current);
+
+  /** What the last compare() did. */
+  const DamageInfo& info() const { return info_; }
 
  private:
+  struct Incremental;
+
   /** Marks in removed_ and added_ only what the shortest edit script between the middles changes.
    */
   void keep_order(const gpu::Scene& previous, const gpu::Scene& scene, std::size_t head,
                   std::size_t gone, std::size_t came);
+
+  /** The damage of the dirty runs of both frames, paired by the unmarked instances before them. */
+  PixelRect compare_pairs(const gpu::Scene& previous, const gpu::Scene& scene);
+
+  /** The bounds of what differs between two paired dirty runs (before_ and after_ hold their
+   * items). */
+  void add_pair(Bounds& into, const gpu::Scene& previous, const gpu::Scene& scene);
 
   // PERF: scratch kept between frames so a steady-state compare allocates nothing (D-58 F).
   std::vector<DrawRef> before_;
@@ -61,6 +107,8 @@ class DamageTracker {
   std::vector<char> removed_;
   std::vector<char> added_;
   std::vector<int> trace_;
+  std::unique_ptr<Incremental> inc_;
+  DamageInfo info_;
 };
 
 /** The whole viewport as a rect. */

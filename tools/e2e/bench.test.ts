@@ -16,8 +16,8 @@
  *  8. A bench flag is used wrongly -> usage errors (exit 2, one line): --bench-frames without --bench, --bench with --snap or --frames.
  *  9. Paint or the damage tracker allocates the scene's vectors again every frame (the frame is moved out of paint and into the tracker, the batched
  *     scene is a fresh local) -> the allocations per frame stay at or under what the scene cost before the frames were kept (47 on Windows release).
- * 10. The damage checking mode slows the timed run -> a release run sets SCX_DAMAGE_CHECK=0; the short debug and sanitizer runs keep it on, so the 5,000-node
- *     scene is also checked for a missed mark.
+ * 10. The damage checking mode (it allocates and reads every instance) slows the timed run and fills the allocation count -> the measured run sets
+ *     SCX_DAMAGE_CHECK=0, and a separate short run of the same scene has it on, so the 5,000-node scene is also checked for a missed mark.
  *
  * Artifact: artifacts/e2e/bench/bench-static-perf.json (the whole report, every stage with p50, p95, p99, max).
  */
@@ -54,11 +54,11 @@ type Perf = {
   readonly damage: { readonly lastFrame: readonly number[] };
 };
 
-async function bench(name: string, executable: string, extra: readonly string[]): Promise<Perf> {
+async function bench(name: string, executable: string, extra: readonly string[], check = false): Promise<Perf> {
   mkdirSync(DIRECTORY, { recursive: true });
   const out = join(DIRECTORY, `${name}-perf.json`);
-  // The checking mode allocates and reads every instance: it is off for the run whose time is the criterion, on for the short ones.
-  const environment = RELEASE ? { ...PRIMARY.environment, SCX_DAMAGE_CHECK: "0" } : PRIMARY.environment;
+  // The checking mode allocates and reads every instance: it is off for the runs whose time and allocations are measured.
+  const environment = { ...PRIMARY.environment, SCX_DAMAGE_CHECK: check ? "1" : "0" };
   const run = await runExecutable(executable, ["--bench", "--perf-out", out, ...extra], environment, 150_000);
 
   expect(run.code, run.stderr).toBe(0);
@@ -113,6 +113,17 @@ describe("--bench", () => {
       console.log(`bench-static ${RELEASE ? "release" : "non-release"}: ${perf.nodes} nodes, work p50 ${work.p50} p95 ${work.p95} p99 ${work.p99} max ${work.max} ms`);
 
       if (RELEASE) expect(work.p95).toBeLessThan(WORK_LIMIT_MS);
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "the 5,000-node scene with the damage checking mode on: 50 forced frames after 10 are checked for a missed mark, in every build",
+    async () => {
+      const perf = await bench("bench-static-check", "scx-bench-static", ["--bench-frames", "50", "--warmup", "10"], true);
+
+      expect(perf.measured).toBe(50);
+      expect(perf.damage.lastFrame).toEqual([0, 0, 0, 0]);
     },
     TIMEOUT_MS,
   );

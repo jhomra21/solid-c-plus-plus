@@ -51,6 +51,12 @@ class RetainedPaint {
    */
   std::string check();
 
+  /** The full compare of the last check() (the incremental result when the check is off). */
+  const PixelRect& full_damage() const { return full_damage_; }
+
+  /** What the last compare() did. */
+  const DamageInfo& damage_info() const { return tracker_.info(); }
+
   /** The frame just painted becomes the one the next compare() measures against. The tree's marks
    * are spent. */
   void keep();
@@ -71,6 +77,8 @@ class RetainedPaint {
   gpu::Scene batched_;
   RunBatcher batcher_;
   DamageTracker tracker_;
+  PixelRect damage_;
+  PixelRect full_damage_;
   BatchMode batch_;
   PaintStats stats_;
   std::unique_ptr<DamageCheck> checker_;

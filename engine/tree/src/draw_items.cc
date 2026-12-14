@@ -1,5 +1,8 @@
 #include "draw_items.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "scx/core/nth.h"
 
 namespace scx::tree {
@@ -38,6 +41,27 @@ void add_item(Bounds& into, const gpu::Scene& scene, DrawRef item) {
   } else {
     add_instance(into, nth(scene.rects, item.index));
   }
+}
+
+PixelRect to_pixels(const Bounds& bounds, PixelSize viewport) {
+  if (!bounds.valid) return whole(viewport);
+
+  if (bounds.empty) return {};
+  const auto limit_x = static_cast<float>(viewport.width);
+  const auto limit_y = static_cast<float>(viewport.height);
+  const float left = std::clamp(std::floor(bounds.left), 0.0F, limit_x);
+  const float top = std::clamp(std::floor(bounds.top), 0.0F, limit_y);
+  const float right = std::clamp(std::ceil(bounds.right), 0.0F, limit_x);
+  const float bottom = std::clamp(std::ceil(bounds.bottom), 0.0F, limit_y);
+
+  if (right <= left || bottom <= top) return {};
+
+  return {
+      .x = static_cast<std::int32_t>(left),
+      .y = static_cast<std::int32_t>(top),
+      .width = static_cast<std::int32_t>(right - left),
+      .height = static_cast<std::int32_t>(bottom - top),
+  };
 }
 
 }  // namespace scx::tree

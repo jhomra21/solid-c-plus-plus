@@ -5,6 +5,7 @@
 #include <span>
 
 #include "bounds.h"
+#include "dirty_runs.h"
 #include "draw_items.h"
 #include "scx/core/nth.h"
 
@@ -14,27 +15,6 @@ namespace {
 
 /** The most edits the exact diff looks for before it settles for one window around all of them. */
 constexpr int kMaxEdits = 64;
-
-PixelRect to_pixels(const Bounds& bounds, PixelSize viewport) {
-  if (!bounds.valid) return whole(viewport);
-
-  if (bounds.empty) return {};
-  const auto limit_x = static_cast<float>(viewport.width);
-  const auto limit_y = static_cast<float>(viewport.height);
-  const float left = std::clamp(std::floor(bounds.left), 0.0F, limit_x);
-  const float top = std::clamp(std::floor(bounds.top), 0.0F, limit_y);
-  const float right = std::clamp(std::ceil(bounds.right), 0.0F, limit_x);
-  const float bottom = std::clamp(std::ceil(bounds.bottom), 0.0F, limit_y);
-
-  if (right <= left || bottom <= top) return {};
-
-  return {
-      .x = static_cast<std::int32_t>(left),
-      .y = static_cast<std::int32_t>(top),
-      .width = static_cast<std::int32_t>(right - left),
-      .height = static_cast<std::int32_t>(bottom - top),
-  };
-}
 
 }  // namespace
 
@@ -177,9 +157,36 @@ void add_marked(Bounds& into, const gpu::Scene& scene, const Order& order, std::
   }
 }
 
+/** The middles of a pair longer than this are taken whole: the exact script is not worth it. */
+constexpr std::size_t kExactLimit = 8192;
+
+std::uint32_t covered(const std::vector<DirtyRun>& runs) {
+  std::uint32_t total = 0;
+
+  for (const DirtyRun& run : runs) total += run.count;
+
+  return total;
+}
+
+std::uint32_t item_count(const gpu::Scene& scene) {
+  return static_cast<std::uint32_t>(scene.rects.size() + scene.glyphs.size());
+}
+
 }  // namespace
 
-PixelRect DamageTracker::compare(const PaintFrame* previous_frame, const PaintFrame& current) {
+/** The scratch of the incremental path, kept between frames. */
+struct DamageTracker::Incremental {
+  DirtyRuns dirty;
+  std::vector<DirtyRun> before;
+  std::vector<DirtyRun> after;
+};
+
+DamageTracker::DamageTracker() : inc_(std::make_unique<Incremental>()) {}
+
+DamageTracker::~DamageTracker() = default;
+
+PixelRect DamageTracker::compare_full(const PaintFrame* previous_frame, const PaintFrame& current) {
+  info_.full = true;
   const gpu::Scene& scene = current.order;
 
   if (previous_frame == nullptr || scene.viewport != previous_frame->order.viewport ||
@@ -191,6 +198,7 @@ PixelRect DamageTracker::compare(const PaintFrame* previous_frame, const PaintFr
 
   draw_order(previous, before_);
   draw_order(scene, after_);
+  info_.compared = static_cast<std::uint32_t>(before_.size() + after_.size());
   const auto [head, tail] = common_ends(previous, before_, scene, after_);
   const std::size_t gone = before_.size() - head - tail;
   const std::size_t came = after_.size() - head - tail;
@@ -199,16 +207,111 @@ PixelRect DamageTracker::compare(const PaintFrame* previous_frame, const PaintFr
   removed_.assign(gone, 1);
   added_.assign(came, 1);
 
-  // Items in both middles that keep their order are the same pixels; everything else changed. The
-  // exact script is only worth it for a small middle: a long one is taken whole.
-  constexpr std::size_t kExactLimit = 8192;
-
+  // Items in both middles that keep their order are the same pixels; everything else changed.
   if (gone + came <= kExactLimit) keep_order(previous, scene, head, gone, came);
 
   Bounds bounds;
 
   add_marked(bounds, previous, before_, head, removed_);
   add_marked(bounds, scene, after_, head, added_);
+
+  return to_pixels(bounds, scene.viewport);
+}
+
+void DamageTracker::add_pair(Bounds& into, const gpu::Scene& previous, const gpu::Scene& scene) {
+  info_.compared += static_cast<std::uint32_t>(before_.size() + after_.size());
+  const auto [head, tail] = common_ends(previous, before_, scene, after_);
+  const std::size_t gone = before_.size() - head - tail;
+  const std::size_t came = after_.size() - head - tail;
+
+  if (gone == 0 && came == 0) return;
+  removed_.assign(gone, 1);
+  added_.assign(came, 1);
+
+  if (gone > 0 && came > 0 && gone + came > 2 && gone + came <= kExactLimit) {
+    keep_order(previous, scene, head, gone, came);
+  }
+
+  add_marked(into, previous, before_, head, removed_);
+  add_marked(into, scene, after_, head, added_);
+}
+
+namespace {
+
+/** Which of the next two dirty runs to take: both when they sit in the same gap, else the one
+ * whose gap comes first. */
+enum class Side : std::uint8_t { kBoth, kBefore, kAfter };
+
+Side next_side(const std::vector<DirtyRun>& before, std::size_t i,
+               const std::vector<DirtyRun>& after, std::size_t j) {
+  if (i >= before.size()) return Side::kAfter;
+
+  if (j >= after.size()) return Side::kBefore;
+  const std::uint32_t was = nth(before, i).clean_before;
+  const std::uint32_t is = nth(after, j).clean_before;
+
+  if (was == is) return Side::kBoth;
+
+  return was < is ? Side::kBefore : Side::kAfter;
+}
+
+/** Whether the dirty runs are few enough for the pairs to pay: past half of a frame they cost as
+ * much as the whole and tell less. A scene with no runs cannot be walked by position. */
+bool worth_pairing(const gpu::Scene& previous, const std::vector<DirtyRun>& before,
+                   const gpu::Scene& scene, const std::vector<DirtyRun>& after) {
+  if (2 * covered(before) > item_count(previous) || 2 * covered(after) > item_count(scene)) {
+    return false;
+  }
+
+  return (!scene.runs.empty() || item_count(scene) == 0) &&
+         (!previous.runs.empty() || item_count(previous) == 0);
+}
+
+}  // namespace
+
+PixelRect DamageTracker::compare(const PaintFrame* previous_frame, const PaintFrame& current,
+                                 const Tree& tree) {
+  info_ = {};
+
+  if (previous_frame == nullptr || !marks_cover(tree, *previous_frame, current)) {
+    return compare_full(previous_frame, current);
+  }
+
+  Incremental& inc = *inc_;
+
+  info_.marked = static_cast<std::uint32_t>(tree.paint_marked().size());
+  inc.dirty.collect(tree, *previous_frame, current);
+  inc.dirty.runs_of(*previous_frame, inc.before);
+  inc.dirty.runs_of(current, inc.after);
+  info_.runs = static_cast<std::uint32_t>(inc.before.size() + inc.after.size());
+
+  if (!worth_pairing(previous_frame->order, inc.before, current.order, inc.after)) {
+    return compare_full(previous_frame, current);
+  }
+
+  return compare_pairs(previous_frame->order, current.order);
+}
+
+PixelRect DamageTracker::compare_pairs(const gpu::Scene& previous, const gpu::Scene& scene) {
+  Incremental& inc = *inc_;
+  Bounds bounds;
+  std::size_t i = 0;
+  std::size_t j = 0;
+
+  // Runs with the same number of unmarked instances before them sit in the same gap. A run with
+  // no partner was added or removed whole.
+  while (i < inc.before.size() || j < inc.after.size()) {
+    const Side side = next_side(inc.before, i, inc.after, j);
+
+    before_.clear();
+    after_.clear();
+
+    if (side != Side::kAfter) dirty_items(previous, nth(inc.before, i++), before_);
+
+    if (side != Side::kBefore) dirty_items(scene, nth(inc.after, j++), after_);
+
+    add_pair(bounds, previous, scene);
+  }
 
   return to_pixels(bounds, scene.viewport);
 }

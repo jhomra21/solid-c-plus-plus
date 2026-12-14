@@ -16,7 +16,9 @@
 // "damage":[x,y,w,h] or null: the device pixels that differ from the picture painted after the
 // record before it, as the engine's damage tracker says, no GPU needed), so a test can see that a
 // refused batch left the tree exactly as it was. --damage-check implies --damage and turns on the
-// damage checking mode: a frame whose marks missed a change prints the message and exits 1.
+// damage checking mode: a frame whose marks missed a change prints the message and exits 1, and
+// every line also has "damageFull" (the compare of every instance of both frames, which the
+// "damage" must lie inside) and "compare":{"full","marked","runs","items"}, what the compare did.
 // --tree writes the final tree, laid out at --size.
 
 #include <algorithm>
@@ -150,6 +152,7 @@ class Replay {
         height_(options.height),
         scale_(options.scale),
         damage_(options.damage),
+        check_(options.damage_check),
         hit_(options.hit),
         retained_(scx::tree::BatchMode::kAuto, options.damage_check) {}
 
@@ -171,6 +174,7 @@ class Replay {
   float height_;
   float scale_;
   bool damage_;
+  bool check_;
   std::optional<std::pair<float, float>> hit_;
   scx::tree::RetainedPaint retained_;
   std::string failure_;
@@ -216,9 +220,19 @@ std::string Replay::damage_json() {
 
   retained_.keep();
 
-  if (rect.empty()) return R"(,"damage":null)";
+  const auto json = [](const scx::tree::PixelRect& one) {
+    if (one.empty()) return std::string("null");
 
-  return std::format(R"(,"damage":[{},{},{},{}])", rect.x, rect.y, rect.width, rect.height);
+    return std::format("[{},{},{},{}]", one.x, one.y, one.width, one.height);
+  };
+
+  if (!check_) return std::format(R"(,"damage":{})", json(rect));
+
+  const scx::tree::DamageInfo& info = retained_.damage_info();
+
+  return std::format(
+      R"(,"damage":{},"damageFull":{},"compare":{{"full":{},"marked":{},"runs":{},"items":{}}})",
+      json(rect), json(retained_.full_damage()), info.full, info.marked, info.runs, info.compared);
 }
 
 void Replay::print(std::string_view body) {

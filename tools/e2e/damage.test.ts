@@ -40,6 +40,19 @@
  * 24. MISSED MARK: a text node is swapped inside a text element; the text node draws nothing, the element's glyphs change [text-node-swap].
  * 25. TOO MANY MARKS: one op that moves more than 1,024 nodes (a padding change on a long row) takes the full compare and still gives a
  *     correct rect [cap].
+ *
+ * Added with the incremental compare (section 4.4, 4.6). The replay prints "damageFull", the compare of every instance of both frames, next to
+ * "damage", and the engine's own check fails the run when the two differ in emptiness or when the damage misses an instance that is in only one
+ * frame:
+ * 26. The incremental rect is not the full compare's when one change is all that happened -> every case below asserts damage equals damageFull
+ *     (the same rect), except the ones that name more than one change, which assert damage lies inside damageFull and holds each change
+ *     [two-changes].
+ * 27. Two changes far apart pair wrongly: the runs of the two frames are matched by the instances between them, so a node inserted before
+ *     one of them shifts every later pair -> an insert in front of a change in one batch still damages both places [two-changes].
+ * 28. A run with no partner (a node that exists in one frame only) is missed [slot-reuse] [removal] [outside].
+ * 30. The marks are collected and then ignored: every compare is the full one, and nothing is gained -> a one-prop change reports no full
+ *     compare and compares only the changed instance of each frame [prop-change], and an idle frame compares nothing [same-value].
+ * 29. A frame whose marks cover most of it is still right: it takes the full compare [cap] [mass-change].
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -66,7 +79,7 @@ const ABSOLUTE = 1;
 
 type Rect = readonly [number, number, number, number];
 
-type Line = { readonly op: string; readonly status?: string; readonly damage: Rect | null };
+type Line = { readonly op: string; readonly status?: string; readonly damage: Rect | null; readonly damageFull: Rect | null; readonly compare: { readonly full: boolean; readonly marked: number; readonly runs: number; readonly items: number } };
 
 const WHOLE: Rect = [0, 0, VIEW, VIEW];
 
@@ -111,7 +124,8 @@ function change(frame: number, edit: (batch: OpBatch) => OpBatch): Buffer {
   return edit(new OpBatch()).commit(frame).record();
 }
 
-async function replay(name: string, records: readonly Buffer[], scale = 1): Promise<Line[]> {
+/** `exact`: the incremental damage is the full compare's; false for a case with several changes, where it may be tighter. */
+async function replay(name: string, records: readonly Buffer[], scale = 1, exact = true): Promise<Line[]> {
   mkdirSync(ARTIFACT_DIR, { recursive: true });
   const file = join(ARTIFACT_DIR, name + ".bin");
 
@@ -122,12 +136,19 @@ async function replay(name: string, records: readonly Buffer[], scale = 1): Prom
   expect(run.code, run.stderr).toBe(0);
 
   // SAFETY: scx-ops-replay prints one JSON object per record with these fields.
-  return run.stdout.split(/\r?\n/u).filter((line) => line.startsWith("{")).map((line) => JSON.parse(line) as Line);
+  const lines = run.stdout.split(/\r?\n/u).filter((line) => line.startsWith("{")).map((line) => JSON.parse(line) as Line);
+
+  for (const [at, line] of lines.entries()) {
+    if (exact) expect(line.damage, "record " + String(at) + ": damage against damageFull").toEqual(line.damageFull);
+    else expect(line.damage === null || contains(line.damageFull, line.damage), "record " + String(at) + ": damage " + JSON.stringify(line.damage) + " must lie inside " + JSON.stringify(line.damageFull)).toBe(true);
+  }
+
+  return lines;
 }
 
 /** The damage of the last record. */
-async function lastDamage(name: string, records: readonly Buffer[], scale = 1): Promise<Rect | null> {
-  const lines = await replay(name, records, scale);
+async function lastDamage(name: string, records: readonly Buffer[], scale = 1, exact = true): Promise<Rect | null> {
+  const lines = await replay(name, records, scale, exact);
 
   return lines.at(-1)?.damage ?? null;
 }
@@ -161,7 +182,10 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
   }, TIMEOUT_MS);
 
   test("[same-value] a prop set to its own value damages nothing", async () => {
-    expect(await lastDamage("same-value", [baseline(), change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0xff0000ff))])).toBeNull();
+    const lines = await replay("same-value", [baseline(), change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0xff0000ff))]);
+
+    expect(lines[1]?.damage).toBeNull();
+    expect(lines[1]?.compare.full).toBe(false);
   }, TIMEOUT_MS);
 
   test("[same-value] a prop that draws nothing (a fill level on a box with its fill unchanged is drawn; a listen mask is not) damages nothing", async () => {
@@ -169,9 +193,12 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
   }, TIMEOUT_MS);
 
   test("[prop-change] a new fill damages the box and little else", async () => {
-    const damage = await lastDamage("prop-change", [baseline(), change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0x00ffffff))]);
+    const lines = await replay("prop-change", [baseline(), change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0x00ffffff))]);
 
-    expectBetween(damage, RED, grow(RED, 2));
+    expectBetween(lines[1]?.damage ?? null, RED, grow(RED, 2));
+    // [marks-used] the marks decide it: no full compare, and only the one instance of each frame is compared (the page's 8 are not).
+    expect(lines[1]?.compare, "compare " + JSON.stringify(lines[1]?.compare)).toEqual({ full: false, marked: 1, runs: 2, items: 2 });
+    expect(lines[0]?.compare.full).toBe(true);
   }, TIMEOUT_MS);
 
   test("[live-slot] a live slot that moves a node damages its old and its new place, kids included", async () => {
@@ -365,6 +392,28 @@ describe("damage from the tree (scx-ops-replay --damage)", () => {
     // The row's 1,100 children are 1 point wide and 4 high at the top, each a different color; all of them shift right by 5, so the whole
     // visible strip changes (same-colored bars would not: a shift by 5 of a repeating pattern leaves its middle as it was).
     expectBetween(damage, [0, 0, VIEW, 4], WHOLE);
+  }, TIMEOUT_MS);
+
+  test("[two-changes] two changes far apart in one batch, and a node inserted in front of them, damage every place and stay inside the full compare", async () => {
+    const edit = change(2, (batch) => batch.setColor(RED_BOX, Prop.fill, 0x00ffffff).setColor(SHADOW_BOX, Prop.fill, 0xff00ffff));
+    const damage = await lastDamage("two-changes", [baseline(), edit], 1, false);
+
+    expect(contains(damage, RED), "damage " + JSON.stringify(damage)).toBe(true);
+    expect(contains(damage, [60, 100, 40, 40]), "damage " + JSON.stringify(damage)).toBe(true);
+
+    const front = change(3, (batch) =>
+      place(batch.create(LATE, ElementType.view).insert(PAGE, LATE), LATE, 150, 150, 20, 20, 0xffff00ff).setColor(BLUE_BOX, Prop.fill, 0x123456ff).setF32(LABEL, Prop.fontSize, 24),
+    );
+
+    const later = await lastDamage("two-changes-insert", [baseline(), edit, front], 1, false);
+
+    expect(contains(later, BLUE) && contains(later, [150, 150, 20, 20]) && contains(later, [20, 160, 60, 24]), "damage " + JSON.stringify(later)).toBe(true);
+  }, TIMEOUT_MS);
+
+  test("[mass-change] a change that marks most of the page takes the full compare and gives the same rect", async () => {
+    const edit = change(2, (batch) => batch.setF32(PAGE, Prop.opacity, 0.5));
+
+    expectBetween(await lastDamage("mass-change", [baseline(), edit]), [0, 0, 160, 180], WHOLE);
   }, TIMEOUT_MS);
 
   test("[text] a changed word damages its glyphs inside the label, not the page", async () => {

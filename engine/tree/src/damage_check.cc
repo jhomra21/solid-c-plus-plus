@@ -1,6 +1,7 @@
 #include "damage_check.h"
 
 #include <format>
+#include <unordered_map>
 
 #include "scx/core/nth.h"
 
@@ -42,7 +43,94 @@ void skip_dirty(const std::vector<DirtyRun>& runs, std::size_t& next, std::size_
   }
 }
 
+/** The bytes of an instance with its kind in front: two instances are the same when these are. */
+std::string item_key(const gpu::Scene& scene, DrawRef item) {
+  std::string key(1, item.glyph ? 'g' : 'r');
+
+  const auto add = [&key](const auto& instance) {
+    // SAFETY: instances are trivially copyable and have no padding (static_asserts in instance.h).
+    const auto bytes = std::as_bytes(std::span(&instance, 1));
+
+    for (const std::byte value : bytes) key.push_back(static_cast<char>(value));
+  };
+
+  if (item.glyph) {
+    add(nth(scene.glyphs, item.index));
+  } else {
+    add(nth(scene.rects, item.index));
+  }
+
+  return key;
+}
+
+/** How many more times an instance is in the previous frame than in the current one. */
+struct Tally {
+  std::int64_t balance = 0;
+  const gpu::Scene* scene = nullptr;  // a frame that has one of the instances that differ
+  DrawRef item;
+};
+
+bool inside(const PixelRect& outer, const PixelRect& inner) {
+  return inner.empty() || (!outer.empty() && inner.x >= outer.x && inner.y >= outer.y &&
+                           inner.x + inner.width <= outer.x + outer.width &&
+                           inner.y + inner.height <= outer.y + outer.height);
+}
+
+std::string show(const PixelRect& rect) {
+  if (rect.empty()) return "empty";
+
+  return std::format("[{},{},{},{}]", rect.x, rect.y, rect.width, rect.height);
+}
+
 }  // namespace
+
+std::string DamageCheck::damage(const PaintFrame& previous, const PaintFrame& current,
+                                const PixelRect& got) {
+  full_rect_ = full_.compare_full(&previous, current);
+
+  if (got.empty() != full_rect_.empty()) {
+    return std::format("damage check: the incremental damage is {} but the full compare gives {}",
+                       show(got), show(full_rect_));
+  }
+
+  std::unordered_map<std::string, Tally> tally;
+  draw_order(previous.order, before_);
+  draw_order(current.order, after_);
+
+  for (const DrawRef item : before_) {
+    Tally& one = tally[item_key(previous.order, item)];
+
+    ++one.balance;
+    one.scene = &previous.order;
+    one.item = item;
+  }
+
+  for (const DrawRef item : after_) {
+    Tally& one = tally[item_key(current.order, item)];
+
+    if (--one.balance < 0) {
+      one.scene = &current.order;
+      one.item = item;
+    }
+  }
+
+  for (const auto& [key, one] : tally) {
+    if (one.balance == 0) continue;
+    Bounds bounds;
+
+    add_item(bounds, *one.scene, one.item);
+    const PixelRect where = to_pixels(bounds, current.order.viewport);
+
+    if (!inside(got, where)) {
+      return std::format(
+          "damage check: an instance that is in only one of the two frames covers {} but the "
+          "incremental damage is {} (the full compare gives {})",
+          show(where), show(got), show(full_rect_));
+    }
+  }
+
+  return {};
+}
 
 std::string DamageCheck::unmarked(const Tree& tree, const PaintFrame& previous,
                                   const PaintFrame& current) {
