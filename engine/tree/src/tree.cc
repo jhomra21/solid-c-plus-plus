@@ -1,6 +1,7 @@
 #include "scx/tree/tree.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 
 #include "scx/core/nth.h"
@@ -187,7 +188,29 @@ bool reaches(PropId prop) {
   }
 }
 
+constexpr std::array kTransformProps{
+    PropId::kTranslateX, PropId::kTranslateY, PropId::kScale,   PropId::kScaleX,
+    PropId::kScaleY,     PropId::kOriginX,    PropId::kOriginY,
+};
+
+bool is_transform_prop(PropId prop) {
+  return std::ranges::find(kTransformProps, prop) != kTransformProps.end();
+}
+
 }  // namespace
+
+void Tree::refresh_paint_flags(std::uint32_t index) {
+  Node& target = *nth(slots_, index).node;
+
+  const bool moved =
+      std::ranges::any_of(kTransformProps, [&](PropId prop) { return target.props.has(prop); });
+
+  target.transformed = moved || std::ranges::any_of(target.bindings, [](const LiveBinding& bound) {
+                         return is_transform_prop(bound.prop);
+                       });
+
+  target.clips = target.props.u32(PropId::kClip) != 0;
+}
 
 // A clear node has clear ancestors (paint makes a node only after its children, and every change
 // clears the whole path), so the walk stops at the first clear one. Text nodes are never made by
@@ -303,7 +326,10 @@ void Tree::set_bits(std::uint32_t index, PropId prop, std::uint32_t bits) {
 
   if (info.layout) mark_dirty(index);
 
-  if (reaches(prop)) invalidate_bounds(index);
+  if (reaches(prop)) {
+    refresh_paint_flags(index);
+    invalidate_bounds(index);
+  }
 }
 
 void Tree::set_str(std::uint32_t index, PropId prop, std::string value) {
@@ -311,7 +337,10 @@ void Tree::set_str(std::uint32_t index, PropId prop, std::string value) {
 
   if (prop_info(prop).layout) mark_dirty(index);
 
-  if (reaches(prop)) invalidate_bounds(index);
+  if (reaches(prop)) {
+    refresh_paint_flags(index);
+    invalidate_bounds(index);
+  }
 }
 
 void Tree::unset(std::uint32_t index, PropId prop) {
@@ -319,7 +348,10 @@ void Tree::unset(std::uint32_t index, PropId prop) {
 
   if (prop_info(prop).layout) mark_dirty(index);
 
-  if (reaches(prop)) invalidate_bounds(index);
+  if (reaches(prop)) {
+    refresh_paint_flags(index);
+    invalidate_bounds(index);
+  }
 }
 
 void Tree::set_text(std::uint32_t index, std::string text) {
@@ -341,6 +373,7 @@ void Tree::add_binding(std::uint32_t index, const LiveBinding& binding) {
     *same = binding;
   }
 
+  refresh_paint_flags(index);
   invalidate_bounds(index);
 }
 

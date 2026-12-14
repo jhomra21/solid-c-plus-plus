@@ -119,6 +119,13 @@ struct Node {
    * layout prop (font size, weight) changes, which is every change that can alter the line.
    */
   mutable text::TextRef text_ref;
+  /**
+   * Whether any translate, scale or origin prop is set or bound to a live slot, and whether clip
+   * is on. The tree keeps both current whenever those props or bindings change, so paint and
+   * hit-test skip the prop reads for the common node with neither.
+   */
+  bool transformed = false;
+  bool clips = false;
   /** The subtree's reach for culling. A cache paint fills through a const tree. */
   mutable SubtreeBounds bounds;
 };
@@ -223,6 +230,8 @@ class Tree {
   void invalidate_bounds(std::uint32_t index);
   void kill(std::uint32_t index);
   void clear_group(std::uint32_t index, const PropInfo& info);
+  /** Recomputes the node's transformed and clips flags from its props and bindings. */
+  void refresh_paint_flags(std::uint32_t index);
 
   std::vector<Slot> slots_;
   std::vector<Saved> saved_;

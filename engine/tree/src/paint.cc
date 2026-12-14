@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <numbers>
 #include <utility>
+#include <vector>
 
 #include "scx/tree/transform.h"
 
@@ -154,14 +155,7 @@ class Painter {
   void paint_node(std::uint32_t index, const Frame& parent, float parent_opacity,
                   const Clip& clip) {
     const Node& node = *tree_->node(index);
-
-    // Opacity multiplies into descendants (D-57): a child of a half-opaque parent draws at half of
-    // its own. Clamped here as well as by the decoder, for a scene that did not come from it.
-    const float opacity = parent_opacity * std::clamp(std::isfinite(value(node, PropId::kOpacity))
-                                                          ? value(node, PropId::kOpacity)
-                                                          : 1.0F,
-                                                      0.0F, 1.0F);
-
+    const float opacity = parent_opacity * own_opacity(node);
     const NodeTransform own = transform_of(node, *live_);
 
     ++stats_.visited;
@@ -169,20 +163,17 @@ class Painter {
     // A scale of 0 flattens the node and everything under it to nothing: nothing is drawn, and
     // nothing here divides by it.
     if (opacity <= 0.0F || own.scale_x == 0.0F || own.scale_y == 0.0F) return;
-    Draw draw{.view = view_of(node, parent, own), .opacity = opacity, .clip = clip};
-    Emission drawn = paint_box(node, draw);
 
-    // The node's own fill, border and shadow are not cut by its own clip; its text and children
-    // are.
-    if (node.props.u32(PropId::kClip) != 0) draw.clip = narrowed(clip, node, draw.view);
+    // A container with nothing of its own to draw has no use for the view's scaling and box.
+    if (node.type != ElementType::kText && !node.clips && !has_box_paint(node)) {
+      if (!clip.empty) walk_children(index, node, child_frame(parent, node, own), opacity, clip);
 
-    if (!draw.clip.empty && node.type == ElementType::kText) {
-      drawn = merge(drawn, paint_text(node, draw));
+      return;
     }
 
-    tally(drawn);
+    Draw draw{.view = view_of(node, parent, own), .opacity = opacity, .clip = clip};
 
-    if (node.type != ElementType::kText && !draw.clip.empty) walk_children(index, node, draw);
+    paint_own(index, node, draw);
   }
 
   const PaintStats& stats() const { return stats_; }
@@ -190,6 +181,35 @@ class Painter {
   void reset_stats() { stats_ = {}; }
 
  private:
+  /**
+   * Opacity multiplies into descendants (D-57): a child of a half-opaque parent draws at half of
+   * its own. Clamped here as well as by the decoder, for a scene that did not come from it.
+   */
+  float own_opacity(const Node& node) const {
+    const float raw = value(node, PropId::kOpacity);
+
+    return std::clamp(std::isfinite(raw) ? raw : 1.0F, 0.0F, 1.0F);
+  }
+
+  /** A node that draws, clips or is text: its own drawing, then its children. */
+  void paint_own(std::uint32_t index, const Node& node, Draw& draw) {
+    const bool is_text = node.type == ElementType::kText;
+    const Clip outer = draw.clip;
+    Emission drawn = paint_box(node, draw);
+
+    // The node's own fill, border and shadow are not cut by its own clip; its text and children
+    // are.
+    if (node.clips) draw.clip = narrowed(outer, node, draw.view);
+
+    if (!draw.clip.empty && is_text) drawn = merge(drawn, paint_text(node, draw));
+
+    tally(drawn);
+
+    if (!is_text && !draw.clip.empty) {
+      walk_children(index, node, draw.view.frame, draw.opacity, draw.clip);
+    }
+  }
+
   static Emission merge(Emission first, Emission second) {
     if (first == Emission::kDrawn || second == Emission::kDrawn) return Emission::kDrawn;
 
@@ -203,21 +223,56 @@ class Painter {
     if (own == Emission::kCulled) ++stats_.culled;
   }
 
-  void walk_children(std::uint32_t index, const Node& node, const Draw& draw) {
+  void walk_children(std::uint32_t index, const Node& node, const Frame& frame, float opacity,
+                     const Clip& clip) {
     if (!cull_) {
-      for (const std::uint32_t child : node.children) {
-        paint_node(child, draw.view.frame, draw.opacity, draw.clip);
-      }
+      for (const std::uint32_t child : node.children) paint_node(child, frame, opacity, clip);
 
       return;
     }
 
     // The kids hold each child's reach in one array, so a list of 10,000 rows is tested without
-    // loading 10,000 nodes.
-    for (const KidReach& kid : bounds_of(index).kids) {
-      if (!kid.walk && kid_outside(kid, draw.view.frame, draw.clip)) continue;
-      paint_node(kid.index, draw.view.frame, draw.opacity, draw.clip);
+    // loading 10,000 nodes. Most parents are unscaled and unclipped, which takes the cheap test.
+    const std::vector<KidReach>& kids = bounds_of(index).kids;
+
+    if (frame.sx == 1.0F && frame.sy == 1.0F && !clip.active) {
+      walk_plain_kids(kids, frame, opacity, clip);
+
+      return;
     }
+
+    for (const KidReach& kid : kids) {
+      if (!kid.walk && kid_outside(kid, frame, clip)) continue;
+      paint_node(kid.index, frame, opacity, clip);
+    }
+  }
+
+  /** The kids of an unscaled, unclipped parent: four compares on the shifted reach, the same sums
+   * as kid_outside's. */
+  void walk_plain_kids(const std::vector<KidReach>& kids, const Frame& frame, float opacity,
+                       const Clip& clip) {
+    const float x = frame.tx * scale_;
+    const float y = frame.ty * scale_;
+    const auto width = static_cast<float>(viewport_.width);
+    const auto height = static_cast<float>(viewport_.height);
+
+    for (const KidReach& kid : kids) {
+      if (!kid.walk &&
+          (kid.empty || x + kid.right + kCullSlack <= 0.0F || y + kid.bottom + kCullSlack <= 0.0F ||
+           x + kid.left - kCullSlack >= width || y + kid.top - kCullSlack >= height)) {
+        skip(kid);
+
+        continue;
+      }
+
+      paint_node(kid.index, frame, opacity, clip);
+    }
+  }
+
+  void skip(const KidReach& kid) {
+    ++stats_.skipped;
+    stats_.skipped_nodes += kid.nodes;
+    stats_.culled += kid.drawing;
   }
 
   View view_of(const Node& node, const Frame& parent, const NodeTransform& own) const {
@@ -325,7 +380,7 @@ class Painter {
         .bottom = height + kCullSlack,
     };
 
-    const Span* cut = node.props.u32(PropId::kClip) != 0 ? &box : nullptr;
+    const Span* cut = node.clips ? &box : nullptr;
 
     if (has_box_paint(node)) {
       unite(made, own_reach(node, width, height, {.unit = scale_, .x = scale_, .y = scale_}));
@@ -454,9 +509,7 @@ class Painter {
       return false;
     }
 
-    ++stats_.skipped;
-    stats_.skipped_nodes += kid.nodes;
-    stats_.culled += kid.drawing;
+    skip(kid);
 
     return true;
   }

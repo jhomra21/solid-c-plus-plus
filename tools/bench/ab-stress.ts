@@ -13,7 +13,10 @@ import { join } from "node:path";
 type Side = { readonly label: string; readonly exe: string; readonly bundle: string };
 
 type Perf = {
-  readonly ms: { readonly work: { readonly p50: number; readonly p95: number; readonly p99: number; readonly max: number } };
+  readonly ms: {
+    readonly work: { readonly p50: number; readonly p95: number; readonly p99: number; readonly max: number };
+    readonly paint: { readonly p50: number; readonly p95: number; readonly p99: number; readonly max: number };
+  };
   readonly allocsPerFrame?: number;
 };
 
@@ -75,6 +78,9 @@ for (const meters of ["signals", "live"]) {
       p95: stat((perf) => perf.ms.work.p95),
       p99: stat((perf) => perf.ms.work.p99),
       max: stat((perf) => perf.ms.work.max),
+      paintP50: stat((perf) => perf.ms.paint.p50),
+      paintP95: stat((perf) => perf.ms.paint.p95),
+      paintP99: stat((perf) => perf.ms.paint.p99),
       worstMax: Math.max(...list.map((perf) => perf.ms.work.max)),
       p95PerRun: list.map((perf) => perf.ms.work.p95),
       allocsPerFrame: stat((perf) => perf.allocsPerFrame ?? Number.NaN),

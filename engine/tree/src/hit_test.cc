@@ -26,7 +26,7 @@ class Hitter {
         contains(frame_rect(frame, {.width = node.rect.width, .height = node.rect.height}));
 
     // The box is the clip, so a point outside it is outside everything the node draws below.
-    if (node.props.u32(PropId::kClip) != 0 && !inside) return std::nullopt;
+    if (node.clips && !inside) return std::nullopt;
 
     if (node.type != ElementType::kText) {
       for (const std::uint32_t child : std::views::reverse(node.children)) {
