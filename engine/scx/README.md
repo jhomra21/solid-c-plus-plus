@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
 }
 ```
 
-A scene is a named change to the initial state, applied before the view runs. The first scene is the default. M1 has no state changes after that: M4 adds `Cx<State>`, handlers and the reconciler, and the view will then be called again.
+A scene is a named change to the initial state, applied before the view runs. The first scene is the default. Since M4 handlers change the state after that and the view is called again (see "State, input, `--script`, `--trace` and `--at`" below).
 
 ## Flags
 
@@ -26,6 +26,9 @@ A scene is a named change to the initial state, applied before the view runs. Th
 | --- | --- |
 | `--snap out.png` | Render offscreen and write a PNG of the device size. No window. |
 | `--tree out.json` | Lay the tree out and write the dump (`schema/generated/tree-dump.schema.json`). No window and no GPU unless `--snap` is also given. |
+| `--script file.json` | Run the steps of the file (pointer, wait, snap, tree, assert) against the scene, headless, on the virtual clock. See the section below. |
+| `--trace file.jsonl` | One JSON line per input record, event record, view call, applied batch and drawn frame. Headless or windowed. |
+| `--at ms` | Move the virtual clock to this time (timers run) before the outputs. Headless only; a window uses the real clock. |
 | `--hit x,y` | Lay the tree out, find the topmost node at the point (window logical points, two finite numbers) and print one line, `{"type":"hit","x":..,"y":..,"key":"name"|null,"id":N|null}`. No window and no GPU unless `--snap` is also given; no events are dispatched. `key` is null when nothing is hit or the node has no key. |
 | `--scene NAME` | The scene to build. Works headless and windowed. |
 | `--size WxH` | Logical size in points, two positive whole numbers. Default: the app's size (headless) or the window size. |
@@ -69,3 +72,46 @@ Not exit 2, and covered elsewhere: a font file missing from a valid directory (1
 ## Startup (D-42, D-55)
 
 `run` starts `gpu::RendererStart` first, loads the font while the worker runs, creates the window hidden, joins the worker, builds the scene and draws the first frame, then shows the window. `SCX_TRACE_STARTUP=1` prints these marks, in order: `main`, `font_loaded`, `window_created`, `renderer_created`, `scene_built`, `loop_entered`, `first_frame_callback`, `frame_begin`, `layout_done`, `paint_done`, `acquire_begin`, `acquire_end`, `frame_acquired`, `submit_begin`, `gpu_submitted`, `present_begin`, `present_returned`, `show_begin`, `show_end`, `first_frame_done`. They split the span D-55 left unexplained, between `scene_built` and the first frame. The Mac measurement is a separate step.
+
+## State, input, `--script`, `--trace` and `--at` (Phase 1 M4)
+
+`AppSpec::view` may take `(const State&, Cx<State>&)`, as Rune's does. `cx.handler(fn)` turns a `void(State&)` into the value `Element::on_press` takes; `cx.after(ms, fn)` runs a function once the clock reaches the time (from a handler or `on_start`, never from `view`). After a handler changes state the runtime calls `view` again and the reconciler (`engine/tree/README.md`) writes only the difference. Windowed runs get pointer press and release on Win32 and Cocoa; scripts give the same input records.
+
+| Flag | Meaning |
+| --- | --- |
+| `--script FILE` | Run a JSON script headless (below). Works with `--scene`, `--size`, `--scale`, `--at`, `--trace`, `--tree`, `--snap` and `--hit`, which then describe the state after the last step. |
+| `--trace FILE` | One JSON line per input record, event record, view call, applied batch and drawn frame. Headless or windowed. |
+| `--at MS` | Headless: move the virtual clock to MS milliseconds after the scene is mounted, running every timer due by then, before the script and any output. Windowed runs use the real clock and refuse `--at`. |
+
+The clock (`scx/core/clock.h`) is virtual in headless runs: it moves only on `--at` and the script's `wait`. Windowed runs use the steady clock.
+
+### The script
+
+A JSON array of steps; each step is an object with a `step` field. Fields not listed are an error.
+
+| Step | Fields |
+| --- | --- |
+| `pointer` | `action`: `down`, `up` or `tap`. The target: `key` (the centre of that node) or `x` and `y` (window points). Optional `expect_error`: text the step's failure must contain (the step then passes and the script goes on). |
+| `wait` | `ms`: move the clock forward and run the timers that fall due. Or `idle`: `true`: run what is due now, until nothing is. |
+| `snap` | `path`: render the current state to a PNG. |
+| `tree` | `path`: write the tree dump. |
+| `assert` | `key` plus one of `rect` (`x`, `y`, `width`, `height`, relative to the parent as the dump has it), `window_rect` (the same, in window points, transforms applied), `prop` with `equals` (a value as the dump writes it) or `text` (a text element's content). Optional `tolerance` for rects (default 0.001). |
+
+Each step prints one JSON line on stdout; a failing step prints one line on stderr and the run exits 1. A script that cannot be read or does not parse exits 2 before anything runs.
+
+### Failure list: the script runner
+
+Written before the code (D-18). Each is a case in `tools/e2e/hello-script.test.ts` or `tools/e2e/reconcile.test.ts`.
+
+| # | Failure | Exit | Message names |
+| --- | --- | --- | --- |
+| 12 | Script file missing, or malformed JSON (a trailing comma, a truncated file, text after the value) | 2 | `--script`, and the line and column |
+| 13 | A step that is not an object, has no `step`, or an unknown `step`; an unknown field; a wrong type; a pointer step with neither `key` nor `x` and `y`, or both; an assert with no check or two; an unknown prop name | 2 | the step number and the field |
+| 14 | `--at` that is not a whole number of milliseconds, or `--at` windowed | 2 | `--at` |
+| 15 | A `key` no node has | 1 | the step and the key |
+| 16 | A tap on a node that is culled (outside the window), clipped away, scaled to nothing or covered by another node | 1 | the step, the key, what is there instead |
+| 17 | `wait` with `idle` that never goes idle (a timer that re-arms with no delay) | 1 | the step and the round limit (1000) |
+| 18 | `assert` on a prop the node has not set, or a value that differs | 1 | the step, key, prop, and expected and actual |
+| 19 | A refused batch or a failed view during a step | 1 | the step and the reason; `expect_error` turns it into a pass |
+| 20 | `--trace` path that cannot be written | 2 | the path |
+| 21 | `--script` with a windowed-only flag | 2 | both flags |

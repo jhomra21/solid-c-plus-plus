@@ -10,7 +10,7 @@ scx-hello [--scene off|on] [--size WxH] [--scale S] [--snap out.png] [--tree out
 
 The flags, exit codes and the failure list are in [engine/scx/README.md](../../engine/scx/README.md). `SCX_GPU_BACKEND=d3d11|d3d12` picks the Dawn backend (Direct3D 11 by default on Windows, D-41); `SCX_GPU_ADAPTER=warp` picks WARP on that backend. `SCX_TRACE_STARTUP=1` prints one JSON line of startup marks to stderr (`bun run bench:startup`).
 
-M1 has no state changes and no input, so the switch does not toggle: a scene is the state before the view runs. M4 adds `Cx<State>`, `on_press` and `--script`; the tap that flips the switch and the "a tree change is drawn once" check come back with it. Until then the Solid twin (`rune-hello-solid --toggle-after-ms`) covers the windowed tree-change path.
+Since M4 the switch is interactive, as in Rune: a press (down and up on the switch, or on the knob inside it) flips the state, the label reads "Lights on" or "Lights off", and the knob jumps 16 points (the `.motion()` token is stored and ignored, D-57 Q1). A scene is still the state before the view runs. `tools/e2e/hello-script.test.ts` runs `--script tools/e2e/fixtures/hello-script/tap.json` and checks the tap against `--scene on`; the windowed path is in `tools/e2e/pointer-window.test.ts`.
 
 ## The scene, and where each number comes from
 

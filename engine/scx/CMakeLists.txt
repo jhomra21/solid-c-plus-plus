@@ -8,7 +8,8 @@ scx_target_defaults(scx-frame)
 
 # The runner behind scx::run: native only, it needs a window layer.
 if(NOT EMSCRIPTEN)
-add_library(scx-runner STATIC src/run.cc src/flags.cc src/headless_run.cc src/windowed_run.cc)
+add_library(scx-runner STATIC src/run.cc src/flags.cc src/headless_run.cc src/windowed_run.cc
+  src/cx_core.cc src/json.cc src/trace.cc src/app_runtime.cc src/script_parse.cc src/script_run.cc)
 add_library(scx::runner ALIAS scx-runner)
 target_link_libraries(scx-runner PUBLIC scx::frame scx::core scx::platform scx::native_platform
   scx::gpu scx::text scx::image scx::tree)

@@ -1,0 +1,6 @@
+add_executable(scx-reconcile-lab main.cc)
+target_link_libraries(scx-reconcile-lab PRIVATE scx::runner)
+scx_target_defaults(scx-reconcile-lab)
+if(WIN32)
+  scx_copy_d3d_runtime(scx-reconcile-lab)
+endif()

@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 
+#include "app_runtime.h"
 #include "runner.h"
 #include "scx/core/startup_trace.h"
 #include "scx/frame_renderer.h"
@@ -35,8 +36,15 @@ class WindowedApp final : public platform::FrameHandler {
         font_(std::move(font)),
         frames_(&document_, &font_, renderer_.get()) {}
 
-  /** Builds the scene and wires tree changes to the window. False, with the reason, on failure. */
-  bool ready(platform::Window& window, const tree::Element& root, std::string& error) {
+  /** Mounts the app and wires tree changes to the window. False, with the reason, on failure. */
+  bool ready(platform::Window& window, std::unique_ptr<AppInstance> app,
+             std::unique_ptr<TraceWriter> trace, std::string& error) {
+    app_ = std::move(app);
+    trace_ = std::move(trace);
+    runtime_ = std::make_unique<Runtime>(&document_, app_.get(), &clock_, nullptr, trace_.get());
+    const platform::WindowMetrics metrics = window.metrics();
+
+    runtime_->set_viewport(&font_, metrics.logical_width, metrics.logical_height);
     // Every applied batch asks the window for a frame: this is what draws a tree change.
     document_.set_change_listener([&window] { window.invalidate(); });
 
@@ -44,11 +52,10 @@ class WindowedApp final : public platform::FrameHandler {
       exit_at_ = Clock::now() + std::chrono::milliseconds(flags_.exit_after_ms);
     }
 
-    const tree::ApplyResult result = tree::build(document_, root);
+    auto mounted = runtime_->mount();
 
-    if (result.status == tree::ApplyStatus::kApplied) return true;
-    error = std::string("the scene was refused: ") + std::string(tree::reason_name(result.reason)) +
-            ": " + result.detail;
+    if (mounted) return true;
+    error = "the scene was refused: " + mounted.error();
 
     return false;
   }
@@ -71,6 +78,16 @@ class WindowedApp final : public platform::FrameHandler {
       case platform::EventKind::kResized:
         ++resizes_;
         renderer_->resize(event.metrics.pixels);
+        runtime_->set_viewport(&font_, event.metrics.logical_width, event.metrics.logical_height);
+        break;
+      case platform::EventKind::kPointerDown:
+        pointer(window, tree::PointerInput::Kind::kDown, event);
+        break;
+      case platform::EventKind::kPointerUp:
+        pointer(window, tree::PointerInput::Kind::kUp, event);
+        break;
+      case platform::EventKind::kPointerCancel:
+        pointer(window, tree::PointerInput::Kind::kCancel, event);
         break;
       case platform::EventKind::kExposed:
         ++exposes_;
@@ -107,6 +124,9 @@ class WindowedApp final : public platform::FrameHandler {
     }
 
     ++frames_drawn_;
+    runtime_->trace(std::format(R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{}}})",
+                                runtime_->now_ms(), metrics.pixels.width, metrics.pixels.height,
+                                metrics.scale));
 
     // The window opens only now: its first visible pixels are this finished frame, never a blank.
     startup::mark("show_begin");
@@ -126,9 +146,22 @@ class WindowedApp final : public platform::FrameHandler {
     }
   }
 
-  std::optional<Clock::time_point> deadline() const override { return exit_at_; }
+  std::optional<Clock::time_point> deadline() const override {
+    const auto timer = runtime_->next_timer();
+
+    if (!timer) return exit_at_;
+    const Clock::time_point due = clock_.at(*timer);
+
+    return exit_at_ ? std::min(*exit_at_, due) : due;
+  }
 
   void on_deadline(platform::Window& window) override {
+    if (auto ran = runtime_->advance_to(clock_.now()); !ran) {
+      stop(window, ran.error());
+
+      return;
+    }
+
     if (!exit_at_ || *exit_at_ > Clock::now()) return;
     exit_at_.reset();
     std::cout << std::format(R"({{"type":"stats","frames":{},"resized":{},"exposed":{}}})",
@@ -139,6 +172,20 @@ class WindowedApp final : public platform::FrameHandler {
   }
 
  private:
+  void pointer(platform::Window& window, tree::PointerInput::Kind kind,
+               const platform::Event& event) {
+    const tree::PointerInput input{
+        .kind = kind,
+        .x = event.x,
+        .y = event.y,
+        .time_ms = runtime_->now_ms(),
+    };
+
+    if (auto handled = runtime_->input(std::span(&input, 1)); !handled) {
+      stop(window, handled.error());
+    }
+  }
+
   void stop(platform::Window& window, const std::string& message) {
     std::cerr << config_.name << ": " << one_line(message) << '\n';
     exit_code_ = kExitFailed;
@@ -160,6 +207,10 @@ class WindowedApp final : public platform::FrameHandler {
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
   tree::Document document_;
+  SystemClock clock_;
+  std::unique_ptr<AppInstance> app_;
+  std::unique_ptr<TraceWriter> trace_;
+  std::unique_ptr<Runtime> runtime_;
   FrameRenderer frames_;
   std::optional<Clock::time_point> exit_at_;
   std::uint32_t frames_drawn_ = 0;
@@ -202,7 +253,16 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
   WindowedApp app(config, flags, std::move(*renderer), std::move(*font));
   std::string error;
 
-  if (!app.ready(**window, config.build(plan.scene), error)) {
+  std::unique_ptr<TraceWriter> trace;
+
+  if (flags.trace) {
+    auto opened = TraceWriter::open(*flags.trace);
+
+    if (!opened) return fail(config, one_line(opened.error()), kExitUsage);
+    trace = std::move(*opened);
+  }
+
+  if (!app.ready(**window, config.make_app(plan.scene), std::move(trace), error)) {
     return fail(config, one_line(error), kExitFailed);
   }
 

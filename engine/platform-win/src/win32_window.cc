@@ -1,5 +1,6 @@
 #include <dwmapi.h>
 #include <windows.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
@@ -84,6 +85,7 @@ class Win32Window final : public Window {
   static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
   LRESULT handle_message(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
   void push(EventKind kind);
+  void push_pointer(EventKind kind, LPARAM lparam);
 
   HWND hwnd_ = nullptr;
   HINSTANCE instance_ = nullptr;
@@ -91,6 +93,8 @@ class Win32Window final : public Window {
   UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
   /** True from creation as a hidden window until show(). */
   bool cloaked_ = false;
+  /** The primary button is down and the window holds the mouse capture. */
+  bool pressed_ = false;
 };
 
 bool register_class(HINSTANCE instance, WNDPROC procedure) {
@@ -265,6 +269,18 @@ void Win32Window::wake() {
 
 void Win32Window::push(EventKind kind) { pending_.push_back({.kind = kind, .metrics = metrics()}); }
 
+void Win32Window::push_pointer(EventKind kind, LPARAM lparam) {
+  const WindowMetrics now = metrics();
+
+  // The client position is in device pixels, and can be negative while the mouse is captured.
+  pending_.push_back({
+      .kind = kind,
+      .metrics = now,
+      .x = static_cast<float>(GET_X_LPARAM(lparam)) / now.scale,
+      .y = static_cast<float>(GET_Y_LPARAM(lparam)) / now.scale,
+  });
+}
+
 LRESULT Win32Window::handle_message(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
     case WM_CLOSE:
@@ -305,6 +321,30 @@ LRESULT Win32Window::handle_message(HWND hwnd, UINT message, WPARAM wparam, LPAR
 
       return 0;
     }
+    case WM_LBUTTONDOWN:
+      // Capture, so the release arrives even when the mouse has left the window.
+      pressed_ = true;
+      SetCapture(hwnd);
+      push_pointer(EventKind::kPointerDown, lparam);
+
+      return 0;
+    case WM_LBUTTONUP:
+      // Clear the flag first: ReleaseCapture() sends WM_CAPTURECHANGED at once.
+      pressed_ = false;
+
+      if (GetCapture() == hwnd) ReleaseCapture();
+      push_pointer(EventKind::kPointerUp, lparam);
+
+      return 0;
+    case WM_CAPTURECHANGED:
+      // Capture was taken away while a press was open (Alt+Tab, another window): the up will
+      // never come.
+      if (pressed_) {
+        pressed_ = false;
+        push(EventKind::kPointerCancel);
+      }
+
+      return 0;
     case WM_DISPLAYCHANGE:
       push(EventKind::kExposed);
 

@@ -46,6 +46,15 @@ void EventQueue::push_exposed() {
   pending_.push_back({.kind = EventKind::kExposed, .metrics = last_});
 }
 
+void EventQueue::push_pointer(EventKind kind, double x, double y) {
+  pending_.push_back({
+      .kind = kind,
+      .metrics = last_,
+      .x = static_cast<float>(finite_or(x, 0.0)),
+      .y = static_cast<float>(finite_or(y, 0.0)),
+  });
+}
+
 std::vector<Event> EventQueue::take() { return std::exchange(pending_, {}); }
 
 }  // namespace scx::platform

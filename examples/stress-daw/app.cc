@@ -125,6 +125,9 @@ void StressApp::on_event(platform::Window& window, const platform::Event& event)
       stress_->renderer().resize(event.metrics.pixels);
       break;
     case platform::EventKind::kExposed:
+    case platform::EventKind::kPointerDown:
+    case platform::EventKind::kPointerUp:
+    case platform::EventKind::kPointerCancel:
       break;
   }
 }

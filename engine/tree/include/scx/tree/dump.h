@@ -3,6 +3,7 @@
 #include <string>
 #include <string_view>
 
+#include "scx/tree/schema.h"
 #include "scx/tree/tree.h"
 
 namespace scx::tree {
@@ -13,6 +14,12 @@ namespace scx::tree {
  * always gives the same bytes. Run layout first, or every rect is zero.
  */
 std::string dump_json(const Tree& tree);
+
+/**
+ * A set prop's value as text: a number as the dump writes it, an enum's name, a color as
+ * `#rrggbbaa`, a string as it is. The prop must be set.
+ */
+std::string prop_text(const PropStore& props, const PropInfo& info);
 
 /** The text as a JSON string literal, quotes included. */
 std::string json_string(std::string_view text);

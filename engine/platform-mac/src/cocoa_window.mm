@@ -12,6 +12,8 @@
 
 @interface ScxView : NSView
 @property(nonatomic, copy) void (^onGeometryChange)();
+// Called with the position in points from the view's top left.
+@property(nonatomic, copy) void (^onPointer)(int kind, double x, double y);
 @end
 
 @implementation ScxView
@@ -49,6 +51,28 @@
   if (self.onGeometryChange != nil) self.onGeometryChange();
 }
 
+// The first click on an inactive window is a click, not only an activation.
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {
+  return YES;
+}
+
+// Pointer kinds: 0 down, 1 up, 2 cancel. AppKit's origin is the bottom left, and ours the top left.
+- (void)reportPointer:(int)kind event:(NSEvent*)event {
+  if (self.onPointer == nil) return;
+  const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+
+  self.onPointer(kind, point.x, self.bounds.size.height - point.y);
+}
+
+- (void)mouseDown:(NSEvent*)event {
+  [self reportPointer:0 event:event];
+}
+
+// AppKit sends the up to the view that got the down, even after the mouse has left it.
+- (void)mouseUp:(NSEvent*)event {
+  [self reportPointer:1 event:event];
+}
+
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
 
@@ -60,6 +84,8 @@
 @interface ScxWindowDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic, copy) void (^onCloseRequest)();
 @property(nonatomic, copy) void (^onExpose)();
+// The window stopped being key: a press that is open will not get its mouseUp.
+@property(nonatomic, copy) void (^onResignKey)();
 @end
 
 @implementation ScxWindowDelegate
@@ -78,6 +104,10 @@
   if ((window.occlusionState & NSWindowOcclusionStateVisible) != 0 && self.onExpose != nil) {
     self.onExpose();
   }
+}
+
+- (void)windowDidResignKey:(NSNotification*)notification {
+  if (self.onResignKey != nil) self.onResignKey();
 }
 
 - (void)windowDidDeminiaturize:(NSNotification*)notification {
@@ -173,8 +203,17 @@ void CocoaWindow::attach(const WindowSpec& spec) {
   delegate_.onExpose = ^{
     events_.push_exposed();
   };
+  delegate_.onResignKey = ^{
+    events_.push_pointer(EventKind::kPointerCancel, 0, 0);
+  };
   view_.onGeometryChange = ^{
     events_.note_geometry(geometry());
+  };
+  view_.onPointer = ^(int kind, double x, double y) {
+    constexpr EventKind kKinds[] = {EventKind::kPointerDown, EventKind::kPointerUp,
+                                    EventKind::kPointerCancel};
+
+    events_.push_pointer(kKinds[kind], x, y);
   };
 
   [window_ center];
@@ -215,8 +254,10 @@ void CocoaWindow::request_close() {
   if (window_ == nil) return;
   // Callbacks capture this object; drop them before the window can call back into a dead one.
   view_.onGeometryChange = nil;
+  view_.onPointer = nil;
   delegate_.onCloseRequest = nil;
   delegate_.onExpose = nil;
+  delegate_.onResignKey = nil;
   window_.delegate = nil;
   [window_ close];
   window_ = nil;

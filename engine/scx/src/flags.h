@@ -17,6 +17,9 @@ namespace scx::detail {
 inline constexpr std::uint32_t kMaxDeviceSide = 16384;
 inline constexpr float kMaxScale = 8;
 
+/** The largest --at: a year, so the clock arithmetic cannot overflow. */
+inline constexpr std::int64_t kMaxAtMs = 86400000LL * 365;
+
 /** A point in window logical points. */
 struct Point {
   float x = 0;
@@ -29,6 +32,10 @@ struct Flags {
   std::optional<std::filesystem::path> tree;
   std::optional<std::filesystem::path> window_snap;
   std::optional<std::filesystem::path> font_dir;
+  std::optional<std::filesystem::path> script;
+  std::optional<std::filesystem::path> trace;
+  /** --at MS: the virtual clock's time before the script and the outputs. */
+  std::optional<Millis> at;
   std::optional<std::string> scene;
   std::optional<std::string> title;
   std::optional<LogicalSize> size;
@@ -43,8 +50,10 @@ struct Flags {
   /** The names of the windowed-only flags that were given, for the conflict check. */
   std::vector<std::string_view> windowed_only;
 
-  /** --snap, --tree or --hit: run without a window. */
-  bool headless() const { return snap.has_value() || tree.has_value() || hit.has_value(); }
+  /** --snap, --tree, --hit or --script: run without a window. */
+  bool headless() const {
+    return snap.has_value() || tree.has_value() || hit.has_value() || script.has_value();
+  }
 };
 
 /** Parses the arguments after the program name. The error is one line, with no program name. */

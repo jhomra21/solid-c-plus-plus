@@ -32,6 +32,7 @@ std::expected<void, std::string> probe_outputs(const Flags& flags) {
       {"--snap", &flags.snap},
       {"--tree", &flags.tree},
       {"--window-snap", &flags.window_snap},
+      {"--trace", &flags.trace},
   };
 
   for (const auto& [name, path] : outputs) {
@@ -68,7 +69,7 @@ int run_checked(const AppConfig& config, std::span<const char* const> args) {
 
   if (!config.error.empty()) return fail(config, config.error, kExitFailed);
 
-  if (!config.build) return fail(config, "the app has no view", kExitFailed);
+  if (!config.make_app) return fail(config, "the app has no view", kExitFailed);
 
   if (config.fonts.empty()) return fail(config, "the app has no font", kExitFailed);
 

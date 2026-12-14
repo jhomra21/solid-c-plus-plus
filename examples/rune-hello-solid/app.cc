@@ -236,6 +236,10 @@ void RuneHelloSolidApp::on_event(platform::Window& window, const platform::Event
     case platform::EventKind::kExposed:
       ++exposes_;
       break;
+    case platform::EventKind::kPointerDown:
+    case platform::EventKind::kPointerUp:
+    case platform::EventKind::kPointerCancel:
+      break;
   }
 }
 

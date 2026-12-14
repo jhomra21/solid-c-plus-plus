@@ -41,11 +41,20 @@ enum class EventKind : std::uint8_t {
   kResized,
   /** The OS says the window's pixels may be stale (uncovered, restored). The loop draws a frame. */
   kExposed,
+  /** The primary button went down at (x, y). */
+  kPointerDown,
+  /** The primary button went up at (x, y), inside the window or outside it. */
+  kPointerUp,
+  /** The press ended without an up (the window lost the mouse). */
+  kPointerCancel,
 };
 
 struct Event {
   EventKind kind = EventKind::kResized;
   WindowMetrics metrics;
+  /** For pointer events: the position in logical points, from the window's top left. */
+  float x = 0;
+  float y = 0;
 };
 
 /** Opaque stand-ins for the OS handle types, so no OS header reaches this one. */

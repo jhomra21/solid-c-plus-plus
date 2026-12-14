@@ -1,0 +1,13 @@
+[
+  {"step": "assert", "key": "title", "text": "Lights off"},
+  {"step": "assert", "key": "switch", "prop": "fill", "equals": "#ffffff16"},
+  {"step": "assert", "key": "knob", "rect": {"x": 2, "y": 2, "width": 18, "height": 18}},
+  {"step": "tree", "path": "artifacts/e2e/hello-script/before.tree.json"},
+  {"step": "snap", "path": "artifacts/e2e/hello-script/before.png"},
+  {"step": "pointer", "action": "tap", "key": "switch"},
+  {"step": "assert", "key": "title", "text": "Lights on"},
+  {"step": "assert", "key": "switch", "prop": "fill", "equals": "#4392f7ff"},
+  {"step": "assert", "key": "knob", "rect": {"x": 18, "y": 2, "width": 18, "height": 18}},
+  {"step": "tree", "path": "artifacts/e2e/hello-script/after.tree.json"},
+  {"step": "snap", "path": "artifacts/e2e/hello-script/after.png"}
+]

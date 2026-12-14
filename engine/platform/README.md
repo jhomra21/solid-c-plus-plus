@@ -24,3 +24,15 @@ Ways this can fail, written before the code:
 7. **A minimized window** (zero size): the renderer pauses on a zero size and the restore sends `kResized`/`kExposed`, which draws again. Not covered by an automated test yet: there is no window-control harness, so a resize, a minimize and a restore are checked by hand only.
 
 The macOS loop mirrors the Win32 one and has not been built or run here.
+
+## Pointer press and release (Phase 1 M4, D-57 Q3)
+
+`EventKind::kPointerDown`, `kPointerUp` and `kPointerCancel` carry the primary button's position in logical points (`Event::x`, `y`). The run loop does not turn them into frames: the app decides. Win32 handles `WM_LBUTTONDOWN` (and takes mouse capture so the release arrives even outside the window), `WM_LBUTTONUP` and `WM_CAPTURECHANGED` (a cancel when the window loses the mouse while it is down). Cocoa handles `mouseDown` and `mouseUp` on the view, converts the point to the view's top-left origin, and a `mouseUp` that never comes (the window resigns while pressed) is a cancel through `resignKey`. Hover, move, other buttons, touch and the wheel are later phases.
+
+Ways it can fail, written before the code:
+
+1. **Coordinates in device pixels.** Win32 gives client pixels, which are divided by the window's scale; the E2E test posts a click at the centre of the switch (from `--tree`) at the DPI the run reports and checks the press flipped the label.
+2. **A release outside the window is lost**, so a press never ends. Capture on down, release on up.
+3. **Capture lost while down** (Alt+Tab) leaves a press open. `kPointerCancel` clears it.
+4. **A pointer event on a hidden or closing window** is queued after close. Events are queued only while the handle is live.
+5. **Cocoa's flipped coordinates**: AppKit's origin is bottom left. The point is converted with the view's bounds height. This is not compiled or run on Windows.

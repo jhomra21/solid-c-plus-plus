@@ -1,6 +1,8 @@
 #pragma once
 
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,6 +13,13 @@
 #include "scx/tree/op_writer.h"
 
 namespace scx::tree {
+
+/**
+ * What a press runs. The runtime keeps one per pressable node in a side table keyed by node id; the
+ * tree itself only gets LISTEN (Phase 1 M4).
+ * PERF: std::function is fine here: it is called once per press, never per frame or per node.
+ */
+using PressHandler = std::function<void()>;
 
 /**
  * A chainable description of one element and its children, in the shape of Rune's builder:
@@ -69,6 +78,25 @@ class Element {
   /** The height of the line in points; the glyphs sit in the middle of it. */
   Element line_height(float value) &&;
   Element color(const Color& value) &&;
+  /** Runs when a press (a down and an up on this node, or on a node inside it) ends on it. */
+  Element on_press(PressHandler handler) &&;
+  /** A motion token. Phase 1 stores it and ignores it: the change jumps (D-57, Q1). */
+  Element motion(std::uint32_t token) &&;
+
+  // What the reconciler reads. The element is plain data; none of these touches a tree.
+  ElementType type() const { return type_; }
+  const std::optional<std::string>& key() const { return key_; }
+  /** A text element's content; empty for a view. */
+  const std::string& content() const { return content_; }
+  std::span<const Element> children() const { return children_; }
+  const PressHandler& press() const { return press_; }
+  std::optional<std::uint32_t> motion_token() const { return motion_; }
+  /**
+   * The props that end up set: a prop written twice counts as its last value, and a prop of a
+   * group (width and width_percent) removes the others of the group written before it. Sorted by
+   * prop id, so two elements compare entry by entry.
+   */
+  std::vector<StyleEntry> effective_style() const;
 
   /** Writes the element and everything under it, and inserts it last into `parent`. */
   NodeId emit(OpWriter& writer, NodeId parent) const;
@@ -82,6 +110,8 @@ class Element {
   std::string content_;
   std::vector<StyleEntry> style_;
   std::vector<Element> children_;
+  PressHandler press_;
+  std::optional<std::uint32_t> motion_;
 
   friend Element text(std::string_view content);
 };

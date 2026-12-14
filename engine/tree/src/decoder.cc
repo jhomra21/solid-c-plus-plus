@@ -522,6 +522,7 @@ Failure Applier::commit(const OpView& op) {
 
 Failure Applier::apply(const OpView& op) {
   ++stats_->ops;
+  ++nth(stats_->by_opcode, static_cast<std::size_t>(op.opcode));
 
   switch (op.opcode) {
     case Opcode::kCreate:

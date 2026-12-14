@@ -56,8 +56,11 @@ struct State {
   bool on = false;
 };
 
+/** Rune's SNAPPY motion token. Phase 1 stores it and the knob jumps (D-57, Q1). */
+constexpr std::uint32_t kSnappy = 1;
+
 /** examples/hello/src/main.rs, `view`, lines 14 to 27. */
-scx::tree::Element view(const State& state) {
+scx::tree::Element view(const State& state, const scx::Cx<State>& cx) {
   const bool on = state.on;
 
   auto knob = scx::tree::el()
@@ -65,13 +68,15 @@ scx::tree::Element view(const State& state) {
                   .size(kKnobSize, kKnobSize)
                   .radius(kKnobSize / 2)
                   .fill(kKnob)
-                  .absolute(on ? kKnobOnLeft : kKnobOffLeft, kKnobTop);
+                  .absolute(on ? kKnobOnLeft : kKnobOffLeft, kKnobTop)
+                  .motion(kSnappy);
 
   auto toggle = scx::tree::el()
                     .key("switch")
                     .size(kSwitchWidth, kSwitchHeight)
                     .radius(kSwitchHeight / 2)
                     .fill(on ? kAccent : kControlOff)
+                    .on_press(cx.handler([](State& next) { next.on = !next.on; }))
                     .child(std::move(knob));
 
   auto title = scx::tree::text(on ? "Lights on" : "Lights off")

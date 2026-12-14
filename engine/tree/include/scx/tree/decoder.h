@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -21,7 +22,8 @@ struct Chunk {
 struct ApplyStats {
   std::uint32_t ops = 0;
   std::uint32_t commits = 0;
-  /** LISTEN: the mask is stored on the node. Events arrive with the event buffer (M3). */
+  /** LISTEN: the mask is stored on the node. Events reach handlers through the event buffer (M4).
+   */
   std::uint32_t listens = 0;
   /** BIND_LIVE: the binding is stored, and paint reads the slot every frame. */
   std::uint32_t live_bindings = 0;
@@ -29,6 +31,8 @@ struct ApplyStats {
   std::uint32_t animates_ignored = 0;
   /** COMMAND: validated, then ignored. Focus, scroll and selection arrive in Phase 4. */
   std::uint32_t commands_ignored = 0;
+  /** Ops run, by opcode value (index 0 is unused), so a trace can say what a batch did. */
+  std::array<std::uint32_t, kOpInfos.size() + 1> by_opcode{};
 };
 
 enum class ApplyStatus : std::uint8_t {

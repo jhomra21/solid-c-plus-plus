@@ -1,6 +1,9 @@
 #include "scx/tree/builder.h"
 
+#include <algorithm>
 #include <bit>
+
+#include "scx/tree/schema_info.h"
 
 namespace scx::tree {
 
@@ -148,6 +151,35 @@ Element Element::line_height(float value) && {
 
 Element Element::color(const Color& value) && {
   return std::move(*this).with_bits(PropId::kTextColor, pack_rgba8(value));
+}
+
+Element Element::on_press(PressHandler handler) && {
+  press_ = std::move(handler);
+
+  return std::move(*this);
+}
+
+Element Element::motion(std::uint32_t token) && {
+  motion_ = token;
+
+  return std::move(*this);
+}
+
+std::vector<StyleEntry> Element::effective_style() const {
+  std::vector<StyleEntry> out;
+
+  for (const StyleEntry& entry : style_) {
+    const std::string_view group = prop_info(entry.prop).group;
+
+    std::erase_if(out, [&](const StyleEntry& other) {
+      return other.prop == entry.prop || (!group.empty() && prop_info(other.prop).group == group);
+    });
+    out.push_back(entry);
+  }
+
+  std::ranges::sort(out, {}, &StyleEntry::prop);
+
+  return out;
 }
 
 NodeId Element::emit(OpWriter& writer, NodeId parent) const {

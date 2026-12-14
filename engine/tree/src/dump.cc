@@ -127,6 +127,23 @@ void append_node(std::string& out, const Tree& tree, std::uint32_t index, int de
 
 }  // namespace
 
+std::string prop_text(const PropStore& props, const PropInfo& info) {
+  switch (info.kind) {
+    case PropKind::kF32:
+      return std::format("{}", props.f32(info.id));
+    case PropKind::kU32:
+      return std::format("{}", props.u32(info.id));
+    case PropKind::kEnum:
+      return std::string(nth(info.names, props.u32(info.id)));
+    case PropKind::kColor:
+      return std::format("#{:08x}", props.u32(info.id));
+    case PropKind::kStr:
+      return *props.str(info.id);
+  }
+
+  return {};
+}
+
 std::string json_string(std::string_view text) {
   std::string out;
 

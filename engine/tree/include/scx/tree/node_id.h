@@ -32,6 +32,9 @@ class IdAllocator {
   /** A fresh id. Fails (returns 0) when all 2^24 - 2 slots are live. */
   NodeId allocate();
 
+  /** Takes back an id the engine never saw (its batch was refused): same generation, reusable. */
+  void give_back(NodeId id);
+
   /** Frees the slot of a destroyed node. Its next id carries a new generation. */
   void release(NodeId id);
 

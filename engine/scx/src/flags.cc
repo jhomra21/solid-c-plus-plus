@@ -43,6 +43,31 @@ Applied set_window_snap(Flags& flags, std::string_view value) {
   return {};
 }
 
+Applied set_script(Flags& flags, std::string_view value) {
+  flags.script = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_trace(Flags& flags, std::string_view value) {
+  flags.trace = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_at(Flags& flags, std::string_view value) {
+  const auto time = parse_number<std::int64_t>(value);
+
+  if (!time || *time < 0 || *time > kMaxAtMs) {
+    return std::unexpected(std::format(
+        "--at expects a whole number of milliseconds from 0 to {}, not \"{}\"", kMaxAtMs, value));
+  }
+
+  flags.at = *time;
+
+  return {};
+}
+
 Applied set_font_dir(Flags& flags, std::string_view value) {
   flags.font_dir = std::filesystem::path(value);
 
@@ -175,6 +200,9 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
     {.name = "--snap", .takes_value = true, .windowed_only = false, .apply = set_snap},
     {.name = "--tree", .takes_value = true, .windowed_only = false, .apply = set_tree},
     {.name = "--hit", .takes_value = true, .windowed_only = false, .apply = set_hit},
+    {.name = "--script", .takes_value = true, .windowed_only = false, .apply = set_script},
+    {.name = "--trace", .takes_value = true, .windowed_only = false, .apply = set_trace},
+    {.name = "--at", .takes_value = true, .windowed_only = false, .apply = set_at},
     {.name = "--scene", .takes_value = true, .windowed_only = false, .apply = set_scene},
     {.name = "--size", .takes_value = true, .windowed_only = false, .apply = set_size},
     {.name = "--scale", .takes_value = true, .windowed_only = false, .apply = set_scale},
@@ -220,7 +248,9 @@ std::string_view offscreen_flag(const Flags& flags) {
 
   if (flags.tree) return "--tree";
 
-  return flags.hit ? "--hit" : "--list-scenes";
+  if (flags.hit) return "--hit";
+
+  return flags.script ? "--script" : "--list-scenes";
 }
 
 Applied check_conflicts(const Flags& flags) {
@@ -233,6 +263,11 @@ Applied check_conflicts(const Flags& flags) {
 
   if (flags.scale && !flags.headless() && !flags.list_scenes) {
     return std::unexpected("--scale applies to --snap, --tree and --hit only");
+  }
+
+  if (flags.at && !flags.headless()) {
+    return std::unexpected(
+        "--at applies to --snap, --tree, --hit and --script only: a window uses the real clock");
   }
 
   return {};

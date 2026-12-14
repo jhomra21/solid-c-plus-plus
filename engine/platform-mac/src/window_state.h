@@ -31,6 +31,8 @@ class EventQueue {
   void push_close_request();
   /** Queues kExposed: the window came back from minimized or occluded, so its pixels are stale. */
   void push_exposed();
+  /** Queues a pointer event at a position in logical points from the top left. */
+  void push_pointer(EventKind kind, double x, double y);
   std::vector<Event> take();
 
  private:

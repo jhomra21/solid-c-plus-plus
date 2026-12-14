@@ -2,7 +2,9 @@
 #include <fstream>
 #include <iostream>
 
+#include "app_runtime.h"
 #include "runner.h"
+#include "script.h"
 #include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
 #include "scx/image/png.h"
@@ -13,25 +15,6 @@
 namespace scx::detail {
 
 namespace {
-
-/** How a failure to get an offscreen renderer maps to an exit code: no adapter is a request that
- * cannot be honored. */
-int renderer_failure(const AppConfig& config, const std::string& message) {
-  const bool no_adapter = message.starts_with("no GPU adapter");
-
-  return fail(config, one_line(no_adapter ? "--snap: " + message : message),
-              no_adapter ? kExitUsage : kExitFailed);
-}
-
-std::expected<void, std::string> build_document(tree::Document& document,
-                                                const tree::Element& root) {
-  const tree::ApplyResult result = tree::build(document, root);
-
-  if (result.status == tree::ApplyStatus::kApplied) return {};
-
-  return std::unexpected(std::string("the scene was refused: ") +
-                         std::string(tree::reason_name(result.reason)) + ": " + result.detail);
-}
 
 std::expected<void, std::string> write_tree(const std::filesystem::path& path,
                                             const tree::Document& document) {
@@ -45,44 +28,79 @@ std::expected<void, std::string> write_tree(const std::filesystem::path& path,
   return {};
 }
 
-int snapshot(const AppConfig& config, const std::filesystem::path& snap, const RunPlan& plan,
-             tree::Document& document, text::FontEngine& font) {
-  auto renderer = gpu::Renderer::create_offscreen();
+/** Draws the current tree offscreen, on the first use creating the renderer (one adapter line). */
+class OffscreenFrames final : public FrameSink {
+ public:
+  OffscreenFrames(const AppConfig* config, const RunPlan* plan, tree::Document* document,
+                  text::FontEngine* font, Runtime* runtime)
+      : config_(config), plan_(plan), font_(font), document_(document), runtime_(runtime) {}
 
-  if (!renderer) return renderer_failure(config, renderer.error());
-  const gpu::AdapterInfo& adapter = (*renderer)->adapter();
+  /** A request the machine cannot honor (no GPU adapter) rather than a failure of the run. */
+  bool no_adapter() const { return no_adapter_; }
 
-  std::cerr << config.name << ": adapter " << adapter.description << " (" << adapter.kind << ", "
-            << adapter.backend << ")\n";
-  FrameRenderer frames(&document, &font, renderer->get());
+  Outcome snap(const std::filesystem::path& path) override {
+    if (auto ready = ensure_renderer(); !ready) return ready;
+    FrameRenderer frames(document_, font_, renderer_.get());
 
-  auto drawn = frames.draw({
-      .width = plan.size.width,
-      .height = plan.size.height,
-      .scale = plan.scale,
-      .clear = config.background,
-      .capture = true,
-  });
+    auto drawn = frames.draw({
+        .width = plan_->size.width,
+        .height = plan_->size.height,
+        .scale = plan_->scale,
+        .clear = config_->background,
+        .capture = true,
+    });
 
-  if (!drawn) return fail(config, one_line(drawn.error()), kExitFailed);
+    if (!drawn) return std::unexpected(one_line(drawn.error()));
 
-  if (const std::string gpu_error = (*renderer)->first_error(); !gpu_error.empty()) {
-    return fail(config, one_line("GPU error: " + gpu_error), kExitFailed);
+    if (const std::string gpu_error = renderer_->first_error(); !gpu_error.empty()) {
+      return std::unexpected(one_line("GPU error: " + gpu_error));
+    }
+
+    if (!drawn->has_value()) return std::unexpected("the frame was not captured");
+    const gpu::Image& image = **drawn;
+
+    if (auto saved = image::write_png(path, image.size, image.rgba); !saved) {
+      return std::unexpected(one_line(saved.error()));
+    }
+
+    runtime_->trace(std::format(R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{}}})",
+                                runtime_->now_ms(), image.size.width, image.size.height,
+                                plan_->scale));
+    std::cout << std::format(R"({{"type":"snapshot","pixels":[{},{}]}})", image.size.width,
+                             image.size.height)
+              << '\n';
+
+    return {};
   }
 
-  if (!drawn->has_value()) return fail(config, "the frame was not captured", kExitFailed);
-  const gpu::Image& image = **drawn;
+ private:
+  Outcome ensure_renderer() {
+    if (renderer_) return {};
+    auto made = gpu::Renderer::create_offscreen();
 
-  if (auto saved = image::write_png(snap, image.size, image.rgba); !saved) {
-    return fail(config, one_line(saved.error()), kExitFailed);
+    if (!made) {
+      no_adapter_ = made.error().starts_with("no GPU adapter");
+
+      return std::unexpected(one_line(made.error()));
+    }
+
+    renderer_ = std::move(*made);
+    const gpu::AdapterInfo& adapter = renderer_->adapter();
+
+    std::cerr << config_->name << ": adapter " << adapter.description << " (" << adapter.kind
+              << ", " << adapter.backend << ")\n";
+
+    return {};
   }
 
-  std::cout << std::format(R"({{"type":"snapshot","pixels":[{},{}]}})", image.size.width,
-                           image.size.height)
-            << '\n';
-
-  return 0;
-}
+  const AppConfig* config_;
+  const RunPlan* plan_;
+  text::FontEngine* font_;
+  tree::Document* document_;
+  Runtime* runtime_;
+  std::unique_ptr<gpu::Renderer> renderer_;
+  bool no_adapter_ = false;
+};
 
 /** Prints the node at a point as one JSON line: its key (null when it has none) and its id. */
 void print_hit(const tree::Document& document, Point at) {
@@ -101,36 +119,124 @@ void print_hit(const tree::Document& document, Point at) {
   std::cout << R"(,"id":)" << (hit ? std::to_string(hit->id) : std::string("null")) << "}\n";
 }
 
-}  // namespace
+/** Everything a headless run holds: fonts, trace, the document and the runtime on a virtual clock.
+ */
+struct HeadlessRun {
+  std::unique_ptr<text::FontEngine> font;
+  std::unique_ptr<TraceWriter> trace;
+  tree::Document document;
+  std::unique_ptr<AppInstance> app;
+  VirtualClock clock;
+  std::unique_ptr<Runtime> runtime;
+};
 
-int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
+std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& config,
+                                                           const Flags& flags,
+                                                           const RunPlan& plan) {
   auto font = load_fonts(config, plan);
 
-  if (!font) return fail(config, one_line(font.error()), kExitFailed);
-  tree::Document document;
+  if (!font) return std::unexpected(fail(config, one_line(font.error()), kExitFailed));
+  auto run = std::make_unique<HeadlessRun>();
 
-  if (auto built = build_document(document, config.build(plan.scene)); !built) {
-    return fail(config, one_line(built.error()), kExitFailed);
+  run->font = std::make_unique<text::FontEngine>(std::move(*font));
+
+  if (flags.trace) {
+    auto opened = TraceWriter::open(*flags.trace);
+
+    if (!opened) return std::unexpected(fail(config, one_line(opened.error()), kExitUsage));
+    run->trace = std::move(*opened);
   }
 
-  // A tree-only run lays out here. With --snap the frame renderer lays out itself, at the same
-  // size, so both paths give the same rects.
-  document.update_layout(*font, plan.size.width, plan.size.height);
+  run->app = config.make_app(plan.scene);
+  run->runtime = std::make_unique<Runtime>(&run->document, run->app.get(), &run->clock, &run->clock,
+                                           run->trace.get());
+  run->runtime->set_viewport(run->font.get(), plan.size.width, plan.size.height);
 
+  if (auto mounted = run->runtime->mount(); !mounted) {
+    return std::unexpected(
+        fail(config, one_line("the scene was refused: " + mounted.error()), kExitFailed));
+  }
+
+  if (flags.at) {
+    if (auto moved = run->runtime->advance_to(*flags.at); !moved) {
+      return std::unexpected(fail(config, one_line("--at: " + moved.error()), kExitFailed));
+    }
+  }
+
+  return run;
+}
+
+int run_script_file(const AppConfig& config, const RunPlan& plan, const ParsedScript& script,
+                    HeadlessRun& run, OffscreenFrames& frames) {
+  const ScriptEnv env{
+      .runtime = run.runtime.get(),
+      .document = &run.document,
+      .font = run.font.get(),
+      .size = plan.size,
+      .frames = &frames,
+      .out = &std::cout,
+  };
+
+  if (auto ran = run_script(script, env); !ran) {
+    return fail(config, one_line(ran.error()), frames.no_adapter() ? kExitUsage : kExitFailed);
+  }
+
+  return 0;
+}
+
+int write_outputs(const AppConfig& config, const Flags& flags, const HeadlessRun& run,
+                  OffscreenFrames& frames) {
   if (flags.snap) {
-    if (const int code = snapshot(config, *flags.snap, plan, document, *font); code != 0)
-      return code;
+    if (auto drawn = frames.snap(*flags.snap); !drawn) {
+      const bool usage = frames.no_adapter();
+
+      return fail(config, one_line(usage ? "--snap: " + drawn.error() : drawn.error()),
+                  usage ? kExitUsage : kExitFailed);
+    }
   }
 
   if (flags.tree) {
-    if (auto written = write_tree(*flags.tree, document); !written) {
+    if (auto written = write_tree(*flags.tree, run.document); !written) {
       return fail(config, one_line(written.error()), kExitFailed);
     }
   }
 
-  if (flags.hit) print_hit(document, *flags.hit);
+  if (flags.hit) print_hit(run.document, *flags.hit);
 
   return 0;
+}
+
+}  // namespace
+
+int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
+  std::optional<ParsedScript> script;
+
+  if (flags.script) {
+    auto loaded = load_script(*flags.script);
+
+    if (!loaded) return fail(config, one_line(loaded.error()), kExitUsage);
+    script = std::move(*loaded);
+  }
+
+  auto started = start_run(config, flags, plan);
+
+  if (!started) return started.error();
+  HeadlessRun& run = **started;
+
+  // A tree-only run lays out here. With --snap the frame renderer lays out itself, at the same
+  // size, so both paths give the same rects.
+  run.document.update_layout(*run.font, plan.size.width, plan.size.height);
+  OffscreenFrames frames(&config, &plan, &run.document, run.font.get(), run.runtime.get());
+
+  if (script) {
+    if (const int code = run_script_file(config, plan, *script, run, frames); code != 0) {
+      return code;
+    }
+
+    run.document.update_layout(*run.font, plan.size.width, plan.size.height);
+  }
+
+  return write_outputs(config, flags, run, frames);
 }
 
 }  // namespace scx::detail

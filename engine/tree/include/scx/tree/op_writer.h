@@ -59,6 +59,8 @@ class OpWriter {
 
   NodeId allocate_id();
   void release_id(NodeId id) { ids_.release(id); }
+  /** For an id allocated but never created: the batch holding its CREATE was refused. */
+  void give_back_id(NodeId id) { ids_.give_back(id); }
 
   void create(NodeId id, ElementType type);
   void create_text(NodeId id, std::string_view text);

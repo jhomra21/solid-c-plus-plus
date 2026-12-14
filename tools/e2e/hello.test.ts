@@ -16,8 +16,8 @@
  *  5. Text rendering drifts silently -> the per-pixel difference to Rune is printed and gated by a loose
  *     bound; the pixels away from the label must match almost exactly.
  *  6. The loop busy-draws when nothing changed (D-40) -> an idle window draws one or two frames in 1.5 s.
- *  7. A tree change is never drawn -> NOT covered here: M1 has no state change or input. M4's scripted tap brings it back;
- *     until then rune-hello-solid's toggle test covers the windowed path.
+ *  7. A tree change is never drawn -> tools/e2e/hello-script.test.ts (the tap's snapshots differ) and tools/e2e/pointer-window.test.ts
+ *     (a real press and release in the window is drawn).
  *  8. `--frames N` hangs or draws the wrong count -> it exits 0 with N frames.
  *  9. A resize or a minimize and restore is not redrawn -> NOT covered here (no window-control harness
  *     yet); see engine/platform/README.md.
