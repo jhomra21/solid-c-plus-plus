@@ -1,10 +1,12 @@
 #include <cstdio>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <span>
 
 #include "app.h"
 #include "options.h"
+#include "scx/core/warm_clock.h"
 
 namespace {
 
@@ -15,6 +17,15 @@ int run(std::span<const char* const> args) {
     std::cerr << "scx-stress-daw: " << options.error() << '\n';
 
     return 2;
+  }
+
+  // Only a --bench run keeps another core busy, and only for the run (D-59).
+  std::optional<scx::WarmClock> warm_clock;
+
+  if (options->bench) {
+    std::cerr << "scx-stress-daw: bench clock: " << (options->warm() ? "warm" : "quiet") << '\n';
+
+    if (options->warm()) warm_clock.emplace();
   }
 
   if (options->headless) {

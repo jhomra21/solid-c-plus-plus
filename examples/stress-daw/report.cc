@@ -333,7 +333,7 @@ std::string perf_json(const Options& options, const Stress& stress, const Run& r
 
   return std::format(
       R"({{"type":"stress-daw-perf","variant":"{}","gpuBackend":"{}","adapter":"{}","uploadPath":"{}","uploadSlots":{},"uploadBusyFallbacks":{},"jsVersion":"{}",)"
-      R"("mode":"{}","presentMode":"{}","labels":{},"seed":{},"nodes":{},"warmupFrames":{},)"
+      R"("mode":"{}","presentMode":"{}","clock":"{}","labels":{},"seed":{},"nodes":{},"warmupFrames":{},)"
       R"("measuredFrames":{},"repeatedPlayheadFrames":{},"errors":{},)"
       R"("observed":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f},"lowest":{:.1f}}},)"
       R"("extents":{{"playhead":{:.1f},"scrollX":{:.1f},"scrollY":{:.1f}}},)"
@@ -342,12 +342,13 @@ std::string perf_json(const Options& options, const Stress& stress, const Run& r
       stress.renderer().adapter().description, stress.renderer().upload_path(),
       stress.renderer().upload_slots(), stress.renderer().upload_busy_fallbacks(),
       js::backend::version(), windowed ? "windowed" : "headless-offscreen", present_mode(windowed),
-      options.labels, options.seed, stress.document().tree().node_count(), run.warmup(),
-      frames.size(), repeated_frames(frames), stress.error_count(), seen.playhead, seen.scroll_x,
-      seen.scroll_y, seen.lowest, stress.extents().playhead, stress.extents().scroll_x,
-      stress.extents().scroll_y, entries_json(frames), kWorkDefinition, stages_json(frames),
-      acquire_all_json(run), paint_json(options, frames), text_json(options, stress, frames),
-      allocs_json(frames), batch_json(batch), stall_json(options, run));
+      options.warm() ? "warm" : "quiet", options.labels, options.seed,
+      stress.document().tree().node_count(), run.warmup(), frames.size(), repeated_frames(frames),
+      stress.error_count(), seen.playhead, seen.scroll_x, seen.scroll_y, seen.lowest,
+      stress.extents().playhead, stress.extents().scroll_x, stress.extents().scroll_y,
+      entries_json(frames), kWorkDefinition, stages_json(frames), acquire_all_json(run),
+      paint_json(options, frames), text_json(options, stress, frames), allocs_json(frames),
+      batch_json(batch), stall_json(options, run));
 }
 
 }  // namespace scx::stress_daw

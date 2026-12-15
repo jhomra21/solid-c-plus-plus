@@ -77,6 +77,18 @@ Done set_rescale_to(Options& options, std::string_view value) {
   return {};
 }
 
+Done set_bench_clock(Options& options, std::string_view value) {
+  if (value != "warm" && value != "quiet") {
+    return std::unexpected("--bench-clock expects warm or quiet, not \"" + std::string(value) +
+                           "\"");
+  }
+
+  options.warm_clock = value == "warm";
+  options.bench_clock_given = true;
+
+  return {};
+}
+
 Done set_flag(bool& target, bool value) {
   target = value;
 
@@ -141,6 +153,7 @@ const std::vector<Flag>& flags() {
       {.name = "--meters", .takes_value = true, .apply = set_meters},
       {.name = "--scale", .takes_value = true, .apply = set_scale},
       {.name = "--speed", .takes_value = true, .apply = set_speed},
+      {.name = "--bench-clock", .takes_value = true, .apply = set_bench_clock},
       {.name = "--at-frame", .takes_value = true, .apply = set_at_frame},
       {.name = "--rescale-after", .takes_value = true, .apply = set_rescale_after},
       {.name = "--rescale-to", .takes_value = true, .apply = set_rescale_to},
@@ -190,6 +203,10 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
     }
 
     if (auto done = known->apply(options, value); !done) return std::unexpected(done.error());
+  }
+
+  if (options.bench_clock_given && !options.bench) {
+    return std::unexpected("--bench-clock needs --bench");
   }
 
   return options;

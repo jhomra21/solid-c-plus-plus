@@ -67,6 +67,8 @@ struct BenchMeta {
   bool allocations_counted = false;
   /** The damage checking mode was on: the times are not the engine's. */
   bool check = false;
+  /** A helper thread kept another core busy during the run (D-59): "warm"; else "quiet". */
+  bool warm_clock = false;
   /** What each frame's edit was ("none", "touch", "move" or "cold"), N, and the nodes it changed.
    */
   std::string edit = "none";

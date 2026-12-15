@@ -13,6 +13,7 @@ type Allowed = { readonly file: string; readonly decision: string };
  * here without a decision of its own; a file that already is may use more of the same.
  */
 export const CONCURRENCY_ALLOW_LIST: readonly Allowed[] = [
+  { file: "engine/core/include/scx/core/warm_clock.h", decision: "D-59: the benchmark-only warm-clock helper thread (--bench-clock warm)" },
   { file: "engine/gpu/src/renderer.cc", decision: "D-42, D-23: the GPU startup worker thread" },
   { file: "engine/gpu/src/device.h", decision: "D-42: the error and device-lost state that Dawn's callbacks write" },
   { file: "engine/gpu/src/device_common.cc", decision: "D-42: the error and device-lost state that Dawn's callbacks write" },

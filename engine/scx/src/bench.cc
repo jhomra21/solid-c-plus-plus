@@ -156,11 +156,12 @@ std::string Bench::json(const BenchMeta& meta) const {
 
   return std::format(
       R"({{"type":"scx-bench","app":"{}","backend":"{}","adapter":"{}","nodes":{},"pixels":[{},{}],"scale":{},)"
-      R"("warmup":{},"measured":{},"workDefinition":"{}","ms":{{{}}},"paint":{},"allocsPerFrame":{},)"
+      R"("clock":"{}","warmup":{},"measured":{},"workDefinition":"{}","ms":{{{}}},"paint":{},"allocsPerFrame":{},)"
       R"("damage":{},"edit":{{"mode":"{}","count":{},"targets":{}}}}})",
       escape(meta.app), escape(meta.backend), escape(meta.adapter), meta.nodes, meta.pixels.width,
-      meta.pixels.height, meta.scale, warmup_, frames.size(), kWorkDefinition, stages_json(frames),
-      paint_json(frames), allocs_json(frames, meta.allocations_counted),
+      meta.pixels.height, meta.scale, meta.warm_clock ? "warm" : "quiet", warmup_, frames.size(),
+      kWorkDefinition, stages_json(frames), paint_json(frames),
+      allocs_json(frames, meta.allocations_counted),
       damage_json(frames, meta.last_damage, meta.check), escape(meta.edit), meta.edit_count,
       meta.edit_targets);
 }

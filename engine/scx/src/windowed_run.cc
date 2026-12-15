@@ -13,6 +13,7 @@
 #include "runner.h"
 #include "scx/core/alloc_counter.h"
 #include "scx/core/startup_trace.h"
+#include "scx/core/warm_clock.h"
 #include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
 #include "scx/image/png.h"
@@ -361,6 +362,7 @@ class WindowedApp final : public platform::FrameHandler {
         .scale = metrics.scale,
         .allocations_counted = allocation_counter() != nullptr,
         .check = frames_.checking(),
+        .warm_clock = flags_.bench_clock_warm,
         .edit = edit_name(edit_.mode()),
         .edit_count = edit_.count(),
         .edit_targets = edit_.targets(),
@@ -467,6 +469,17 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
 
   startup::mark("scene_built");
   startup::mark("loop_entered");
+
+  // Only a bench run keeps another core busy, and only for the run (D-59).
+  std::optional<WarmClock> warm_clock;
+
+  if (flags.bench) {
+    std::cerr << config.name << ": bench clock: " << (flags.bench_clock_warm ? "warm" : "quiet")
+              << '\n';
+
+    if (flags.bench_clock_warm) warm_clock.emplace();
+  }
+
   platform::run(**window, app);
 
   return app.exit_code();

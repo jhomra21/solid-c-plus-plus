@@ -218,6 +218,17 @@ Applied set_bench_cold(Flags& flags, std::string_view /*value*/) {
   return {};
 }
 
+Applied set_bench_clock(Flags& flags, std::string_view value) {
+  if (value != "warm" && value != "quiet") {
+    return std::unexpected(std::format("--bench-clock expects warm or quiet, not \"{}\"", value));
+  }
+
+  flags.bench_clock_warm = value == "warm";
+  flags.bench_clock_given = true;
+
+  return {};
+}
+
 Applied set_warmup(Flags& flags, std::string_view value) {
   const auto count = parse_number<std::uint32_t>(value);
 
@@ -328,6 +339,12 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
         .apply = set_bench_move,
     },
     {.name = "--bench-cold", .takes_value = false, .windowed_only = true, .apply = set_bench_cold},
+    {
+        .name = "--bench-clock",
+        .takes_value = true,
+        .windowed_only = true,
+        .apply = set_bench_clock,
+    },
     {.name = "--warmup", .takes_value = true, .windowed_only = true, .apply = set_warmup},
     {.name = "--perf-out", .takes_value = true, .windowed_only = true, .apply = set_perf_out},
 });
@@ -368,15 +385,15 @@ int edit_flags(const Flags& flags) {
 /** Whether a flag only --bench understands was given. */
 bool bench_flags_given(const Flags& flags) {
   return flags.perf_out || flags.bench_frames != kDefaultBenchFrames ||
-         flags.warmup != kDefaultWarmup || edit_flags(flags) != 0;
+         flags.warmup != kDefaultWarmup || flags.bench_clock_given || edit_flags(flags) != 0;
 }
 
 /** The bench's own flags need --bench, and --bench owns the frame count and the exit. */
 Applied check_bench(const Flags& flags) {
   if (bench_flags_given(flags) && !flags.bench) {
     return std::unexpected(
-        "--bench-frames, --warmup, --perf-out, --bench-touch, --bench-move and --bench-cold need "
-        "--bench");
+        "--bench-frames, --warmup, --perf-out, --bench-touch, --bench-move, --bench-cold and "
+        "--bench-clock need --bench");
   }
 
   if (edit_flags(flags) > 1) {

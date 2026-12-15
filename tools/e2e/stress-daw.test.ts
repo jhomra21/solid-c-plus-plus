@@ -92,6 +92,7 @@ type Perf = {
   readonly uploadSlots: number;
   readonly uploadBusyFallbacks: number;
   readonly mode: string;
+  readonly clock: string;
   readonly presentMode: string;
   readonly nodes: number;
   readonly warmupFrames: number;
@@ -256,6 +257,26 @@ describe("stress-daw", () => {
 
   test("the bundle builds", async () => {
     expect(await bundleApp(join("examples", "stress-daw", "app", "main.tsx"), BUNDLE)).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test("--bench-clock: warm by default and quiet on request, reported in perf.json; wrong uses are usage errors", async () => {
+    const warmOut = join(ARTIFACT_DIR, "clock-warm-perf.json");
+    const quietOut = join(ARTIFACT_DIR, "clock-quiet-perf.json");
+    const fast = ["--headless", "--meters", "live", "--bench", "--bench-frames", "6", "--warmup", "2", "--no-batch-bench"];
+    const warm = await run([...fast, "--perf-out", warmOut]);
+    const quiet = await run([...fast, "--bench-clock", "quiet", "--perf-out", quietOut]);
+
+    expect(perfOf(warm, warmOut).clock).toBe("warm");
+    expect(warm.stderr).toContain("bench clock: warm");
+    expect(perfOf(quiet, quietOut).clock).toBe("quiet");
+    expect(quiet.stderr).toContain("bench clock: quiet");
+
+    for (const flags of [["--bench-clock", "warm"], ["--bench", "--bench-clock", "hot"], ["--bench", "--bench-clock"], ["--bench-clock", "quiet", "--headless", "--snap", join(ARTIFACT_DIR, "x.png")]]) {
+      const bad = await run(flags);
+
+      expect(bad.code, flags.join(" ")).toBe(2);
+      expect(bad.stderr).not.toContain("bench clock:");
+    }
   }, TIMEOUT_MS);
 
   describe.each(VARIANTS)("the %s variant", (variant) => {

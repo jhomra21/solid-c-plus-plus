@@ -49,6 +49,9 @@ struct Options {
   std::uint32_t stall_ms = 1000;
   /** Time the 10,000-op batch, 50 times. On with --bench. */
   bool batch_bench = true;
+  /** --bench-clock warm|quiet: a helper thread keeps another core busy during --bench (D-59). */
+  bool warm_clock = true;
+  bool bench_clock_given = false;
   std::filesystem::path perf_out = "perf.json";
 
   /** Windowed: keep asking for frames (the scene animates). --static draws only when needed. */
@@ -61,13 +64,17 @@ struct Options {
 
   /** True when the run measures something: frames are timed and perf.json is written. */
   bool measures() const { return bench || stall_test; }
+
+  /** True when the helper thread runs: only a --bench run, and not with --bench-clock quiet. */
+  bool warm() const { return bench && warm_clock; }
 };
 
 /**
  * --meters signals|live, --headless, --no-labels, --no-cull, --seed N, --speed X, --scale S,
  * --atlas-side N, --text-cache-bytes N, --rescale-after N, --rescale-to S,
  * --snap PNG, --tree JSON, --at-frame N,
- * --bench, --bench-frames N, --warmup N, --stall-test, --stall-ms N, --no-batch-bench,
+ * --bench, --bench-clock warm|quiet, --bench-frames N, --warmup N, --stall-test, --stall-ms N,
+ * --no-batch-bench,
  * --perf-out PATH, --static, --frames N, --bundle PATH, --font-dir DIR.
  */
 std::expected<Options, std::string> parse_options(std::span<const char* const> args);

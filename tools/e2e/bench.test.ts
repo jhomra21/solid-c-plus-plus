@@ -31,6 +31,18 @@
  *     checked ones are separate short runs of every mode.
  * 16. The edit flags are used wrongly (without --bench, N of 0, two at once, with --script) -> usage errors, exit 2.
  *
+ * Added with the warm clock (D-59): on a quiet Mac the cores stay at a low clock through a frame burst, so --bench keeps one other core busy
+ * with a helper thread (--bench-clock warm, the default; quiet turns it off). The 2 ms gates run warm; quiet is only reported.
+ * 17. The helper keeps running after the bench -> the bench process exits 0 by itself (the helper is joined in the destructor, a thread left
+ *     joinable would end the process with a failure code) and the run returns within the timeout.
+ * 18. A helper starts outside --bench -> a windowed run with no --bench says nothing about a bench clock and a bench run says "warm" or "quiet"
+ *     on stderr; the helper's start is on the --bench branch only, and --bench-clock without --bench is refused (19).
+ * 19. --bench-clock without --bench, with no value, or with a bad value -> usage errors, exit 2, one line.
+ * 20. The helper shares the frame thread's core or slows it (default priority, no affinity, so the OS picks another core) -> measured on Windows:
+ *     the work p50, p95 and p99 of warm and quiet runs, interleaved, are in the commit and in D-59; the gates are run warm.
+ * 21. The report lies about the clock mode that ran -> perf.json "clock" is "warm" for the gated runs and "quiet" for --bench-clock quiet, and
+ *     it agrees with the stderr line.
+ *
  * Artifact: artifacts/e2e/bench/bench-static-perf.json (the whole report, every stage with p50, p95, p99, max).
  */
 import { describe, expect, test } from "bun:test";
@@ -64,6 +76,7 @@ type Summary = { readonly count: number; readonly p50: number; readonly p95: num
 
 type Perf = {
   readonly type: string;
+  readonly clock: string;
   readonly nodes: number;
   readonly warmup: number;
   readonly measured: number;
@@ -123,6 +136,7 @@ describe("--bench", () => {
       const stages = Object.values(perf.ms);
 
       expect(perf.type).toBe("scx-bench");
+      expect(perf.clock).toBe("warm");
       expect(perf.nodes).toBeGreaterThanOrEqual(5000);
       expect(perf.warmup).toBe(WARMUP);
       expect(perf.measured).toBe(MEASURED);
@@ -175,6 +189,7 @@ describe("--bench", () => {
       const perf = await bench("bench-touch", "scx-bench-static", [...frames(), "--bench-touch", "64"]);
       const work = stage(perf, "work");
 
+      expect(perf.clock).toBe("warm");
       expect(perf.edit).toEqual({ mode: "touch", count: 64, targets: 64 });
       expect(perf.damage.mode.incremental).toBeGreaterThanOrEqual(SHARE);
       expect(perf.damage.marked.p50).toBe(64);
@@ -229,6 +244,38 @@ describe("--bench", () => {
   );
 
   test(
+    "--bench-clock quiet runs with no helper and says so; the default says warm; a run without --bench says nothing; both are reported, no limit on quiet",
+    async () => {
+      const short = ["--bench-frames", "50", "--warmup", "10"];
+      const out = join(DIRECTORY, "hello-clock-perf.json");
+      const quiet = await runExecutable("scx-bench-static", ["--bench", "--perf-out", out, "--bench-clock", "quiet", ...(RELEASE ? [] : short)], { ...PRIMARY.environment, SCX_DAMAGE_CHECK: "0" }, 150_000);
+
+      expect(quiet.code, quiet.stderr).toBe(0);
+      expect(quiet.stderr).toContain("bench clock: quiet");
+      expect(quiet.stderr).not.toContain("bench clock: warm");
+
+      // SAFETY: the runner writes this shape (engine/scx/README.md, "perf.json").
+      const perf = JSON.parse(readFileSync(out, "utf8")) as Perf;
+      const work = stage(perf, "work");
+
+      expect(perf.clock).toBe("quiet");
+      console.log(`bench-static quiet ${RELEASE ? "release" : "non-release"}: work p50 ${work.p50} p95 ${work.p95} p99 ${work.p99} max ${work.max} ms`);
+
+      const warm = await runExecutable("scx-hello", ["--bench", "--bench-frames", "20", "--warmup", "5", "--bench-clock", "warm"], PRIMARY.environment, 150_000);
+
+      expect(warm.code, warm.stderr).toBe(0);
+      expect(warm.stderr).toContain("bench clock: warm");
+      expect(JSON.parse(warm.stdout.trim().split("\n").at(-1) ?? "{}")["clock"]).toBe("warm");
+
+      const plain = await runExecutable("scx-hello", ["--frames", "3"], PRIMARY.environment, 60_000);
+
+      expect(plain.code, plain.stderr).toBe(0);
+      expect(plain.stderr).not.toContain("bench clock");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
     "hello draws the frames it is asked for and reports them",
     async () => {
       const perf = await bench("hello", "scx-hello", ["--bench-frames", "60", "--warmup", "10"]);
@@ -241,7 +288,7 @@ describe("--bench", () => {
   );
 
   test("bench flags used wrongly are usage errors", async () => {
-    for (const flags of [["--bench-frames", "5"], ["--bench", "--snap", join(DIRECTORY, "x.png")], ["--bench", "--frames", "5"], ["--bench", "--bench-frames", "0"], ["--op-words", "63", "--tree", join(DIRECTORY, "x.json")], ["--op-words", "many", "--tree", join(DIRECTORY, "x.json")], ["--bench", "--perf-out", DIRECTORY], ["--bench-touch", "5"], ["--bench", "--bench-touch", "0"], ["--bench", "--bench-move", "x"], ["--bench", "--bench-touch", "5", "--bench-move", "5"], ["--bench", "--bench-cold", "--bench-touch", "5"], ["--script", join("tools", "e2e", "fixtures", "hello-script", "tap.json"), "--bench", "--bench-touch", "5"]]) {
+    for (const flags of [["--bench-frames", "5"], ["--bench", "--snap", join(DIRECTORY, "x.png")], ["--bench", "--frames", "5"], ["--bench", "--bench-frames", "0"], ["--bench-clock", "warm"], ["--bench-clock", "quiet"], ["--bench", "--bench-clock", "hot"], ["--bench", "--bench-clock"], ["--bench", "--bench-clock", "--warmup", "5"], ["--bench-clock", "warm", "--snap", join(DIRECTORY, "x.png")], ["--op-words", "63", "--tree", join(DIRECTORY, "x.json")], ["--op-words", "many", "--tree", join(DIRECTORY, "x.json")], ["--bench", "--perf-out", DIRECTORY], ["--bench-touch", "5"], ["--bench", "--bench-touch", "0"], ["--bench", "--bench-move", "x"], ["--bench", "--bench-touch", "5", "--bench-move", "5"], ["--bench", "--bench-cold", "--bench-touch", "5"], ["--script", join("tools", "e2e", "fixtures", "hello-script", "tap.json"), "--bench", "--bench-touch", "5"]]) {
       const run = await runExecutable("scx-hello", flags, PRIMARY.environment);
 
       expect(run.code, flags.join(" ")).toBe(2);

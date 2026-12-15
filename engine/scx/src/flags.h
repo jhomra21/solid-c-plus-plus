@@ -63,6 +63,10 @@ struct Flags {
   std::uint32_t bench_move = 0;
   bool bench_cold = false;
   std::optional<std::filesystem::path> perf_out;
+  /** --bench-clock warm|quiet: whether a helper thread keeps another core busy during the bench
+   * (D-59). Warm is the default. */
+  bool bench_clock_warm = true;
+  bool bench_clock_given = false;
   std::uint32_t exit_after_ms = 0;
   bool log_frames = false;
   bool show_early = false;
