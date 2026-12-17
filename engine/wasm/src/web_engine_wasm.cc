@@ -6,6 +6,7 @@
 #include "scx/core/nth.h"
 #include "scx/platform/window.h"
 #include "scx/tree/dump.h"
+#include "scx/tree/hit_test.h"
 
 namespace scx::wasm {
 
@@ -85,6 +86,25 @@ bool WebEngine::measure(std::uint32_t id, std::array<double, 4>& rect) {
   rect = {x, y, target.rect.width, target.rect.height};
 
   return true;
+}
+
+std::uint32_t WebEngine::hit_test(float x, float y) {
+  apply();
+  layout();
+  const auto hit = tree::hit_test(document_.tree(), document_.live_slots(), x, y);
+
+  return hit ? hit->id : 0;
+}
+
+std::uint32_t WebEngine::pointer(tree::PointerInput::Kind kind, float x, float y,
+                                 std::uint32_t time_ms) {
+  apply();
+  layout();
+
+  return router_
+      .route(document_.tree(), document_.live_slots(),
+             {.kind = kind, .x = x, .y = y, .time_ms = time_ms}, events_)
+      .records;
 }
 
 bool WebEngine::key_rect(const std::string& key, std::array<double, 4>& rect) const {

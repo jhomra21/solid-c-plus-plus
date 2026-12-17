@@ -25,6 +25,10 @@ namespace {
 using scx::wasm::Stat;
 using scx::wasm::WebEngine;
 
+/** Scratch slot the engine sets to 1 once it refused a batch; engine/js-host/host_bridge.h has the
+ * native twin. */
+constexpr std::size_t kScratchBroken = 9;
+
 struct State {
   std::unique_ptr<WebEngine> engine;
   std::vector<scx::text::FontData> fonts;
@@ -115,6 +119,57 @@ EMSCRIPTEN_KEEPALIVE std::uint32_t scx_strings_bytes() {
   return static_cast<std::uint32_t>(state().engine->document().buffer().strings().size());
 }
 
+EMSCRIPTEN_KEEPALIVE std::uint32_t scx_events_ptr() {
+  return address_of(state().engine->events().words().data());
+}
+
+EMSCRIPTEN_KEEPALIVE std::uint32_t scx_events_words() {
+  return static_cast<std::uint32_t>(state().engine->events().words().size());
+}
+
+/** Records waiting in the event buffer. */
+EMSCRIPTEN_KEEPALIVE std::uint32_t scx_events_pending() {
+  return static_cast<std::uint32_t>(state().engine->events().size());
+}
+
+/** 0 when the event buffer's header and records are sound; else 1, and scx_events_problem says
+ * what. */
+EMSCRIPTEN_KEEPALIVE int scx_events_check() {
+  State& self = state();
+
+  self.text = self.engine->events().check();
+
+  return self.text.empty() ? 0 : 1;
+}
+
+EMSCRIPTEN_KEEPALIVE const char* scx_events_problem() { return state().text.c_str(); }
+
+/** Forgets every record: after a dispatch, or after a broken header. */
+EMSCRIPTEN_KEEPALIVE void scx_events_clear() { state().engine->events().clear(); }
+
+/** Records the host dropped (JS writes it into scratch[8]) are read from there; the engine's own
+ * count of records lost to a full buffer is returned and set back to 0. */
+EMSCRIPTEN_KEEPALIVE std::uint32_t scx_events_take_dropped() {
+  return state().engine->events().take_dropped();
+}
+
+/** Routes a pointer input (0 down, 1 up, 2 cancel); returns how many records it made. */
+EMSCRIPTEN_KEEPALIVE std::uint32_t scx_pointer(std::uint32_t kind, float x, float y,
+                                               std::uint32_t time_ms) {
+  auto input_kind = scx::tree::PointerInput::Kind::kCancel;
+
+  if (kind == 0) input_kind = scx::tree::PointerInput::Kind::kDown;
+
+  if (kind == 1) input_kind = scx::tree::PointerInput::Kind::kUp;
+
+  return state().engine->pointer(input_kind, x, y, time_ms);
+}
+
+/** The id of the topmost node at the point, or 0. Applies and lays out first. */
+EMSCRIPTEN_KEEPALIVE std::uint32_t scx_hit_test(float x, float y) {
+  return state().engine->hit_test(x, y);
+}
+
 EMSCRIPTEN_KEEPALIVE std::uint32_t scx_scratch_ptr() { return address_of(state().scratch.data()); }
 
 EMSCRIPTEN_KEEPALIVE int scx_flush_chunk() {
@@ -129,6 +184,11 @@ EMSCRIPTEN_KEEPALIVE int scx_apply() {
   State& self = state();
 
   self.last_apply = self.engine->apply();
+
+  // The engine refused a batch: JS is ahead of it and tells its writers to stop (D-61 Q5).
+  if (self.last_apply.status == scx::tree::ApplyStatus::kRejected) {
+    scx::nth(self.scratch, kScratchBroken) = 1;
+  }
 
   return static_cast<int>(self.last_apply.status);
 }

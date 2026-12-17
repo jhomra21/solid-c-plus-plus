@@ -16,6 +16,8 @@ export type TraceLine = {
   readonly ops?: Readonly<Record<string, number>>;
   readonly dropped?: number;
   readonly handled?: boolean;
+  readonly drawn?: boolean;
+  readonly records?: number;
   readonly key?: string | null;
   readonly error?: string;
   readonly scale?: number;

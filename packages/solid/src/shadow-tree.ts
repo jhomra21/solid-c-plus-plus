@@ -11,8 +11,9 @@ import type { Style } from "./style.ts";
  * tools/e2e/solid-writer.test.ts.
  *
  *  1. The decoder rejects a batch and drops it while the shadow tree already moved on. The shadow
- *     tree cannot know; the session reports the rejection (reason and detail) and the app is
- *     treated as broken. Recorded, Phase 2 resyncs. [rejected-batch]
+ *     tree cannot know; the session reports the rejection (reason and detail) once, marks the app
+ *     broken and drops what it writes from then on (D-61 Q5): the last good tree stays and nothing is
+ *     resynced. [rejected-batch]
  *  2. A node is inserted twice, or into a descendant of itself. The shadow tree refuses before any
  *     op is written, which keeps the engine's cycle check from being the first to notice. [cycle]
  *  3. An anchor is not a child of the parent (Solid's reconciler passes a stale marker). The

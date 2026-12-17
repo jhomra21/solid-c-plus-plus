@@ -51,12 +51,35 @@ function enumBits(info: PropInfo, value: PropValue): number {
   return index;
 }
 
+/**
+ * The number a numeric prop is written as. The kind and the range come from the generated schema,
+ * the same table the engine's decoder checks, so a value the engine would refuse throws here, at
+ * the app's own call site, and never reaches a batch (D-61 Q5). A boolean is a number for a u32
+ * prop (`clip`).
+ */
 function numberOf(info: PropInfo, value: PropValue): number {
-  if (value === undefined || value === null || Number.isNaN(Number(value)) || value === "") {
-    throw new TypeError(`${info.name} expects a number, got ${String(value)}`);
+  const number = Number(value);
+  // A number is its own conversion (NaN is the one that is not equal to itself).
+  const isNumber = value === number || Number.isNaN(value);
+  const isFlag = info.kind === "u32" && (value === true || value === false);
+
+  if (!isNumber && !isFlag) throw new TypeError(`${info.name} expects a number, got ${JSON.stringify(value) ?? "undefined"}`);
+
+  checkRange(info, number);
+
+  return number;
+}
+
+function checkRange(info: PropInfo, number: number): void {
+  if (!Number.isFinite(number)) throw new RangeError(`${info.name} must be a finite number, got ${String(number)}`);
+
+  if (info.min !== null && number < info.min) {
+    throw new RangeError(`${info.name} must be at least ${info.min}, got ${number}`);
   }
 
-  return Number(value);
+  if (info.max !== null && number > info.max) {
+    throw new RangeError(`${info.name} must be at most ${info.max}, got ${number}`);
+  }
 }
 
 /** The raw word a prop's value is written as: f32 bits, an enum value, a color or a u32. */
@@ -85,7 +108,8 @@ export function writeProp(writer: OpWriter, id: number, info: PropInfo, value: P
       writer.setColor(id, info.id, colorBits(value, info.name));
       break;
     case "str":
-      writer.setStr(id, info.id, String(value));
+      if (String(value) !== value) throw new TypeError(`${info.name} expects a string, got ${String(value)}`);
+      writer.setStr(id, info.id, value);
       break;
     default:
       writer.setU32(id, info.id, bitsOf(info, value));

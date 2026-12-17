@@ -108,7 +108,8 @@ Result<std::unique_ptr<Session>> Session::create(Runtime& runtime, tree::Documen
     if (asked) asked();
   };
 
-  auto bridge = HostBridge::install(runtime, document, std::move(hooks));
+  session->document_ = &document;
+  auto bridge = HostBridge::install(runtime, document, *session->events_, std::move(hooks));
 
   if (!bridge) return std::unexpected(std::move(bridge.error()));
 
@@ -129,6 +130,7 @@ void Session::record_error(std::string stage, const Error& error) {
 }
 
 void Session::run_frame_hook() {
+  if (broken_) return;
   const JsTimer timer(js_time_, js_entries_);
   const auto hook = runtime_->get_property(runtime_->global(), kFrameHook);
 
@@ -270,10 +272,28 @@ bool Session::pump_if_wanted() {
 tree::ApplyResult Session::pump() {
   run_frame_hook();
   drain("microtasks");
+  tree::ApplyResult result = apply_batch();
+
+  // A frame asked for while this one ran is served by it.
+  frame_wanted_ = false;
+
+  return result;
+}
+
+tree::ApplyResult Session::apply_batch() {
+  if (broken_) {
+    // JS is ahead of the engine: what it wrote since is not applied, whatever it is.
+    document_->buffer().reset();
+
+    return {.status = tree::ApplyStatus::kApplied, .frame_seq = document_->tree().frame_seq()};
+  }
+
   tree::ApplyResult result = bridge_->apply();
 
   if (result.status == tree::ApplyStatus::kRejected) {
     ++error_count_;
+    broken_ = true;
+    bridge_->mark_broken();
     reports_.push_back({
         .kind = "rejected",
         .stage = "apply",
@@ -282,10 +302,60 @@ tree::ApplyResult Session::pump() {
     });
   }
 
-  // A frame asked for while this one ran is served by it.
-  frame_wanted_ = false;
-
   return result;
+}
+
+Dispatched Session::dispatch_events() {
+  Dispatched out;
+
+  if (broken_) {
+    events_->clear();
+
+    return out;
+  }
+
+  if (const std::string problem = events_->check(); !problem.empty()) {
+    ++error_count_;
+    reports_.push_back({.kind = "rejected", .stage = "events", .message = problem});
+    events_->clear();
+
+    return out;
+  }
+
+  out.records = events_->size();
+  out.dropped = events_->take_dropped();
+
+  if (out.records == 0) return out;
+  frame_wanted_ = true;
+
+  if (!bridge_->has_dispatch()) {
+    events_->clear();
+
+    return out;
+  }
+
+  std::optional<Result<Value>> called;
+
+  {
+    const JsTimer timer(js_time_, js_entries_);
+
+    called.emplace(runtime_->call(bridge_->dispatch_callback(), {}));
+  }
+
+  if (!*called) record_error("dispatch", called->error());
+  drain("microtasks");
+  out.stale = bridge_->take_events_dropped();
+
+  if (const std::string problem = events_->check(); !problem.empty()) {
+    ++error_count_;
+    reports_.push_back({.kind = "rejected", .stage = "events", .message = problem});
+    events_->clear();
+  } else {
+    // What JS did not take (it threw before reading) is gone with this dispatch.
+    events_->clear();
+  }
+
+  return out;
 }
 
 std::vector<Report> Session::take_reports() { return std::exchange(reports_, {}); }

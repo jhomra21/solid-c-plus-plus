@@ -65,6 +65,21 @@ class EventBuffer {
   /** Records waiting. */
   std::size_t size() const;
 
+  /** The waiting records, without taking them. Empty when the buffer is not sound. */
+  std::vector<EventRecord> peek() const;
+
+  /** What is wrong with the header and the cursors, or empty when the buffer is sound. */
+  std::string check() const;
+
+  /** Forgets every record and the dropped count, and makes the header sound again. */
+  void clear() { reset(); }
+
+  /** The count of records lost to a full buffer, which is set back to 0. */
+  std::uint32_t take_dropped();
+
+  /** Moves both cursors back to the first record when the reader has taken them all. */
+  void rewind_if_empty();
+
   std::span<const std::uint32_t> words() const { return words_; }
   std::span<std::uint32_t> words() { return words_; }
 

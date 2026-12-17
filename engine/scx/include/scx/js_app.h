@@ -133,6 +133,15 @@ class JsApp {
   /** The start of a frame: Solid's flush, the microtask drain, the batch applied. */
   void pump();
 
+  /** The event buffer pointer input is routed into. */
+  tree::EventBuffer& events() { return session_->events(); }
+
+  /** Calls JS's dispatch once when records wait (frame order of plan section 4). */
+  js_host::Dispatched dispatch_events();
+
+  /** Applies what JS committed and lays out, so what comes next sees the writes of JS. */
+  void sync();
+
   /** The start of a window frame: runs the timers due now, then pump() when anything wants it. */
   void frame(Millis now);
 

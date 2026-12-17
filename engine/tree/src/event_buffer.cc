@@ -36,6 +36,48 @@ std::size_t EventBuffer::size() const {
   return write >= read ? (write - read) / kEventRecordWords : 0;
 }
 
+std::string EventBuffer::check() const {
+  return header_problem(nth(words_, kEventHeaderReadCursor), nth(words_, kEventHeaderWriteCursor));
+}
+
+std::vector<EventRecord> EventBuffer::peek() const {
+  std::vector<EventRecord> records;
+
+  if (!check().empty()) return records;
+
+  for (std::size_t at = nth(words_, kEventHeaderReadCursor);
+       at < nth(words_, kEventHeaderWriteCursor); at += kEventRecordWords) {
+    if (!is_event_kind(nth(words_, at))) return {};
+
+    records.push_back({
+        .kind = nth(words_, at),
+        .id = nth(words_, at + 1),
+        .x = std::bit_cast<float>(nth(words_, at + 2)),
+        .y = std::bit_cast<float>(nth(words_, at + 3)),
+        .time_ms = nth(words_, at + 4),
+    });
+  }
+
+  return records;
+}
+
+std::uint32_t EventBuffer::take_dropped() {
+  std::uint32_t& dropped = nth(words_, kEventHeaderDropped);
+  const std::uint32_t was = dropped;
+
+  dropped = 0;
+
+  return was;
+}
+
+void EventBuffer::rewind_if_empty() {
+  if (!check().empty()) return;
+
+  if (nth(words_, kEventHeaderReadCursor) != nth(words_, kEventHeaderWriteCursor)) return;
+  nth(words_, kEventHeaderReadCursor) = kEventHeaderWords;
+  nth(words_, kEventHeaderWriteCursor) = kEventHeaderWords;
+}
+
 bool EventBuffer::push(const EventRecord& record) {
   std::uint32_t& write = nth(words_, kEventHeaderWriteCursor);
 

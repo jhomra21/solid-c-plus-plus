@@ -18,7 +18,10 @@ import type { ScxModule } from "./scx-module.ts";
  *     failing call instead of using pointer 0.
  *  3. The engine refuses a batch (a bad op) and the page carries on as if it applied. apply() returns the status and the
  *     page keeps the reason and detail of the first refusal, and the harness fails the run on it.
- *  4. measure() is asked before anything was applied or laid out. The engine applies and lays out first, like the native bridge.
+ *  4. measure() and hitTest() are asked before anything was applied or laid out. The engine applies and lays out first,
+ *     like the native bridge.
+ *  5. The events view is stale after memory growth, like every other view: buffers() builds it fresh, and dispatchEvents()
+ *     reads the cursors through a new view each time (tools/e2e/wasm.test.ts [memory-growth], with a tap after the growth).
  */
 
 const SCRATCH_DOUBLES = 16;
@@ -32,6 +35,8 @@ export class WasmEngine {
   private created = false;
   private frameWanted = false;
   private firstRefusal: ApplyOutcome | undefined;
+  private dispatchCallback: (() => void) | undefined;
+  private firstDispatchError: string | undefined;
 
   constructor(module: ScxModule) {
     this.module = module;
@@ -78,8 +83,87 @@ export class WasmEngine {
         this.frameWanted = true;
       },
       measure: (id) => this.module._scx_measure(id),
-      onDispatch: () => undefined,
+      hitTest: (x, y) => this.module._scx_hit_test(x, y),
+      onDispatch: (callback) => {
+        this.dispatchCallback = callback;
+      },
     };
+  }
+
+  /** Routes a pointer input into the event buffer: kind 0 down, 1 up, 2 cancel. Returns the records made. */
+  pointer(kind: 0 | 1 | 2, x: number, y: number, timeMs: number): number {
+    this.requireCreated("pointer()");
+
+    return this.module._scx_pointer(kind, x, y, timeMs);
+  }
+
+  /** The window rect of a node, [x, y, width, height], or undefined for an id that is not live. */
+  measureRect(id: number): readonly number[] | undefined {
+    this.requireCreated("measureRect()");
+
+    if (this.module._scx_measure(id) === 0) return undefined;
+    const scratch = new Float64Array(this.module.HEAPU8.buffer, this.module._scx_scratch_ptr(), SCRATCH_DOUBLES);
+
+    return [scratch[0] ?? 0, scratch[1] ?? 0, scratch[2] ?? 0, scratch[3] ?? 0];
+  }
+
+  /** The id of the topmost node at the point, or 0 (applies and lays out first). */
+  hitTest(x: number, y: number): number {
+    this.requireCreated("hitTest()");
+
+    return this.module._scx_hit_test(x, y);
+  }
+
+  /** A press: down then up at the same point. */
+  tap(x: number, y: number, timeMs: number): number {
+    return this.pointer(0, x, y, timeMs) + this.pointer(1, x, y, timeMs);
+  }
+
+  /**
+   * One dispatch for the records waiting, at the start of a frame (frame order of plan section 4): a header JS broke is
+   * remembered and the buffer reset; otherwise the app's function runs once, and a throw is remembered. Returns whether
+   * JS was entered.
+   */
+  dispatchEvents(): boolean {
+    this.requireCreated("dispatchEvents()");
+
+    if (this.module._scx_events_check() !== 0) {
+      this.firstDispatchError ??= `events: ${this.text(this.module._scx_events_problem())}`;
+      this.module._scx_events_clear();
+
+      return false;
+    }
+
+    if (this.module._scx_events_pending() === 0 || this.dispatchCallback === undefined) {
+      this.module._scx_events_clear();
+
+      return false;
+    }
+
+    try {
+      this.dispatchCallback();
+    } catch (failure) {
+      this.firstDispatchError ??= `dispatch: ${failure instanceof Error ? failure.message : String(failure)}`;
+    }
+
+    if (this.module._scx_events_check() !== 0) {
+      this.firstDispatchError ??= `events: ${this.text(this.module._scx_events_problem())}`;
+    }
+
+    this.module._scx_events_clear();
+    this.frameWanted = true;
+
+    return true;
+  }
+
+  /** The first problem a dispatch had (a handler threw, or the event header was broken), or undefined. */
+  dispatchError(): string | undefined {
+    return this.firstDispatchError;
+  }
+
+  /** How many records the last dispatch skipped because their node was gone (JS writes it into scratch). */
+  droppedByJs(): number {
+    return new Float64Array(this.module.HEAPU8.buffer, this.module._scx_scratch_ptr(), SCRATCH_DOUBLES)[8] ?? 0;
   }
 
   private buffers(): HostBuffers {
@@ -90,6 +174,7 @@ export class WasmEngine {
       ops: new Uint32Array(heap, this.module._scx_ops_ptr(), this.module._scx_ops_words()),
       strings: new Uint8Array(heap, this.module._scx_strings_ptr(), this.module._scx_strings_bytes()),
       scratch: new Float64Array(heap, this.module._scx_scratch_ptr(), SCRATCH_DOUBLES),
+      events: new Uint32Array(heap, this.module._scx_events_ptr(), this.module._scx_events_words()),
       version: this.module._scx_protocol_version(),
     };
   }

@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "scx/core/nth.h"
+#include "scx/tree/hit_test.h"
 #include "scx/tree/schema.h"
 
 namespace scx::js_host {
@@ -59,24 +60,20 @@ std::span<std::byte> bytes_of(std::vector<double>& doubles) {
   return {reinterpret_cast<std::byte*>(doubles.data()), doubles.size() * sizeof(double)};
 }
 
-/** A node id from the first argument: a whole number that fits 32 bits. */
-Result<std::uint32_t> id_argument(std::span<const Value> args) {
-  const std::optional<double> number = args.empty() ? std::nullopt : args.front().as_number();
-
-  if (!number || !std::isfinite(*number) || *number < 0 ||
-      *number > static_cast<double>(std::numeric_limits<std::uint32_t>::max()) ||
-      *number != std::floor(*number)) {
-    return std::unexpected(type_error("expected one node id: a whole number from 0 to 2^32 - 1"));
-  }
-
-  return static_cast<std::uint32_t>(*number);
+/** True when a number can be a node id: a whole number that fits 32 bits. */
+bool is_node_id(double number) {
+  return std::isfinite(number) && number >= 0 &&
+         number <= static_cast<double>(std::numeric_limits<std::uint32_t>::max()) &&
+         number == std::floor(number);
 }
 
 }  // namespace
 
-HostBridge::HostBridge(Runtime& runtime, tree::Document& document, BridgeHooks hooks)
+HostBridge::HostBridge(Runtime& runtime, tree::Document& document, tree::EventBuffer& events,
+                       BridgeHooks hooks)
     : runtime_(&runtime),
       document_(&document),
+      events_(&events),
       hooks_(std::move(hooks)),
       scratch_(kScratchDoubles, 0.0),
       anchor_(std::make_shared<HostBridge*>(this)) {}
@@ -84,8 +81,9 @@ HostBridge::HostBridge(Runtime& runtime, tree::Document& document, BridgeHooks h
 HostBridge::~HostBridge() { release(); }
 
 Result<std::unique_ptr<HostBridge>> HostBridge::install(Runtime& runtime, tree::Document& document,
+                                                        tree::EventBuffer& events,
                                                         BridgeHooks hooks) {
-  std::unique_ptr<HostBridge> bridge(new HostBridge(runtime, document, std::move(hooks)));
+  std::unique_ptr<HostBridge> bridge(new HostBridge(runtime, document, events, std::move(hooks)));
 
   if (auto defined = bridge->define_all(); !defined)
     return std::unexpected(std::move(defined.error()));
@@ -133,8 +131,9 @@ Result<void> HostBridge::define_all() {
   const std::pair<std::string_view, HostFunction> functions[] = {
       {"buffers", bind(&HostBridge::buffers)},
       {"flushChunk", bind(&HostBridge::flush_chunk)},
-      {"requestFrame", bind(&HostBridge::request_frame)},
       {"measure", bind(&HostBridge::measure)},
+      {"hitTest", bind(&HostBridge::hit_test)},
+      {"requestFrame", bind(&HostBridge::request_frame)},
       {"onDispatch", bind(&HostBridge::on_dispatch)},
   };
 
@@ -148,13 +147,14 @@ Result<void> HostBridge::define_all() {
 }
 
 void HostBridge::detach_views() {
-  for (Object* view : {&ops_view_, &strings_view_, &scratch_view_}) {
+  for (Object* view : {&ops_view_, &strings_view_, &scratch_view_, &events_view_}) {
     if (*view) std::ignore = runtime_->detach_array_buffer(*view);
     view->reset();
   }
 
   words_data_ = nullptr;
   strings_data_ = nullptr;
+  events_data_ = nullptr;
 }
 
 void HostBridge::release() {
@@ -178,8 +178,9 @@ Result<Value> HostBridge::buffers(std::span<const Value> /*args*/) {
   const auto ops = view_of(bytes_of(buffer.words()), ops_view_);
   const auto strings = view_of(bytes_of(buffer.strings()), strings_view_);
   const auto scratch = view_of(bytes_of(scratch_), scratch_view_);
+  const auto events = view_of(bytes_of(events_->words()), events_view_);
 
-  for (const auto* view : {&ops, &strings, &scratch}) {
+  for (const auto* view : {&ops, &strings, &scratch, &events}) {
     if (!*view) return std::unexpected((*view).error());
   }
 
@@ -187,12 +188,14 @@ Result<Value> HostBridge::buffers(std::span<const Value> /*args*/) {
   words_size_ = buffer.words().size();
   strings_data_ = buffer.strings().data();
   strings_size_ = buffer.strings().size();
+  events_data_ = events_->words().data();
   const Object result = runtime_->make_object();
 
   const std::pair<std::string_view, Value> fields[] = {
       {"ops", Value::object(*ops)},
       {"strings", Value::object(*strings)},
       {"scratch", Value::object(*scratch)},
+      {"events", Value::object(*events)},
       {"version", Value::number(tree::kProtocolVersion)},
   };
 
@@ -237,17 +240,14 @@ Result<Value> HostBridge::request_frame(std::span<const Value> /*args*/) const {
   return Value();
 }
 
-Result<Value> HostBridge::measure(std::span<const Value> args) {
-  const auto id = id_argument(args);
-
-  if (!id) return std::unexpected(id.error());
+double HostBridge::measure_node(std::uint32_t id) {
   const BusyScope busy(busy_);
 
   if (hooks_.sync) hooks_.sync();
   const tree::Tree& tree = document_->tree();
-  const tree::Tree::Resolved found = tree.resolve(*id);
+  const tree::Tree::Resolved found = tree.resolve(id);
 
-  if (found.status != tree::Tree::Lookup::kOk) return Value::number(0);
+  if (found.status != tree::Tree::Lookup::kOk) return 0;
   double x = 0;
   double y = 0;
   const tree::Node* node = tree.node(found.index);
@@ -264,8 +264,54 @@ Result<Value> HostBridge::measure(std::span<const Value> args) {
 
   for (std::size_t index = 0; index < rect.size(); ++index) nth(scratch_, index) = nth(rect, index);
 
-  return Value::number(1);
+  return 1;
 }
+
+double HostBridge::hit_at(double x, double y) {
+  const BusyScope busy(busy_);
+
+  if (hooks_.sync) hooks_.sync();
+
+  const auto hit = tree::hit_test(document_->tree(), document_->live_slots(), static_cast<float>(x),
+                                  static_cast<float>(y));
+
+  return hit ? static_cast<double>(hit->id) : 0.0;
+}
+
+Result<Value> HostBridge::measure(std::span<const Value> args) {
+  const std::optional<double> id = args.empty() ? std::nullopt : args.front().as_number();
+
+  if (!id) return std::unexpected(type_error("expected one node id: a number"));
+
+  // A number that is no id names no live node: 0.
+  return Value::number(is_node_id(*id) ? measure_node(static_cast<std::uint32_t>(*id)) : 0);
+}
+
+Result<Value> HostBridge::hit_test(std::span<const Value> args) {
+  constexpr std::size_t kPointArguments = 2;
+
+  if (args.size() < kPointArguments) {
+    return std::unexpected(type_error("expected a point: two numbers, x and y"));
+  }
+
+  const std::optional<double> x = args.front().as_number();
+  const std::optional<double> y = args.subspan(1).front().as_number();
+
+  if (!x || !y) return std::unexpected(type_error("expected a point: two numbers, x and y"));
+
+  return Value::number(hit_at(*x, *y));
+}
+
+std::uint32_t HostBridge::take_events_dropped() {
+  double& slot = nth(scratch_, kScratchEventsDropped);
+  const double was = slot;
+
+  slot = 0;
+
+  return was >= 0 && was < 4294967295.0 ? static_cast<std::uint32_t>(was) : 0;
+}
+
+void HostBridge::mark_broken() { nth(scratch_, kScratchBroken) = 1; }
 
 Result<Value> HostBridge::on_dispatch(std::span<const Value> args) {
   const Object callback = args.empty() ? nullptr : args.front().as_object();

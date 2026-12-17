@@ -1,3 +1,4 @@
+import type { PressHandler } from "./events.ts";
 import type { SceneNode } from "./shadow-tree.ts";
 import type { Style } from "./style.ts";
 
@@ -17,6 +18,8 @@ export type ElementProps = {
   key?: string;
   style?: Style;
   ref?: (node: SceneNode) => void;
+  /** Called when a press (pointer down and up on this node) completes. */
+  onPress?: PressHandler;
   children?: Child;
 };
 

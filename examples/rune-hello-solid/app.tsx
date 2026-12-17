@@ -40,7 +40,11 @@ function App() {
       <text key="title" style={{ fontSize: 13, fontWeight: 600, lineHeight: 16.25, textColor: TEXT }}>
         {on() ? "Lights on" : "Lights off"}
       </text>
-      <view key="switch" style={{ width: 38, height: 22, radius: 11, fill: on() ? ACCENT : CONTROL_OFF }}>
+      <view
+        key="switch"
+        style={{ width: 38, height: 22, radius: 11, fill: on() ? ACCENT : CONTROL_OFF }}
+        onPress={() => setOn(!on())}
+      >
         <view
           key="knob"
           style={{ width: 18, height: 18, radius: 9, fill: KNOB, positionType: "absolute", left: on() ? 18 : 2, top: 2 }}

@@ -12,6 +12,8 @@ set(SCX_WASM_EXPORTS
   _scx_add_font _scx_create _scx_error _scx_protocol_version
   _scx_ops_ptr _scx_ops_words _scx_strings_ptr _scx_strings_bytes _scx_scratch_ptr
   _scx_flush_chunk _scx_apply _scx_apply_reason _scx_apply_detail
+  _scx_events_ptr _scx_events_words _scx_events_pending _scx_events_check _scx_events_problem
+  _scx_events_clear _scx_events_take_dropped _scx_pointer _scx_hit_test
   _scx_set_viewport _scx_measure _scx_key_rect _scx_live_set _scx_layout _scx_frame
   _scx_capture_request _scx_capture_ready _scx_capture_ptr _scx_capture_width
   _scx_capture_height _scx_tree_dump _scx_stat _scx_adapter _scx_gpu_error)

@@ -14,6 +14,8 @@
 #include "scx/gpu/renderer.h"
 #include "scx/text/font_engine.h"
 #include "scx/tree/document.h"
+#include "scx/tree/event_buffer.h"
+#include "scx/tree/pointer_router.h"
 
 namespace scx::wasm {
 
@@ -66,6 +68,17 @@ class WebEngine {
    */
   bool measure(std::uint32_t id, std::array<double, 4>& rect);
 
+  /** The topmost node at the point, 0 for none. Applies and lays out first, like measure(). */
+  std::uint32_t hit_test(float x, float y);
+
+  /**
+   * Routes one pointer input into the event buffer (the one input path, as on the desktop): applies
+   * and lays out first so the hit test sees the app's writes. Returns the records it appended.
+   */
+  std::uint32_t pointer(tree::PointerInput::Kind kind, float x, float y, std::uint32_t time_ms);
+
+  tree::EventBuffer& events() { return events_; }
+
   /** The rect of the first element with this key, relative to its parent. */
   bool key_rect(const std::string& key, std::array<double, 4>& rect) const;
 
@@ -98,6 +111,8 @@ class WebEngine {
   text::FontEngine font_;
   std::unique_ptr<gpu::Renderer> renderer_;
   std::unique_ptr<FrameRenderer> frames_;
+  tree::EventBuffer events_;
+  tree::PointerRouter router_;
   bool capture_next_ = false;
   std::optional<gpu::Image> captured_;
   float width_ = 0;

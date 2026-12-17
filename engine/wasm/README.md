@@ -37,6 +37,7 @@ per logical point; default is devicePixelRatio), `gpu=0` (layout and tree only),
 * Fonts reach the engine as bytes the page fetched (`FontEngine::load_family_from_memory`), not through a virtual file system.
 * JS builds ops into the engine's own op and string buffers: the Host returns typed arrays that are views of the module's memory at the
   buffers' offsets, so no op is copied. (`packages/solid/src/host.ts` accepts either an `ArrayBuffer` or a typed array.)
+* Events (M3): the page calls `scx_pointer(kind, x, y, time)`; the engine hit-tests, writes records into the event buffer (a fourth view in `buffers()`, rebuilt after memory growth) and the page calls the JS `dispatch` once per step. `scx_hit_test(x, y)` answers reads. A refused batch sets scratch slot 9 and the app is broken (D-61 Q5).
 * No threads, no `SharedArrayBuffer`, so no COOP/COEP headers (D-23: the renderer runs on the frame's own thread).
 * Emscripten 7.0.5 (emsdk `5ae2b46`, the newest tag when pinned; emdawnwebgpu needs 4.0.7 or newer) and emdawnwebgpu from **the same Dawn
   release** (v20261210.185708, commit 012d339b) as the native `dawn_windows_x64` pin, so `webgpu.h` is one header for both. Both are in

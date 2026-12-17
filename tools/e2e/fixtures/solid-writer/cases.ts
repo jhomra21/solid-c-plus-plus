@@ -142,6 +142,7 @@ const cases = {
       },
       requestFrame: () => real.requestFrame(),
       measure: (id) => real.measure(id),
+      hitTest: (x, y) => real.hitTest(x, y),
       onDispatch: (callback) => real.onDispatch(callback),
     };
 

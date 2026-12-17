@@ -1,6 +1,6 @@
 import { acquireDevice } from "./webgpu.ts";
 import type { AcquiredDevice } from "./webgpu.ts";
-import type { BenchResult, BootInfo, Growth, Snapshot, TimerInfo } from "./report-types.ts";
+import type { BenchResult, BootInfo, Growth, Snapshot, TapResult, TimerInfo } from "./report-types.ts";
 import { appConfig, launchFor, parseSettings } from "./apps.ts";
 import type { AppName, Launch, Settings } from "./apps.ts";
 import { StressDriver } from "./stress-driver.ts";
@@ -168,6 +168,9 @@ export class Page {
   private async step(): Promise<{ readonly js: number }> {
     const started = performance.now();
 
+    // Frame order of plan section 4: the records of pointer input reach JS before anything else runs.
+    this.engine.dispatchEvents();
+
     if (this.stress === undefined) {
       await this.settle(false);
     } else {
@@ -183,6 +186,60 @@ export class Page {
     this.frameNumber += 1;
 
     return { js };
+  }
+
+  /** The centre of the element with this key, in window points: found in the tree dump, measured by the engine. */
+  private centreOf(key: string) {
+    type Node = { readonly id: number; readonly key?: string | null; readonly children?: readonly Node[] };
+
+    // SAFETY: dump() is tree::dump_json, whose nodes have these fields.
+    const root = JSON.parse(this.engine.dump()) as Node;
+
+    const find = (node: Node): Node | undefined => {
+      if (node.key === key) return node;
+
+      for (const child of node.children ?? []) {
+        const found = find(child);
+
+        if (found !== undefined) return found;
+      }
+
+      return undefined;
+    };
+
+    const id = find(root)?.id;
+    const rect = id === undefined ? undefined : this.engine.measureRect(id);
+
+    if (rect === undefined) throw new Error(`no element has the key "${key}"`);
+
+    return { x: (rect[0] ?? 0) + (rect[2] ?? 0) / 2, y: (rect[1] ?? 0) + (rect[3] ?? 0) / 2 };
+  }
+
+  /** Taps the centre of the keyed element and runs the frame's JS without drawing (no GPU needed). */
+  async tapKeyNoDraw(key: string): Promise<TapResult> {
+    const point = this.centreOf(key);
+    const records = this.engine.tap(point.x, point.y, Math.floor(performance.now()));
+    const dispatched = this.engine.dispatchEvents();
+
+    await this.settle(true);
+    this.engine.apply();
+
+    return { ...point, records, dispatched, hit: this.engine.hitTest(point.x, point.y), error: this.engine.dispatchError() ?? "" };
+  }
+
+  /** Taps the centre of the keyed element and draws the frame that follows. */
+  async tapKey(key: string): Promise<TapResult> {
+    const point = this.centreOf(key);
+    const records = this.engine.tap(point.x, point.y, Math.floor(performance.now()));
+
+    await this.step();
+
+    return { ...point, records, dispatched: records > 0, hit: this.engine.hitTest(point.x, point.y), error: this.engine.dispatchError() ?? "" };
+  }
+
+  /** The id of the topmost node at a point, or 0. */
+  hitTest(x: number, y: number): number {
+    return this.engine.hitTest(x, y);
   }
 
   /** The app's reactive update (rune-hello-solid): scxApp.toggle(), as the native host calls it between two frames. */

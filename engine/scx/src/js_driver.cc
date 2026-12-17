@@ -1,11 +1,14 @@
 #include "js_driver.h"
 
 #include <cstdlib>
+#include <format>
 #include <iostream>
 #include <string_view>
 
 #include "flags.h"
 #include "scx/js_app.h"
+#include "scx/tree/dump.h"
+#include "scx/tree/pointer_router.h"
 #include "trace.h"
 
 namespace scx::detail {
@@ -42,9 +45,34 @@ class JsDriver final : public Driver {
     return {};
   }
 
-  Outcome input(std::span<const tree::PointerInput> /*inputs*/) override { return {}; }
+  Outcome input(std::span<const tree::PointerInput> inputs) override {
+    // What JS wrote and the window's layout first, so the hit test sees the tree JS meant.
+    app_->sync();
 
-  Outcome settle() override { return {}; }
+    for (const tree::PointerInput& in : inputs) {
+      const tree::Routed routed =
+          router_.route(app_->document().tree(), app_->document().live_slots(), in, app_->events());
+
+      trace_input(in, routed);
+    }
+
+    // A window serves the records in its next frame, one dispatch for all of them; a script or a
+    // headless run has no next frame, so it dispatches now.
+    if (invalidate_) {
+      invalidate_();
+
+      return {};
+    }
+
+    return settle();
+  }
+
+  Outcome settle() override {
+    dispatch_pending();
+    app_->pump();
+
+    return {};
+  }
 
   Outcome advance_to(Millis target) override {
     if (virtual_clock_ != nullptr) return app_->advance_virtual(*virtual_clock_, target);
@@ -63,6 +91,7 @@ class JsDriver final : public Driver {
   }
 
   Outcome frame_begin() override {
+    dispatch_pending();
     app_->frame(clock_->now());
 
     return {};
@@ -98,7 +127,56 @@ class JsDriver final : public Driver {
   std::uint64_t js_entries() const override { return app_->js_entries(); }
 
  private:
+  std::string key_of(std::uint32_t index) const {
+    const tree::Node* node = app_->document().tree().node(index);
+    const std::string* key = node != nullptr ? node->props.str(tree::PropId::kKey) : nullptr;
+
+    return key != nullptr ? tree::json_string(*key) : "null";
+  }
+
+  void trace_input(const tree::PointerInput& input, const tree::Routed& routed) const {
+    if (trace_ == nullptr) return;
+    const char* kind = "pointer_cancel";
+
+    if (input.kind == tree::PointerInput::Kind::kDown) kind = "pointer_down";
+
+    if (input.kind == tree::PointerInput::Kind::kUp) kind = "pointer_up";
+
+    const std::string hit = routed.hit ? std::format(R"({{"id":{},"key":{}}})", routed.hit->id,
+                                                     key_of(routed.hit->index))
+                                       : "null";
+
+    trace(
+        std::format(R"({{"type":"input","t":{},"kind":"{}","x":{},"y":{},"hit":{},"records":{}}})",
+                    input.time_ms, kind, input.x, input.y, hit, routed.records));
+  }
+
+  /** Traces the waiting records, then runs the one JS dispatch they get. */
+  void dispatch_pending() {
+    if (trace_ != nullptr) {
+      for (const tree::EventRecord& record : app_->events().peek()) {
+        const tree::Tree::Resolved found = app_->document().tree().resolve(record.id);
+
+        const std::string key =
+            found.status == tree::Tree::Lookup::kOk ? key_of(found.index) : "null";
+
+        trace(std::format(R"({{"type":"event","t":{},"kind":"{}","id":{},"key":{},"x":{},"y":{}}})",
+                          record.time_ms, tree::event_kind_name(record.kind), record.id, key,
+                          record.x, record.y));
+      }
+    }
+
+    const js_host::Dispatched done = app_->dispatch_events();
+
+    if (done.records != 0 || done.dropped != 0) {
+      trace(std::format(
+          R"({{"type":"dispatch","t":{},"records":{},"dropped":{},"eventsDropped":{}}})", now_ms(),
+          done.records, done.dropped, done.stale));
+    }
+  }
+
   std::unique_ptr<JsApp> app_;
+  tree::PointerRouter router_;
   const Clock* clock_;
   VirtualClock* virtual_clock_;
   TraceWriter* trace_;

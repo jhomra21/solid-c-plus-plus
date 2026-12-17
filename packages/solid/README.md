@@ -23,4 +23,7 @@ All pins are exact in `package.json` and `bun.lock`.
 - `src/props.ts`, `src/style.ts`: props map to schema props, `style` is a typed object (a compile-time check fails when the schema gains a style prop that `Style` lacks).
 - `src/utf8.ts`: a UTF-8 encoder, because bare V8 has no `TextEncoder`.
 
-Tests: `tools/e2e/solid-writer.test.ts`, `hello-solid.test.ts`, `rune-hello-solid.test.ts`.
+- `src/events.ts`: the table of `onPress` handlers by node id and the one `dispatch` function the host calls per frame with the event buffer; a record for a dead node is dropped. `src/hit-test.ts`: `hitTest(x, y)`. Reads (`measure`, `hitTest`) commit pending writes first.
+- `props.ts` checks kind and range from the generated schema and throws at the app's call site (D-61 Q5).
+
+Tests: `tools/e2e/events.test.ts`, `tools/e2e/solid-writer.test.ts`, `hello-solid.test.ts`, `rune-hello-solid.test.ts`.

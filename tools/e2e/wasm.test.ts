@@ -8,7 +8,8 @@
  * list with the reasons; a case that cannot be run here is named with its reason.
  *
  *  1. Memory grows and the views over the old buffer are detached -> [memory-growth]: the module is forced to grow, then the
- *     app runs a toggle and a frame, and the tree equals the one from a run that never grew.
+ *     app runs a toggle and a frame, and the tree equals the one from a run that never grew. A second case taps the switch
+ *     after the growth: the event buffer's view is rebuilt, the handler runs and flips the same state, and hitTest answers.
  *  2. No WebGPU in the browser (navigator.gpu is missing) or no adapter -> [no-webgpu]: the page reports a message that names
  *     navigator.gpu instead of a blank canvas.
  *  3. The browser fell back to SwiftShader and would report slow numbers as if they were the GPU's -> [software-refused]: a
@@ -83,6 +84,8 @@ async function ready(page: Cdp): Promise<string> {
 type Lock = { readonly dependencies: { readonly [name: string]: { readonly version: string; readonly url: string } } };
 
 type Growth = { readonly before: number; readonly after: number };
+
+type TapResult = { readonly records: number; readonly dispatched: boolean; readonly hit: number; readonly error: string };
 
 type Tab = { readonly page: Cdp; readonly message: string };
 
@@ -240,6 +243,31 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
         const tree = await page.json<string>("scxPage.dumpOnly()");
 
         expect(withoutIds(tree)).toBe(withoutIds(grown.afterTree));
+      } finally {
+        page.close();
+      }
+    }, TIMEOUT_MS);
+
+    test("[memory-growth] after the memory grows, a tap still reaches the handler, and hitTest and measure still answer", async () => {
+      await origin();
+      const { page, message } = await tab(await shared(), `rune-hello-solid.html?scene=off&gpu=0&${HELLO}`);
+
+      try {
+        expect(message).toBe("ok");
+        const sizes = await page.json<Growth>("scxPage.growMemoryNoDraw()");
+
+        expect(sizes.after).toBeGreaterThan(sizes.before);
+        const tapped = await page.json<TapResult>('scxPage.tapKeyNoDraw("switch")');
+
+        expect(tapped.error).toBe("");
+        expect(tapped.records).toBe(1);
+        expect(tapped.dispatched).toBe(true);
+        // The press flipped the state through onPress, with no scxApp call, and hitTest still names the switch's node.
+        expect(tapped.hit).toBeGreaterThan(0);
+        const tree = await page.json<string>("scxPage.dumpOnly()");
+
+        expect(tree).toContain("Lights on");
+        expect(tree).not.toContain("Lights off");
       } finally {
         page.close();
       }

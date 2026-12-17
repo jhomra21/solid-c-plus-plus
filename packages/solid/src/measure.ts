@@ -1,4 +1,5 @@
 import { installedHost, scratchView } from "./host.ts";
+import { commitPending } from "./renderer.ts";
 import type { Host } from "./host.ts";
 import type { SceneNode } from "./shadow-tree.ts";
 
@@ -12,6 +13,7 @@ export type Rect = { readonly x: number; readonly y: number; readonly width: num
  */
 export function measure(node: SceneNode, host: Host | undefined = installedHost()): Rect | undefined {
   if (host === undefined || node.kind === "marker") return undefined;
+  commitPending();
 
   if (host.measure(node.id) === 0) return undefined;
   const scratch = scratchView(host.buffers());

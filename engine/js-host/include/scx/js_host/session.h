@@ -14,6 +14,7 @@
 #include "scx/runtime/globals.h"
 #include "scx/runtime/timers.h"
 #include "scx/tree/document.h"
+#include "scx/tree/event_buffer.h"
 
 namespace scx::js_host {
 using js::Error;
@@ -37,6 +38,16 @@ struct Report {
   std::string reason;
 };
 
+/** What one dispatch of the event buffer did. */
+struct Dispatched {
+  /** Records that were waiting. */
+  std::size_t records = 0;
+  /** Records the buffer lost since the last dispatch because it was full. */
+  std::uint32_t dropped = 0;
+  /** Records JS skipped because their node was gone. */
+  std::uint32_t stale = 0;
+};
+
 /** A console line as one line of JSON. */
 std::string console_json(std::string_view level, std::string_view text);
 
@@ -51,10 +62,11 @@ std::string report_json(const Report& report);
  * JS handlers have run: Solid flush, microtask drain, apply batch. It is what the examples and
  * scx-js-run share, so every failure is reported the same way.
  *
- * A script that throws, or a batch the decoder refuses, becomes a Report and the session carries
- * on: the engine tree is exactly what the last good batch left (the decoder rolls back), and the
- * app keeps running. The JS side of a refused batch has moved on, so the app should be treated as
- * broken until it is reloaded; Phase 2 adds a resync.
+ * A script that throws becomes a Report and the session carries on. A batch the decoder refuses
+ * is reported too, the engine tree is exactly what the last good batch left (the decoder rolls
+ * back), and the app is marked broken (D-61 Q5): JS has moved on, so nothing is resynced. The
+ * bridge tells JS (scratch[kScratchBroken]), which writes no more, and the engine drops what is
+ * already waiting.
  *
  * The runtime and the document must outlive the session.
  */
@@ -88,6 +100,17 @@ class Session {
    */
   std::size_t run_timers(Millis now);
 
+  /**
+   * Calls the JS dispatch function once when records wait in the event buffer (frame order of
+   * plan section 4: after input and hit-test, before the timers). The call is followed by a
+   * microtask drain. A header JS broke is reported once (stage "events") and the buffer is reset.
+   * Enters JS zero times when nothing waits.
+   */
+  Dispatched dispatch_events();
+
+  /** The buffer the engine's pointer router writes records into. */
+  tree::EventBuffer& events() { return *events_; }
+
   /** The earliest due time of a timer, for the window loop's deadline. */
   std::optional<Millis> next_timer() const { return timers_->next_due(); }
 
@@ -109,6 +132,14 @@ class Session {
 
   /** Drains microtasks, then applies the committed ops. Call it at the start of every frame. */
   tree::ApplyResult pump();
+
+  /**
+   * Applies the committed ops. A refusal is reported and marks the app broken. A read from JS
+   * (measure, hitTest) goes through this too.
+   */
+  tree::ApplyResult apply_batch();
+
+  bool broken() const { return broken_; }
 
   /** The reports since the last call, oldest first. */
   std::vector<Report> take_reports();
@@ -138,6 +169,8 @@ class Session {
   bool drain(std::string stage);
 
   Runtime* runtime_;
+  tree::Document* document_ = nullptr;
+  std::unique_ptr<tree::EventBuffer> events_ = std::make_unique<tree::EventBuffer>();
   std::unique_ptr<HostBridge> bridge_;
   std::unique_ptr<runtime::Timers> timers_;
   std::vector<Report> reports_;
@@ -145,6 +178,7 @@ class Session {
   std::chrono::nanoseconds js_time_{0};
   std::uint64_t js_entries_ = 0;
   bool frame_wanted_ = false;
+  bool broken_ = false;
 };
 
 /** The most timers one advance_virtual may run before it is called stuck. */

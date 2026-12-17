@@ -88,7 +88,7 @@ std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(JsAppOptions op
   js_host::BridgeHooks hooks{
       .sync =
           [raw = app.get()] {
-            raw->session_->bridge().apply();
+            raw->session_->apply_batch();
 
             if (raw->layout_sync_) raw->layout_sync_();
           },
@@ -174,6 +174,21 @@ void JsApp::call(std::string_view path) {
   }
 
   session_->pump();
+  print_reports();
+}
+
+js_host::Dispatched JsApp::dispatch_events() {
+  const js_host::Dispatched done = session_->dispatch_events();
+
+  print_reports();
+
+  return done;
+}
+
+void JsApp::sync() {
+  session_->apply_batch();
+
+  if (layout_sync_) layout_sync_();
   print_reports();
 }
 

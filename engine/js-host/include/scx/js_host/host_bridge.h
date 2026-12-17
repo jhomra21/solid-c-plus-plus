@@ -11,6 +11,7 @@
 #include "scx/js/runtime.h"
 #include "scx/runtime/globals.h"
 #include "scx/tree/document.h"
+#include "scx/tree/event_buffer.h"
 
 namespace scx::js_host {
 using js::Error;
@@ -37,13 +38,28 @@ inline constexpr std::string_view kHostGlobal = "__scx_host";
 inline constexpr std::size_t kScratchDoubles = 16;
 
 /**
+ * Scratch slots besides the rect of a read (0 to 3): how many records the last dispatch dropped
+ * because their node was gone (JS writes it), and 1 once the engine refused a batch (the engine
+ * writes it; D-61 Q5), after which JS writes nothing more.
+ */
+inline constexpr std::size_t kScratchEventsDropped = 8;
+inline constexpr std::size_t kScratchBroken = 9;
+
+/**
  * The five-function Host of plan section 2, exposed to JS as `globalThis.__scx_host`:
  *
- *   buffers()        { ops: ArrayBuffer, strings: ArrayBuffer, scratch: ArrayBuffer, version }
+ *   buffers()        { ops, strings, scratch, events: ArrayBuffer, version }
  *   flushChunk()     moves the written ops into a pending chunk and empties the buffer; true or
- * false requestFrame()   hooks.request_frame measure(id)      the node's rect in window coordinates
- * into scratch[0..3]; 1, or 0 when the id is not a live node onDispatch(fn)   keeps the event
- * callback; events themselves arrive in Phase 2
+ *                    false
+ *   requestFrame()   hooks.request_frame
+ *   measure(id)      the node's rect in window coordinates into scratch[0..3]; 1, or 0 when the id
+ *                    is not a live node
+ *   hitTest(x, y)    the id of the topmost node at the point, or 0
+ *   onDispatch(fn)   keeps the event callback; the session calls it once per frame that has
+ *                    records waiting, and it reads the `events` words itself
+ *
+ * measure and hitTest first apply the committed ops and lay out (hooks.sync), so they see every
+ * write. They are plain host functions: the V8 Fast API variant was measured and removed (D-61 Q1).
  *
  * JS writes ops into the same buffers the C++ OpWriter uses and the app applies them with
  * Document::apply(): one mutation path. The bridge never applies a batch itself, except through
@@ -61,7 +77,7 @@ inline constexpr std::size_t kScratchDoubles = 16;
 class HostBridge {
  public:
   static Result<std::unique_ptr<HostBridge>> install(Runtime& runtime, tree::Document& document,
-                                                     BridgeHooks hooks);
+                                                     tree::EventBuffer& events, BridgeHooks hooks);
 
   HostBridge(const HostBridge&) = delete;
   HostBridge& operator=(const HostBridge&) = delete;
@@ -85,11 +101,18 @@ class HostBridge {
    */
   tree::ApplyResult apply();
 
-  /** Whether JS gave the bridge an onDispatch callback. Nothing calls it before Phase 2. */
+  /** Whether JS gave the bridge an onDispatch callback. */
   bool has_dispatch() const { return dispatch_ != nullptr; }
+  const Object& dispatch_callback() const { return dispatch_; }
+
+  /** The count JS left in scratch of records it dropped, which is set back to 0. */
+  std::uint32_t take_events_dropped();
+  /** Tells JS the engine refused a batch: scratch[kScratchBroken] becomes 1. */
+  void mark_broken();
 
  private:
-  HostBridge(Runtime& runtime, tree::Document& document, BridgeHooks hooks);
+  HostBridge(Runtime& runtime, tree::Document& document, tree::EventBuffer& events,
+             BridgeHooks hooks);
 
   Result<void> define_all();
   using Method = Result<Value> (HostBridge::*)(std::span<const Value> args);
@@ -103,12 +126,16 @@ class HostBridge {
   Result<Value> flush_chunk(std::span<const Value> args);
   Result<Value> request_frame(std::span<const Value> args) const;
   Result<Value> measure(std::span<const Value> args);
+  Result<Value> hit_test(std::span<const Value> args);
+  double measure_node(std::uint32_t id);
+  double hit_at(double x, double y);
   Result<Value> on_dispatch(std::span<const Value> args);
   Result<Object> view_of(std::span<std::byte> memory, Object& cache);
   void detach_views();
 
   Runtime* runtime_;
   tree::Document* document_;
+  tree::EventBuffer* events_;
   BridgeHooks hooks_;
   std::vector<double> scratch_;
   const std::uint32_t* words_data_ = nullptr;
@@ -118,6 +145,8 @@ class HostBridge {
   Object ops_view_;
   Object strings_view_;
   Object scratch_view_;
+  Object events_view_;
+  const std::uint32_t* events_data_ = nullptr;
   Object dispatch_;
   bool busy_ = false;
   /** Host functions hold a weak copy, so a call after the bridge is destroyed is an Error. */

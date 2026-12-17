@@ -23,9 +23,15 @@ export {
 
 export { OpWriter, f32Bits, makeId } from "./op-writer.ts";
 
-export { installedHost, opsView, scratchView, stringsView } from "./host.ts";
+export { eventsView, installedHost, opsView, scratchView, stringsView } from "./host.ts";
 
 export { measure } from "./measure.ts";
+
+export { hitTest } from "./hit-test.ts";
+
+export { pressCount } from "./events.ts";
+
+export type { PressHandler } from "./events.ts";
 
 export type { Host, HostBuffers } from "./host.ts";
 

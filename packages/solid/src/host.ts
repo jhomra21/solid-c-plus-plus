@@ -1,5 +1,5 @@
 /**
- * The five functions the engine puts on globalThis.__scx_host (plan section 2, "Host bridge"), and
+ * The functions the engine puts on globalThis.__scx_host (plan section 2, "Host bridge"), and
  * nothing else: this is the whole surface JS sees. engine/js-host/src/host_bridge.cc defines them.
  */
 
@@ -18,8 +18,18 @@ export type HostBuffers = {
   readonly strings: ArrayBuffer | Uint8Array;
   /** Eight doubles the engine writes read-call results into (measure). */
   readonly scratch: ArrayBuffer | Float64Array;
+  /** The event buffer: five header words, then five-word records (engine/tree/event_buffer.h). */
+  readonly events: ArrayBuffer | Uint32Array;
   readonly version: number;
 };
+
+/** Scratch slots besides the rect of a read: records JS dropped, and the engine's "broken" flag. */
+export const SCRATCH_EVENTS_DROPPED = 8;
+export const SCRATCH_BROKEN = 9;
+
+export function eventsView(buffers: HostBuffers): Uint32Array {
+  return buffers.events instanceof Uint32Array ? buffers.events : new Uint32Array(buffers.events);
+}
 
 export function opsView(buffers: HostBuffers): Uint32Array {
   return buffers.ops instanceof Uint32Array ? buffers.ops : new Uint32Array(buffers.ops);
@@ -41,8 +51,10 @@ export type Host = {
   requestFrame(): void;
   /** Applies what is committed, lays out, and writes [x, y, width, height] into scratch. 1 or 0. */
   measure(id: number): number;
-  /** Registers the callback the engine will call for input events. A stub in M3. */
-  onDispatch(callback: (event: number) => void): void;
+  /** The id of the topmost node at the point (window logical points), or 0. Applies and lays out first. */
+  hitTest(x: number, y: number): number;
+  /** Registers the function the engine calls once per frame that has event records waiting. */
+  onDispatch(callback: () => void): void;
 };
 
 /** The host the engine installed, or undefined when this script runs outside scx. */

@@ -57,3 +57,14 @@ export type TimerInfo = {
 export type Snapshot = { readonly tree: string; readonly rgba: string; readonly width: number; readonly height: number };
 
 export type Growth = { readonly before: number; readonly after: number };
+
+/** What a tap on a keyed element did: where, how many records it made, whether JS ran, what is there now. */
+export type TapResult = {
+  readonly x: number;
+  readonly y: number;
+  readonly records: number;
+  readonly dispatched: boolean;
+  readonly hit: number;
+  /** The first problem a dispatch had, or "". */
+  readonly error: string;
+};

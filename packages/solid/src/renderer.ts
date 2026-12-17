@@ -3,7 +3,9 @@ import { createRenderer } from "@solidjs/universal";
 import { ElementType } from "../../../schema/generated/schema.ts";
 
 import type { Host } from "./host.ts";
-import { installedHost } from "./host.ts";
+import { connectEvents, forgetPress, setPress } from "./events.ts";
+import type { PressHandler } from "./events.ts";
+import { SCRATCH_BROKEN, installedHost, scratchView } from "./host.ts";
 import { OpWriter } from "./op-writer.ts";
 import { propInfo, writeProp, writeStyleBlock, writeStyleChanges } from "./props.ts";
 import type { PropValue } from "./props.ts";
@@ -35,6 +37,7 @@ function destroyRemoved(target: Session): void {
     const ids = subtreeIds(node);
 
     target.writer.destroy(node.id);
+    forgetPress(ids);
 
     for (const id of ids) target.writer.releaseId(id);
   }
@@ -49,6 +52,13 @@ function commitNow(target: Session): void {
   target.commitQueued = false;
   destroyRemoved(target);
 
+  // The engine refused an earlier batch (D-61 Q5): JS is ahead of it, and nothing is resynced.
+  if (scratchView(target.host.buffers())[SCRATCH_BROKEN] === 1) {
+    target.writer.discardBatch();
+
+    return;
+  }
+
   if (target.writer.ok) {
     target.writer.commit();
   } else {
@@ -59,6 +69,14 @@ function commitNow(target: Session): void {
   }
 
   target.host.requestFrame();
+}
+
+/**
+ * Commits the batch now when writes are waiting for their microtask: a read (measure, hitTest) must
+ * see what the app wrote before it.
+ */
+export function commitPending(): void {
+  if (current !== undefined && current.commitQueued) commitNow(current);
 }
 
 function touched(): Session {
@@ -197,6 +215,13 @@ function setProperty<T>(node: SceneNode, name: string, value: T): void {
     return;
   }
 
+  if (name === "onPress") {
+    // SAFETY: the JSX types give `onPress` the PressHandler type; setPress throws for anything else at run time.
+    setPress(touched().writer, node, value as PressHandler | undefined);
+
+    return;
+  }
+
   // SAFETY: every other prop is a string or a number by the same JSX types; props.ts rejects the rest.
   setDirectProp(node, name, value as PropValue);
 }
@@ -258,6 +283,7 @@ export function render(code: () => SceneNode, host: Host | undefined = installed
   };
 
   current = created;
+  connectEvents(host);
   const dispose = renderInto(code, created.root);
 
   if (created.commitQueued) commitNow(created);

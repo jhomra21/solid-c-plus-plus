@@ -23,6 +23,8 @@ import { join } from "node:path";
 import { ElementType, Prop } from "../../schema/generated/schema.ts";
 import { bundleApp } from "../../packages/solid/bundle.ts";
 import { comparePixels, ensureDirectory, loadPng, PRIMARY, readDump, runExecutable } from "./examples.ts";
+import { HITS } from "./hits.ts";
+import type { Case } from "./hits.ts";
 import { nodeId, OpBatch } from "./ops.ts";
 import { pixelAt } from "./png.ts";
 
@@ -43,81 +45,6 @@ const AMBER: Pixel = [245, 158, 11, 255];
 const FIXTURE_PAGE: Pixel = [0x16, 0x18, 0x1d, 255];
 
 mkdirSync(ARTIFACT_DIR, { recursive: true });
-
-type Case = { readonly scene: string; readonly x: number; readonly y: number; readonly key: string | null; readonly why: string };
-
-/**
- * The per-scene table. "page" is the scene's background view; null is no node at all (the window root is never a hit).
- * Windows are 320x240 points. Boxes are half-open: the left and top edges are inside, the right and bottom edges are not.
- */
-const HITS: readonly Case[] = [
-  // clip: clipbox (20,20)-(160,120) clips inner (bar 200 wide at x -10), label (text from x 30) and nothing else.
-  { scene: "clip", x: 30, y: 25, key: "clipbox", why: "the box, above the bar" },
-  { scene: "clip", x: 30, y: 35, key: "inner", why: "the bar, inside the clip" },
-  { scene: "clip", x: 10, y: 35, key: "page", why: "the bar's clipped-away left end" },
-  { scene: "clip", x: 170, y: 35, key: "page", why: "the bar's clipped-away right end" },
-  { scene: "clip", x: 40, y: 85, key: "label", why: "the text, inside the clip" },
-  { scene: "clip", x: 170, y: 85, key: "page", why: "the text's clipped-away end" },
-  { scene: "clip", x: 20, y: 20, key: "clipbox", why: "top-left corner point: left and top edges are inside" },
-  { scene: "clip", x: 160, y: 100, key: "page", why: "right edge is outside" },
-  { scene: "clip", x: 159.999, y: 110, key: "clipbox", why: "just inside the right edge" },
-  { scene: "clip", x: 50, y: 120, key: "page", why: "bottom edge is outside" },
-  { scene: "clip", x: 50, y: 119, key: "clipbox", why: "just above the bottom edge" },
-  { scene: "clip", x: 240, y: 60, key: "bar", why: "the amber bar inside the circle's box" },
-  { scene: "clip", x: 201, y: 21, key: "round", why: "the circle's box corner: rounded corners are ignored" },
-  { scene: "clip", x: 190, y: 60, key: "page", why: "the bar's part left of the circle's box" },
-  { scene: "clip", x: 30, y: 160, key: "plain", why: "an unclipped parent" },
-  { scene: "clip", x: 100, y: 175, key: "spill", why: "a child spilling out of an unclipped parent is hit" },
-  { scene: "clip", x: -5, y: 10, key: null, why: "left of the window" },
-  { scene: "clip", x: 400, y: 10, key: null, why: "right of the window" },
-  // clip-nested: outer (20,20)-(180,140); inner (120,30)-(240,130) cut to x 180; deep amber at x 100-160; nowhere (220,30) is outside outer.
-  { scene: "clip-nested", x: 60, y: 60, key: "outer", why: "outer only" },
-  { scene: "clip-nested", x: 130, y: 60, key: "deep", why: "deep, inside both clips" },
-  { scene: "clip-nested", x: 170, y: 60, key: "inner", why: "inner, inside both clips" },
-  { scene: "clip-nested", x: 179.5, y: 60, key: "inner", why: "just inside outer's right edge" },
-  { scene: "clip-nested", x: 180, y: 60, key: "page", why: "outer's right edge" },
-  { scene: "clip-nested", x: 190, y: 60, key: "page", why: "inner's part outside outer" },
-  { scene: "clip-nested", x: 230, y: 40, key: "page", why: "nowhere and ghost are wholly outside outer" },
-  { scene: "clip-nested", x: 150, y: 150, key: "page", why: "below outer" },
-  // clip-transform: the box (30,40) 100x80 moved by (20,10) and scaled by 1.5 about its center covers (25,30)-(175,150).
-  { scene: "clip-transform", x: 100, y: 90, key: "stripe", why: "the stripe, in the middle" },
-  { scene: "clip-transform", x: 100, y: 75, key: "stripe", why: "the stripe's top edge" },
-  { scene: "clip-transform", x: 100, y: 105, key: "clipbox", why: "the stripe's bottom edge is outside it" },
-  { scene: "clip-transform", x: 25, y: 90, key: "stripe", why: "the clip's left edge" },
-  { scene: "clip-transform", x: 24.9, y: 90, key: "page", why: "left of the clip, where the stripe would be" },
-  { scene: "clip-transform", x: 175, y: 90, key: "page", why: "the clip's right edge is outside" },
-  { scene: "clip-transform", x: 174.9, y: 90, key: "stripe", why: "just inside the clip's right edge" },
-  { scene: "clip-transform", x: 170, y: 140, key: "clipbox", why: "inside the scaled box, outside the layout box" },
-  { scene: "clip-transform", x: 28, y: 35, key: "clipbox", why: "inside the moved box, outside the layout box" },
-  { scene: "clip-transform", x: 180, y: 100, key: "page", why: "outside the scaled clip, where the stripe's layout box is" },
-  { scene: "clip-transform", x: 40, y: 45, key: "label", why: "scaled text" },
-  // transform: see examples/paint-lab/main.cc transform_scene.
-  { scene: "transform", x: 30, y: 30, key: "flip", why: "a mirrored box" },
-  { scene: "transform", x: 121, y: 30, key: "page", why: "right of the mirrored box" },
-  { scene: "transform", x: 30, y: 100, key: "flipl", why: "mirrored text" },
-  { scene: "transform", x: 190, y: 100, key: "flipr", why: "unmirrored text" },
-  { scene: "transform", x: 160, y: 30, key: "page", why: "a node with scale 0 is not hit" },
-  { scene: "transform", x: 155, y: 25, key: "page", why: "nor is its child" },
-  { scene: "transform", x: 232, y: 22, key: "big", why: "scale 2 about the top left corner" },
-  { scene: "transform", x: 285, y: 75, key: "big", why: "inside the grown box, outside the layout box" },
-  { scene: "transform", x: 290, y: 40, key: "page", why: "the grown box's right edge" },
-  { scene: "transform", x: 229, y: 40, key: "page", why: "left of the grown box" },
-  { scene: "transform", x: 20, y: 140, key: "a1", why: "a1's top-left corner point" },
-  { scene: "transform", x: 49.99, y: 150, key: "a1", why: "just inside the shared edge, on a1's side" },
-  { scene: "transform", x: 50, y: 150, key: "a2", why: "the shared edge belongs to a2" },
-  { scene: "transform", x: 79.99, y: 150, key: "a2", why: "just inside a2's right edge" },
-  { scene: "transform", x: 80, y: 150, key: "page", why: "a2's right edge" },
-  { scene: "transform", x: 90, y: 150, key: "wide", why: "an unevenly scaled box" },
-  { scene: "transform", x: 86, y: 150, key: "wide", why: "outside its layout box, inside the scaled one" },
-  { scene: "transform", x: 90, y: 142, key: "page", why: "inside its layout box, outside the scaled one" },
-  { scene: "transform", x: 240, y: 135, key: "moved", why: "translated box" },
-  { scene: "transform", x: 185, y: 160, key: "page", why: "the translated box's layout place" },
-  { scene: "transform", x: 220, y: 175, key: "page", why: "below the translated box" },
-  { scene: "transform", x: 60, y: 210, key: "over", why: "the later sibling is on top" },
-  { scene: "transform", x: 30, y: 195, key: "under", why: "the earlier sibling where it is not covered" },
-  { scene: "transform", x: 60, y: 195, key: "under", why: "above the covering sibling" },
-  { scene: "transform", x: 100, y: 215, key: "over", why: "the covering sibling beyond the earlier one" },
-];
 
 type Answer = { readonly type: string; readonly x: number; readonly y: number; readonly key: string | null; readonly id: number | null };
 
