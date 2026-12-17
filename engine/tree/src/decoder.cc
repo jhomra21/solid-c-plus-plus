@@ -53,6 +53,11 @@
 //  31. BIND_LIVE on a layout prop                       -> prop_type_mismatch (paint reads a live
 //      slot, so it can only drive a prop that layout does not read; a bound layout prop would
 //      silently stay at its last op value)
+//  32. flushed chunks that together hold more than kMaxPendingChunkWords words (their ops, plus
+//      their string bytes as words) -> pending_chunk_limit: Document::flush_chunk refuses the
+//      chunk, the next apply drops the batch and every pending chunk, so a writer that flushes and
+//      never COMMITs cannot grow memory without bound (Phase 2 M1; tools/e2e/ops-replay.test.ts and
+//      the flood mode of tools/e2e/fuzz.test.ts)
 #include "scx/tree/decoder.h"
 
 #include <array>

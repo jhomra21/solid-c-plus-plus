@@ -10,6 +10,7 @@ export const LIMITS = {
   maxNodes: 262144,
   maxLiveSlots: 4096,
   maxStringBytes: 16777216,
+  maxPendingChunkWords: 4194304,
 } as const;
 
 export type PropKind = "f32" | "u32" | "enum" | "color" | "str";

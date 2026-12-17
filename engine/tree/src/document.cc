@@ -39,8 +39,16 @@ bool Document::flush_chunk(OpBuffer& buffer) {
     Chunk chunk{.ops = {ops.begin(), ops.end()}, .strings = {strings.begin(), strings.end()}};
 
     refusal = check_chunk(chunk);
+    const std::size_t words = chunk.ops.size() + ((chunk.strings.size() + 3) / 4);
 
-    if (refusal.reason == Reason::kNone) chunks_.push_back(std::move(chunk));
+    if (refusal.reason == Reason::kNone && words > kMaxPendingChunkWords - pending_chunk_words_) {
+      refusal = {Reason::kPendingChunkLimit, "the pending chunks would hold more than the limit"};
+    }
+
+    if (refusal.reason == Reason::kNone) {
+      pending_chunk_words_ += words;
+      chunks_.push_back(std::move(chunk));
+    }
   }
 
   buffer.reset();
@@ -56,6 +64,7 @@ ApplyResult Document::drop(ApplyResult result) {
   result.status = ApplyStatus::kRejected;
   result.frame_seq = tree_.frame_seq();
   chunks_.clear();
+  pending_chunk_words_ = 0;
   chunk_error_ = {};
   buffer_.reset();
 
@@ -93,6 +102,7 @@ ApplyResult Document::apply_batch() {
 
   if (result.status == ApplyStatus::kPending) return result;
   chunks_.clear();
+  pending_chunk_words_ = 0;
 
   if (change_listener_ && result.stats.ops > result.stats.commits) change_listener_();
   const std::size_t tail = used - result.consumed_words;

@@ -39,6 +39,7 @@ enum class Reason : std::uint8_t {
   kCommitInChunk,
   kFrameSeqBackwards,
   kNoCommit,
+  kPendingChunkLimit,
 };
 
 /** A stable snake_case name such as "stale_id". */

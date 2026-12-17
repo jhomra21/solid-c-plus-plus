@@ -258,6 +258,16 @@ jobs:
       - name: Payload
         run: cat artifacts/e2e/wasm/report.json
 
+      # The decoder fuzzer built for WebAssembly (scx-ops-fuzz.js, no GPU) and run under Bun: 100,000 batches, whose final tree hash
+      # must be the one stored in tools/e2e/fixtures/fuzz/final-hashes.json (Phase 2 M1). The native run is in the check job's E2E.
+      - name: Decoder fuzz (WebAssembly)
+        env:
+          SCX_FUZZ_TARGET: wasm
+        run: bun test tools/e2e/fuzz.test.ts
+
+      - name: Fuzz wall time
+        run: cat artifacts/e2e/fuzz/wall-time-wasm.json
+
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

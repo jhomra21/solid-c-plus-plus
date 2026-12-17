@@ -32,3 +32,22 @@ target_link_options(scx-wasm PRIVATE
   -sSTACK_SIZE=2097152
   "-sEXPORTED_FUNCTIONS=${SCX_WASM_EXPORT_LIST}"
   "-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPF64,UTF8ToString,stringToUTF8,lengthBytesUTF8")
+
+# scx-ops-fuzz for WebAssembly (Phase 2 M1, D-61): the decoder fuzzer of engine/headless built for Node and Bun, so a 32-bit
+# overflow that native 64-bit size_t hides shows up. It is run as `bun build/wasm-release/bin/scx-ops-fuzz.js ...` (tools/e2e/fuzz.test.ts).
+# NODERAWFS lets the module read the font from the source tree; a browser build would embed it.
+include(${CMAKE_SOURCE_DIR}/engine/headless/fuzz_sources.cmake)
+add_executable(scx-ops-fuzz ${SCX_FUZZ_SOURCES})
+target_include_directories(scx-ops-fuzz PRIVATE ${CMAKE_SOURCE_DIR}/engine/headless)
+target_link_libraries(scx-ops-fuzz PRIVATE scx::core scx::tree scx::text)
+target_compile_definitions(scx-ops-fuzz PRIVATE
+  SCX_DEFAULT_FONT_PATH="${CMAKE_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf")
+scx_target_defaults(scx-ops-fuzz)
+set_target_properties(scx-ops-fuzz PROPERTIES SUFFIX ".js")
+target_link_options(scx-ops-fuzz PRIVATE
+  -sENVIRONMENT=node
+  -sNODERAWFS=1
+  -sALLOW_MEMORY_GROWTH=1
+  -sINITIAL_MEMORY=67108864
+  -sSTACK_SIZE=2097152
+  -sEXIT_RUNTIME=1)

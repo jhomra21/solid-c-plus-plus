@@ -8,7 +8,7 @@ namespace scx::tree {
 
 namespace {
 
-constexpr std::array<std::string_view, 30> kNames = {
+constexpr std::array<std::string_view, 31> kNames = {
     "none",
     "bad_magic",
     "bad_version",
@@ -39,6 +39,7 @@ constexpr std::array<std::string_view, 30> kNames = {
     "commit_in_chunk",
     "frame_seq_backwards",
     "no_commit",
+    "pending_chunk_limit",
 };
 
 }  // namespace

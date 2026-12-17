@@ -99,6 +99,18 @@ function lies(name: string, items: string, reason: string, header: HeaderLies): 
   return { name, items, records: [batch.record(RECORD_APPLY, header)], expect: { ...REJECTED, reason } };
 }
 
+/** A flushed chunk of LISTEN ops on the root: three words each, whole ops, no COMMIT. */
+function listenChunk(ops: number): Buffer {
+  const batch = new OpBatch();
+
+  for (let count = 0; count < ops; count += 1) batch.listen(ROOT, 0);
+
+  return batch.record(RECORD_FLUSH);
+}
+
+/** Two of these hold more than LIMITS.maxPendingChunkWords words, and each fits alone. */
+const HALF_LIMIT_OPS = Math.floor(LIMITS.maxPendingChunkWords / 6) + 1;
+
 const AFTER_DESTROY = [new OpBatch().destroy(BOX).commit(2).record()];
 
 const CASES: readonly Case[] = [
@@ -133,6 +145,12 @@ const CASES: readonly Case[] = [
     items: "10",
     records: [new OpBatch().setF32(BOX, Prop.width, 9).commit(1).record()],
     expect: { status: "rejected", reason: "frame_seq_backwards" },
+  },
+  {
+    name: "pending-chunks-over-the-limit",
+    items: "32",
+    records: [listenChunk(HALF_LIMIT_OPS), listenChunk(HALF_LIMIT_OPS), new OpBatch().commit(2).record()],
+    expect: { status: "rejected", reason: "pending_chunk_limit" },
   },
   rejected("frame-seq-zero", "10", "frame_seq_backwards", (batch) => batch.commit(0)),
   rejected("id-zero", "11", "invalid_id", (batch) => batch.setF32(0, Prop.width, 1)),
@@ -322,7 +340,8 @@ describe("scx-ops-replay: bad buffers are refused and leave the tree alone", () 
     const covered = new Set(CASES.flatMap((testCase) => testCase.items.split(", ")));
 
     for (let item = 1; item <= 29; item += 1) expect(covered.has(String(item))).toBe(true);
-    expect(covered.has("30")).toBe(true);
+
+    for (const item of ["30", "31", "32"]) expect(covered.has(item)).toBe(true);
   });
 });
 

@@ -44,6 +44,12 @@ class Document final : public ChunkSink {
    */
   bool flush_chunk(OpBuffer& buffer) override;
 
+  /**
+   * Words the pending chunks hold: their ops, plus their string bytes counted as words. A chunk
+   * that would take it past kMaxPendingChunkWords is refused (pending_chunk_limit).
+   */
+  std::size_t pending_chunk_words() const { return pending_chunk_words_; }
+
   /** The reason the last refused chunk gave, or none. Cleared by apply(). */
   const Rejection& chunk_error() const { return chunk_error_; }
 
@@ -90,6 +96,7 @@ class Document final : public ChunkSink {
   std::chrono::nanoseconds apply_time_{0};
   Layout layout_;
   std::vector<Chunk> chunks_;
+  std::size_t pending_chunk_words_ = 0;
   Rejection chunk_error_;
   // PERF: called once per applied batch (see set_change_listener), not per op.
   std::function<void()> change_listener_;

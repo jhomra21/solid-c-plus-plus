@@ -6,7 +6,8 @@
   "limits": {
     "maxNodes": 262144,
     "maxLiveSlots": 4096,
-    "maxStringBytes": 16777216
+    "maxStringBytes": 16777216,
+    "maxPendingChunkWords": 4194304
   },
   "ops": [
     {

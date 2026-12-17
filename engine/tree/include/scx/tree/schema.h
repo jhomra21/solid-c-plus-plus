@@ -21,6 +21,8 @@ inline constexpr std::uint32_t kMaxLiveSlots = 4096;
 
 inline constexpr std::uint32_t kMaxStringBytes = 16777216;
 
+inline constexpr std::uint32_t kMaxPendingChunkWords = 4194304;
+
 enum class Opcode : std::uint8_t {
   kCreate = 1,
   kCreateText = 2,

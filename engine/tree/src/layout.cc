@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <string>
 #include <vector>
@@ -147,15 +148,23 @@ static_assert(kJustify.size() == kJustifyContentNames.size());
 
 static_assert(kPositions.size() == kPositionTypeNames.size());
 
+/** Yoga packs a length by casting it to int, which is undefined for a float past the int range, so
+ * a length is held to a size no layout can use anyway. NaN is Yoga's "undefined" and passes. */
+constexpr float kMaxLength = 1.0e9F;
+
+float yoga_length(float value) {
+  return std::isnan(value) ? value : std::clamp(value, -kMaxLength, kMaxLength);
+}
+
 float value_or_undefined(const PropStore& props, PropId prop) {
-  return props.has(prop) ? props.f32(prop) : kUndefined;
+  return props.has(prop) ? yoga_length(props.f32(prop)) : kUndefined;
 }
 
 void apply_size(YGNodeRef node, const PropStore& props, const SizeProp& size) {
   if (props.has(size.percent)) {
-    size.set_percent(node, props.f32(size.percent));
+    size.set_percent(node, yoga_length(props.f32(size.percent)));
   } else if (props.has(size.points)) {
-    size.set_points(node, props.f32(size.points));
+    size.set_points(node, yoga_length(props.f32(size.points)));
   } else {
     size.set_auto(node);
   }
@@ -177,13 +186,13 @@ void apply_style(YGNodeRef node, const PropStore& props) {
   apply_edges(node, props, kInsets, YGNodeStyleSetPosition);
 
   if (props.has(PropId::kFlexBasis)) {
-    YGNodeStyleSetFlexBasis(node, props.f32(PropId::kFlexBasis));
+    YGNodeStyleSetFlexBasis(node, yoga_length(props.f32(PropId::kFlexBasis)));
   } else {
     YGNodeStyleSetFlexBasisAuto(node);
   }
 
-  YGNodeStyleSetFlexGrow(node, props.f32(PropId::kFlexGrow));
-  YGNodeStyleSetFlexShrink(node, props.f32(PropId::kFlexShrink));
+  YGNodeStyleSetFlexGrow(node, yoga_length(props.f32(PropId::kFlexGrow)));
+  YGNodeStyleSetFlexShrink(node, yoga_length(props.f32(PropId::kFlexShrink)));
   YGNodeStyleSetGap(node, YGGutterAll, value_or_undefined(props, PropId::kGap));
   YGNodeStyleSetFlexDirection(node, nth(kDirections, props.u32(PropId::kFlexDirection)));
   YGNodeStyleSetAlignItems(node, nth(kAlignItems, props.u32(PropId::kAlignItems)));

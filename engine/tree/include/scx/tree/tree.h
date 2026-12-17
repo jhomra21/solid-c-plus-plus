@@ -175,6 +175,15 @@ class Tree {
   std::uint32_t node_count() const { return live_count_; }
   std::uint32_t frame_seq() const { return frame_seq_; }
 
+  /**
+   * The checking mode (Phase 2 M1): empty when the tree is sound, else the first problem found.
+   * Links agree both ways (a child's parent is the node that lists it, once), no node is its own
+   * ancestor, the live count matches the slots, text nodes and text elements hold only what they
+   * may, and every node that layout must rebuild is in the dirty list. It walks every slot and
+   * allocates, so only the fuzzer and tests call it.
+   */
+  std::string check_invariants() const;
+
   /** True when `ancestor` is `index` or one of its ancestors. */
   bool contains(std::uint32_t ancestor, std::uint32_t index) const;
 
