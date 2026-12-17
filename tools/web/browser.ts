@@ -226,8 +226,17 @@ export async function gpuReport(launched: Launched): Promise<string> {
 }
 
 export async function stop(launched: Launched): Promise<void> {
+  // On Windows, killing the browser's main process can leave its GPU, renderer and utility helpers
+  // running; they pile up across runs until D3D12 fails to make a device, and they hold the profile
+  // open. taskkill /T ends the whole tree.
+  if (process.platform === "win32") {
+    await Bun.spawn(["taskkill", "/PID", String(launched.process.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" }).exited;
+  }
+
   launched.process.kill();
   await launched.process.exited;
   await Bun.sleep(300);
-  rmSync(launched.profile, { recursive: true, force: true, maxRetries: 5 });
+  // A helper can still hold files in the profile for a moment (EBUSY), so the delete retries for up
+  // to 10 s before it fails.
+  rmSync(launched.profile, { recursive: true, force: true, maxRetries: 50, retryDelay: 200 });
 }
