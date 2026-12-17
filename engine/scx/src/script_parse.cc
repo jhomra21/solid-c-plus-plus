@@ -1,14 +1,14 @@
 #include <cmath>
 #include <format>
-#include <fstream>
 #include <set>
-#include <sstream>
 
 #include "json.h"
-#include "script.h"
+#include "scx/script_machine.h"
 #include "scx/tree/schema_info.h"
 
-namespace scx::detail {
+namespace scx::script {
+
+namespace json = ::scx::detail::json;
 
 namespace {
 
@@ -392,25 +392,19 @@ Parsed<Step> parse_step(const json::Value& value, std::size_t number) {
 
 }  // namespace
 
-std::expected<ParsedScript, std::string> load_script(const std::filesystem::path& path) {
-  const std::ifstream in(path, std::ios::binary);
-
-  if (!in) return std::unexpected("--script " + path.string() + ": cannot read the file");
-  std::ostringstream text;
-
-  text << in.rdbuf();
-  auto parsed = json::parse(text.str());
+std::expected<ParsedScript, std::string> parse_script(std::string_view text,
+                                                      std::string_view origin) {
+  auto parsed = json::parse(text);
 
   if (!parsed) {
-    return std::unexpected(std::format("--script {}: line {}, column {}: {}", path.string(),
-                                       parsed.error().line, parsed.error().column,
-                                       parsed.error().message));
+    return std::unexpected(std::format("{}: line {}, column {}: {}", origin, parsed.error().line,
+                                       parsed.error().column, parsed.error().message));
   }
 
   const auto* steps = std::get_if<json::Array>(&parsed->data);
 
   if (steps == nullptr) {
-    return std::unexpected("--script " + path.string() + ": the file must be an array of steps");
+    return std::unexpected(std::format("{}: the file must be an array of steps", origin));
   }
 
   ParsedScript script;
@@ -425,4 +419,4 @@ std::expected<ParsedScript, std::string> load_script(const std::filesystem::path
   return script;
 }
 
-}  // namespace scx::detail
+}  // namespace scx::script

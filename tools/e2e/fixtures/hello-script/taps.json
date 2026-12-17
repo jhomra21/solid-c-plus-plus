@@ -1,0 +1,12 @@
+[
+  {"step": "tree", "path": "artifacts/e2e/hello-script/first.tree.json"},
+  {"step": "snap", "path": "artifacts/e2e/hello-script/first.png"},
+  {"step": "pointer", "action": "tap", "key": "switch"},
+  {"step": "assert", "key": "title", "text": "Lights on"},
+  {"step": "tree", "path": "artifacts/e2e/hello-script/one.tree.json"},
+  {"step": "snap", "path": "artifacts/e2e/hello-script/one.png"},
+  {"step": "pointer", "action": "tap", "key": "switch"},
+  {"step": "assert", "key": "title", "text": "Lights off"},
+  {"step": "tree", "path": "artifacts/e2e/hello-script/two.tree.json"},
+  {"step": "snap", "path": "artifacts/e2e/hello-script/two.png"}
+]

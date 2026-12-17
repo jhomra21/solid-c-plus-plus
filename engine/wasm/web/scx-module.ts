@@ -23,6 +23,16 @@ export type ScxModule = {
   _scx_events_take_dropped(): number;
   _scx_pointer(kind: number, x: number, y: number, timeMs: number): number;
   _scx_hit_test(x: number, y: number): number;
+  _scx_script_load(text: number, size: number): number;
+  _scx_script_next(nowMs: number): number;
+  _scx_script_resume(error: number, nowMs: number): number;
+  _scx_script_ms(): number;
+  _scx_script_path(): number;
+  _scx_script_error(): number;
+  _scx_script_log(): number;
+  _scx_script_tree_count(): number;
+  _scx_script_tree_path(index: number): number;
+  _scx_script_tree_text(index: number): number;
   _scx_flush_chunk(): number;
   _scx_apply(): number;
   _scx_apply_reason(): number;

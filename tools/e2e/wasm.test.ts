@@ -37,6 +37,32 @@
  *     both. Whether the two headers differ in a way the code uses is caught by the build (the same sources compile for both).
  * 14. The module in Bun (no GPU) builds another tree than the module in the browser -> [no-gpu-tree]: the two dumps are equal.
  * 15. The canvas readback is altered by the browser (Helium adds anti-fingerprinting noise to toDataURL and getImageData) -> [canvas-readback]: the PNG comparison does not use the canvas; a test reads the canvas of the same frame, and the case reports how far it is from the engine's own frame (reported, never gated, because other browsers do not add noise).
+ *
+ * Phase 2 M5, WASM parity (plans/phase-2-design.md section 5, D-61). Ways it can go wrong, written before the code, and the case
+ * that catches each. Criterion 1 is items 17 to 19 and 22; criterion 2 is item 24.
+ *
+ * 16. The web runs a different script interpreter than native, and they drift -> [one-script]: there is one interpreter, the
+ *     ScriptMachine of engine/scx (script_machine.cc), which the native headless runner and the WebAssembly module both loop; the
+ *     same examples/hello/tap.json is the input everywhere, and [script-parity] runs it in all three places and compares the outputs.
+ * 17. A snap step needs a GPU readback, which is asynchronous on the web -> [script-snap]: the machine answers "capture pending", the
+ *     page continues after the mapping, and each snap of the script equals native's --snap picture ([png-exact] counts).
+ * 18. Pointer coordinates are wrong at a devicePixelRatio that is not 1, or with a scrolled or offset canvas -> [pointer-ratio]: a
+ *     real CDP mouse click flips the switch at ratios 1, 1.25 and 2, with the canvas offset in the page and the page scrolled.
+ * 19. The tree differs from V8's -> [three-dumps]: the dumps equal native's with ids at the first frame, after one tap and after two
+ *     (the ids are compared among the two JS hosts, and with native's ids stripped as D-43 says).
+ * 20. The picture differs from V8's -> [png-parity]: render-target pixels against native --snap under D-57's rule (a channel off by
+ *     more than 2 levels); the exact count is reported and at most 0.5% may differ.
+ * 21. Browser timers make the run depend on wall time -> [virtual-clock]: the E2E page installs a TS virtual clock; script
+ *     "wait 500" with a 400 ms timer gives the same dump as native --at 500, and without the wait the timer has not run.
+ * 22. A size flag breaks behavior (closure renames an export, -Oz changes float results) -> each flag is its own commit, and after
+ *     each this whole file passes, including the exact pictures and the M1 fuzz hash on WebAssembly; a flag that saves under 5%
+ *     brotli is not kept (the sizes before and after are in D-61).
+ * 23. Frame time in the browser regresses with events and timers in the path -> bun run web:measure, stress-daw, both variants,
+ *     interleaved against a build of master 34c90f2 (artifacts/bench/phase-2/m5/web-measure.md).
+ * 24. The payload grows past the limit -> [payload]: the P5 definition (the brotli total of scx.wasm, scx.js, runtime.js, the app
+ *     bundle and the page script; fonts on their own line; gzip and raw reported) for the hello page and the stress-daw page.
+ * 25. The no-GPU CI job stops covering the new path -> [no-gpu-script]: with SCX_WASM_GPU=0 the scripted tap and the three dumps run
+ *     in Bun and in a browser tab with ?gpu=0.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -46,8 +72,9 @@ import { join } from "node:path";
 import { bundleApp } from "../../packages/solid/bundle.ts";
 import { buildSite, SITE } from "../web/build.ts";
 import { Cdp, findBrowser, launch, openBlank, stop } from "../web/browser.ts";
-import { runInBun } from "../web/node-run.ts";
+import { runInBun, runScriptInBun } from "../web/node-run.ts";
 import { startServer } from "../web/serve.ts";
+import { compareToGolden, LEVELS, SHARE } from "./golden.ts";
 import { decodePng, encodePng } from "./png.ts";
 import type { Image } from "./png.ts";
 import { comparePixels, ensureDirectory, find, flatten, loadPng, readDump, readText, runExecutable, withoutIds } from "./examples.ts";
@@ -55,6 +82,7 @@ import { binary } from "./js.ts";
 
 import { PAINT_LAB_SCENES } from "../../engine/wasm/web/apps.ts";
 import type { BenchResult, BootInfo, Snapshot } from "../../engine/wasm/web/report-types.ts";
+import type { ScriptPicture, ScriptReport } from "../../engine/wasm/web/script-player.ts";
 import type { Dump } from "./examples.ts";
 import type { Launched } from "../web/browser.ts";
 
@@ -72,6 +100,7 @@ const HELLO = "width=320&height=200&scale=1";
 ensureDirectory(ARTIFACT_DIR);
 
 const report = new Map<string, object>();
+let originOf: () => Promise<string> = async () => "";
 
 function saveReport(): void {
   writeFileSync(join(ARTIFACT_DIR, "report.json"), JSON.stringify(Object.fromEntries(report), null, 2));
@@ -89,11 +118,101 @@ type TapResult = { readonly records: number; readonly dispatched: boolean; reado
 
 type Tab = { readonly page: Cdp; readonly message: string };
 
+
+// The script machine's input is one file for every runner (D-61 M5): the fixture's steps, with its output paths moved under `dir`.
+const SCRIPT_FIXTURES = join("tools", "e2e", "fixtures", "hello-script");
+const FIXTURE_PREFIX = "artifacts/e2e/hello-script/";
+
+type RawStep = { readonly step: string; readonly path?: string };
+
+function scriptFor(fixture: string, name: string, snaps: boolean) {
+  const dir = `artifacts/e2e/wasm/script-${name}`;
+  const steps: RawStep[] = JSON.parse(readFileSync(join(SCRIPT_FIXTURES, fixture), "utf8"));
+
+  const moved = steps.flatMap((step) => {
+    if (!snaps && step.step === "snap") return [];
+
+    return [step.path === undefined ? step : { ...step, path: step.path.replace(FIXTURE_PREFIX, `${dir}/`) }];
+  });
+
+  ensureDirectory(dir);
+  const text = JSON.stringify(moved, null, 1);
+  const file = `${dir}/script.json`;
+
+  writeFileSync(file, text);
+
+  return { dir, file, text };
+}
+
+function stepLines(output: string): string[] {
+  return output.split(/\r?\n/u).filter((line) => line.startsWith('{"type":"step"'));
+}
+
+function pictureOf(snap: ScriptPicture): Image {
+  return { width: snap.width, height: snap.height, rgba: new Uint8Array(Buffer.from(snap.rgba, "base64")) };
+}
+
+/** The D-57 rule (a channel off by more than 2 levels) and the plain byte-for-byte count, for the report. */
+function pixelParity(name: string, ours: ScriptPicture | undefined, theirs: string) {
+  if (ours === undefined) throw new Error(`${name}: the page returned no picture`);
+  const left = pictureOf(ours);
+  const right = loadPng(theirs);
+  const rule = compareToGolden(left, right);
+  const exact = comparePixels(left, right).pixels;
+  const of = left.width * left.height;
+
+  report.set(`script-png-${name}`, { differingOverRule: rule.differing, exactlyDifferent: exact, share: rule.share, worstChannel: rule.worst, of });
+  saveReport();
+  console.log(`[png-parity] ${name}: ${rule.differing} of ${of} pixels differ by more than ${LEVELS} levels (${(rule.share * 100).toFixed(4)}%), ${exact} differ at all, worst channel ${rule.worst}`);
+
+  return { over: rule.differing, exact, share: rule.share, of };
+}
+
+type PageSize = { raw: number; gzip: number; brotli: number };
+
+type PagePayload = { readonly sizes: Readonly<Record<string, PageSize>>; readonly total: PageSize; readonly fonts: PageSize };
+
+type Clicked = { readonly before: string; readonly after: string; readonly error: string; readonly frames: number };
+
+/**
+ * Opens the hello page at a device ratio, optionally with the canvas pushed down and right and the page scrolled, and clicks the
+ * switch's centre with a real mouse event. Returns the tree before and after.
+ */
+async function clickTheSwitch(launched: Launched, options: { readonly ratio: number; readonly offset: boolean; readonly gpu: boolean }): Promise<Clicked> {
+  const page = await openBlank(launched);
+
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 800, height: 600, deviceScaleFactor: options.ratio, mobile: false });
+    await page.send("Page.navigate", { url: `${await originOf()}/hello-solid.html?scene=off&width=320&height=200${options.gpu ? "" : "&gpu=0"}` });
+    expect(await ready(page)).toBe("ok");
+
+    if (options.offset) {
+      await page.evaluate("(() => { document.body.style.cssText = 'padding: 137px 0 0 53px; height: 3000px'; window.scrollTo(0, 41); })()");
+    }
+
+    const before = await page.json<string>("scxPage.dumpOnly()");
+    const centre = await page.json<{ x: number; y: number }>('scxPage.keyCentre("switch")');
+    const box = await page.json<{ left: number; top: number }>("(() => { const box = document.querySelector('#scx-canvas').getBoundingClientRect(); return { left: box.left, top: box.top }; })()");
+
+    if (options.offset) expect(box.left).toBe(53);
+    await page.click(box.left + centre.x, box.top + centre.y);
+    const frames = await page.json<number>("scxPage.idle()");
+    const after = await page.json<string>("scxPage.dumpOnly()");
+    const error = await page.json<string>("scxPage.dispatchError()");
+
+    return { before, after, error, frames };
+  } finally {
+    page.close();
+  }
+}
+
 describe.skipIf(!BUILT)("the WebAssembly build", () => {
   let server: ReturnType<typeof startServer> | undefined;
   const browsers: Launched[] = [];
   let main: Launched | undefined;
   let port = 9500;
+
+  originOf = origin;
 
   async function origin(): Promise<string> {
     if (server === undefined) {
@@ -188,25 +307,40 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     expect(lock.dependencies["emsdk"]?.version).toBe("7.0.5");
   });
 
-  test("[payload] the module and scripts are held under the Phase 2 size", async () => {
+  test("[payload] the hello page and the stress-daw page are held under the Phase 2 size (P5)", async () => {
     await origin();
-    const files = ["scx.wasm", "scx.js", "main.js", "runtime.js", "apps/stress-daw.js", "apps/hello-solid.js"];
-    const sizes: Record<string, { raw: number; gzip: number; brotli: number }> = {};
+    // P5: the brotli total of everything the page loads except fonts: the module, its glue, the runtime, the app bundle and the page script.
+    const shared = ["scx.wasm", "scx.js", "runtime.js", "main.js"];
 
-    for (const file of files) {
+    const pages = {
+      hello: { files: [...shared, "apps/hello-solid.js"], fonts: ["fonts/Inter-SemiBold.ttf"] },
+      "stress-daw": { files: [...shared, "apps/stress-daw.js"], fonts: ["fonts/Inter-Regular.ttf", "fonts/Inter-SemiBold.ttf"] },
+    };
+
+    type Size = PageSize;
+
+    const measure = (file: string): Size => {
       const bytes = readFileSync(join(SITE, file));
 
-      sizes[file] = { raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length, brotli: brotliCompressSync(bytes).length };
+      return { raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length, brotli: brotliCompressSync(bytes).length };
+    };
+
+    const sum = (sizes: readonly Size[]): Size => ({ raw: sizes.reduce((total, size) => total + size.raw, 0), gzip: sizes.reduce((total, size) => total + size.gzip, 0), brotli: sizes.reduce((total, size) => total + size.brotli, 0) });
+    const payload: Record<string, PagePayload> = {};
+
+    for (const [name, page] of Object.entries(pages)) {
+      const sizes = Object.fromEntries(page.files.map((file) => [file, measure(file)]));
+      const total = sum(Object.values(sizes));
+      const fonts = sum(page.fonts.map(measure));
+
+      payload[name] = { sizes, total, fonts };
+      console.log(`[payload] ${name}: brotli ${total.brotli} gzip ${total.gzip} raw ${total.raw} bytes; fonts on their own line: brotli ${fonts.brotli} gzip ${fonts.gzip} raw ${fonts.raw}`);
+      expect(total.brotli).toBeLessThan(PHASE_2_BROTLI_BYTES);
     }
 
-    const total = (key: "raw" | "gzip" | "brotli"): number => files.reduce((sum, file) => sum + (sizes[file]?.[key] ?? 0), 0);
-
-    report.set("payload", { sizes, total: { raw: total("raw"), gzip: total("gzip"), brotli: total("brotli") } });
+    report.set("payload", payload);
     saveReport();
-    console.log(`[payload] ${JSON.stringify(report.get("payload"))}`);
-    expect(total("brotli")).toBeLessThan(PHASE_2_BROTLI_BYTES);
   }, TIMEOUT_MS);
-
   describe("without a GPU", () => {
     test("[no-gpu-tree] stress-daw has 30 meters, 2,000 clips and 10,000 rows, and Bun and the browser build the same tree", async () => {
       await origin();
@@ -281,6 +415,109 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
       expect(message).toContain("navigator.gpu");
     }, TIMEOUT_MS);
 
+    // Criterion 1 without a GPU (item 25): the tree-only script on the module in Bun and in a browser tab with ?gpu=0. The first
+    // frame, after one tap and after two are written by the machine's tree steps; the machine's own asserts check the label.
+    test("[no-gpu-script] [three-dumps] the scripted tap and the three dumps agree in Bun, in a browser tab and (when built) in native V8, ids included", async () => {
+      await origin();
+      const script = scriptFor("taps.json", "nogpu", false);
+      const bun = await runScriptInBun("hello-solid", `?scene=off&${HELLO}`, 1, script.text);
+
+      expect(bun.report.error).toBe("");
+      expect(bun.report.ok).toBe(true);
+      expect(stepLines(bun.report.log.join("\n")).length).toBe(JSON.parse(script.text).length);
+      const names = ["first", "one", "two"] as const;
+      const dumps = names.map((name) => bun.report.trees[`${script.dir}/${name}.tree.json`] ?? "");
+
+      expect(dumps[0]).toContain("Lights off");
+      expect(dumps[1]).toContain("Lights on");
+      expect(dumps[2]).toBe(dumps[0]);
+      const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&gpu=0&clock=virtual&${HELLO}`);
+
+      try {
+        expect(message).toBe("ok");
+        const browserReport = await page.json<ScriptReport>(`scxPage.runScript(${JSON.stringify(script.text)})`);
+
+        expect(browserReport.error).toBe("");
+        expect(browserReport.log).toEqual(bun.report.log);
+
+        for (const name of names) expect(browserReport.trees[`${script.dir}/${name}.tree.json`]).toBe(bun.report.trees[`${script.dir}/${name}.tree.json`] ?? "?");
+      } finally {
+        page.close();
+      }
+
+      if (!NATIVE) return;
+      const native = await runExecutable("scx-hello-solid", ["--script", script.file, "--scale", "1"], NATIVE_ENVIRONMENT);
+
+      expect(native.code, native.stderr).toBe(0);
+      expect(stepLines(native.stdout)).toEqual([...bun.report.log]);
+
+      for (const name of names) expect(bun.report.trees[`${script.dir}/${name}.tree.json`]).toBe(readText(`${script.dir}/${name}.tree.json`));
+    }, TIMEOUT_MS);
+
+    test("[script-fails] a script that expects the wrong label fails at its step, with the same message the native runner gives", async () => {
+      await origin();
+      const text = JSON.stringify([{ step: "assert", key: "title", text: "Lights on" }]);
+      const bun = await runScriptInBun("hello-solid", `?scene=off&${HELLO}`, 1, text);
+
+      expect(bun.report.ok).toBe(false);
+      expect(bun.report.error).toBe('script step 1 (assert "title"): text is "Lights off", not "Lights on"');
+    }, TIMEOUT_MS);
+
+    // Item 21: the page's timers are virtual, so `wait` runs the same timers as native --at, with no wall time in the result.
+    test("[virtual-clock] a script's wait runs the timers due and the dump equals native's --at, in Bun and in a browser tab", async () => {
+      await origin();
+      const bundle = join(ARTIFACT_DIR, "fill-timer.js");
+
+      await bundleApp(join("tools", "e2e", "fixtures", "timers", "fill-timer.tsx"), bundle);
+      ensureDirectory("artifacts/e2e/wasm/script-clock");
+
+      const steps = [
+        { step: "tree", path: "artifacts/e2e/wasm/script-clock/t0.tree.json" },
+        { step: "wait", ms: 399 },
+        { step: "tree", path: "artifacts/e2e/wasm/script-clock/t399.tree.json" },
+        { step: "wait", ms: 1 },
+        { step: "tree", path: "artifacts/e2e/wasm/script-clock/t400.tree.json" },
+      ];
+
+      const text = JSON.stringify(steps);
+      const bun = await runScriptInBun("timer-lab", "?width=320&height=200", 1, text);
+
+      expect(bun.report.error).toBe("");
+      const trees = steps.flatMap((step) => (step.step === "tree" ? [bun.report.trees[step.path ?? ""] ?? ""] : []));
+
+      expect(trees[0]).toContain("336699");
+      expect(trees[1]).toBe(trees[0]);
+      expect(trees[2]).toContain("cc3333");
+      const { page, message } = await tab(await shared(), "timer-lab.html?gpu=0&clock=virtual&width=320&height=200&scale=1");
+
+      try {
+        expect(message).toBe("ok");
+        const inPage = await page.json<ScriptReport>(`scxPage.runScript(${JSON.stringify(text)})`);
+
+        expect(inPage.trees).toEqual(bun.report.trees);
+      } finally {
+        page.close();
+      }
+
+      if (!NATIVE) return;
+      const file = "artifacts/e2e/wasm/script-clock/script.json";
+
+      writeFileSync(file, text);
+      const native = await runExecutable("scx-app", ["--bundle", bundle, "--size", "320x200", "--script", file], NATIVE_ENVIRONMENT);
+
+      expect(native.code, native.stderr).toBe(0);
+
+      for (const name of ["t0", "t399", "t400"]) expect(bun.report.trees[`artifacts/e2e/wasm/script-clock/${name}.tree.json`]).toBe(readText(`artifacts/e2e/wasm/script-clock/${name}.tree.json`));
+    }, TIMEOUT_MS);
+
+    test("[pointer-ratio] a real click flips the switch with no GPU (the pointer path alone)", async () => {
+      await origin();
+      const clicked = await clickTheSwitch(await shared(), { ratio: 1.25, offset: true, gpu: false });
+
+      expect(clicked.before).toContain("Lights off");
+      expect(clicked.after).toContain("Lights on");
+    }, TIMEOUT_MS);
+
     test("[font-missing] a font that does not load is named in the error", async () => {
       const { page, message } = await tab(await shared(), "hello-solid.html?gpu=0", async (blank) => {
         await blank.send("Network.enable");
@@ -337,6 +574,21 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
         page.close();
       }
     }, TIMEOUT_MS);
+
+    // Item 18: a real mouse click through the browser's input pipeline at device ratios 1, 1.25 and 2, with the canvas offset in the
+    // page and the page scrolled; the click lands on the switch's centre only if the page converts the point right.
+    for (const ratio of [1, 1.25, 2]) {
+      for (const offset of [false, true]) {
+        test(`[pointer-ratio] a real click at devicePixelRatio ${ratio}${offset ? ", canvas offset and page scrolled" : ""} flips the switch`, async () => {
+          const clicked = await clickTheSwitch(await shared(), { ratio, offset, gpu: true });
+
+          expect(clicked.before).toContain("Lights off");
+          expect(clicked.after).toContain("Lights on");
+          expect(clicked.error).toBe("");
+          expect(clicked.frames).toBeGreaterThan(0);
+        }, TIMEOUT_MS);
+      }
+    }
 
     test("[gpu-error] drawing both apps raises no GPU error", async () => {
       for (const path of ["hello-solid.html?scene=on", "stress-daw.html?meters=live", "paint-lab.html?scene=combined&width=320&height=240"]) {
@@ -428,6 +680,63 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
         }
       }, TIMEOUT_MS);
     }
+
+    // Criterion 1 (items 16 to 20): one script file, run by native V8 and by the WebAssembly page. The three dumps are equal with ids,
+    // the step lines are equal, and each snap is within D-57's rule; the exact counts are reported.
+    for (const scale of [1, 2] as const) {
+      test(`[script-snap] [three-dumps] [png-parity] taps.json at ${scale}x: native V8 and WebAssembly give the same dumps, step lines and pictures`, async () => {
+        const script = scriptFor("taps.json", `parity-x${scale}`, true);
+        const native = await runExecutable("scx-hello-solid", ["--script", script.file, "--scale", String(scale)], NATIVE_ENVIRONMENT);
+
+        expect(native.code, native.stderr).toBe(0);
+        const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&clock=virtual&width=320&height=200&scale=${scale}`);
+
+        try {
+          expect(message).toBe("ok");
+          const ours = await page.json<ScriptReport>(`scxPage.runScript(${JSON.stringify(script.text)})`);
+
+          expect(ours.error).toBe("");
+          expect(ours.log).toEqual(stepLines(native.stdout));
+          const counts: Record<string, number> = {};
+
+          for (const name of ["first", "one", "two"]) {
+            expect(ours.trees[`${script.dir}/${name}.tree.json`], `${name} dump`).toBe(readText(`${script.dir}/${name}.tree.json`));
+            const parity = pixelParity(`${name}-x${scale}`, ours.snaps[`${script.dir}/${name}.png`], `${script.dir}/${name}.png`);
+
+            counts[name] = parity.exact;
+            expect(parity.share, `${name} at ${scale}x`).toBeLessThanOrEqual(SHARE);
+          }
+
+          report.set(`script-parity-x${scale}`, { exactDifferingPixels: counts });
+          saveReport();
+        } finally {
+          page.close();
+        }
+      }, TIMEOUT_MS);
+    }
+
+    test("[one-script] the Phase 1 tap.json runs unchanged on native V8 and on the page, with equal step lines, dumps and pictures", async () => {
+      const script = scriptFor("tap.json", "tap", true);
+      const native = await runExecutable("scx-hello-solid", ["--script", script.file], NATIVE_ENVIRONMENT);
+
+      expect(native.code, native.stderr).toBe(0);
+      const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&clock=virtual&${HELLO}`);
+
+      try {
+        expect(message).toBe("ok");
+        const ours = await page.json<ScriptReport>(`scxPage.runScript(${JSON.stringify(script.text)})`);
+
+        expect(ours.error).toBe("");
+        expect(ours.log).toEqual(stepLines(native.stdout));
+
+        for (const name of ["before", "after"]) {
+          expect(ours.trees[`${script.dir}/${name}.tree.json`]).toBe(readText(`${script.dir}/${name}.tree.json`));
+          expect(pixelParity(`tap-${name}`, ours.snaps[`${script.dir}/${name}.png`], `${script.dir}/${name}.png`).share).toBeLessThanOrEqual(SHARE);
+        }
+      } finally {
+        page.close();
+      }
+    }, TIMEOUT_MS);
 
     // D-52 and Phase 1 M2: the paint primitives draw the same picture in the browser as natively, to the byte. The browser's
     // picture is the engine's own render target (never the canvas, see [canvas-readback]); the native one is --snap.

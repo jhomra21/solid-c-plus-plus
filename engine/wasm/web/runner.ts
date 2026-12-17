@@ -3,7 +3,10 @@ import type { AcquiredDevice } from "./webgpu.ts";
 import type { BenchResult, BootInfo, Growth, Snapshot, TapResult, TimerInfo } from "./report-types.ts";
 import { appConfig, launchFor, parseSettings } from "./apps.ts";
 import type { AppName, Launch, Settings } from "./apps.ts";
+import { playScript } from "./script-player.ts";
+import type { ScriptReport } from "./script-player.ts";
 import { StressDriver } from "./stress-driver.ts";
+import { VirtualClock } from "./virtual-clock.ts";
 import { WasmEngine } from "./wasm-host.ts";
 import type { CreateScx } from "./scx-module.ts";
 import type { Capture } from "./wasm-host.ts";
@@ -21,6 +24,9 @@ const MAX_CAPTURE_WAITS = 400;
 const CAPTURE_WAIT_MS = 5;
 const BASE64_CHUNK = 0x8000;
 const NS_PER_MS = 1e6;
+
+// The virtual clock (?clock=virtual) replaces the page's timers for the app, so the page keeps the real ones for itself.
+const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 function toBase64(bytes: Uint8Array): string {
   let text = "";
@@ -82,6 +88,9 @@ export class Page {
   private readonly scale: number;
   private stress: StressDriver | undefined;
   private frameNumber = 0;
+  private clock: VirtualClock | undefined;
+  private frameQueued = false;
+  private frameDone: Promise<void> = Promise.resolve();
 
   private constructor(name: AppName, settings: Settings, engine: WasmEngine, canvas: HTMLCanvasElement, gpu: AcquiredDevice | undefined, scale: number) {
     this.name = name;
@@ -117,9 +126,18 @@ export class Page {
     engine.setViewport(settings.width, settings.height, scale);
     const page = new Page(name, settings, engine, canvas, gpu, scale);
 
+    page.installClock();
     await page.loadApp(launchFor(name, settings));
+    page.listenToPointer();
 
     return page;
+  }
+
+  /** The E2E page (?clock=virtual) gives the app a clock that only a script's wait moves. */
+  private installClock(): void {
+    if (!this.settings.virtualClock) return;
+    this.clock = new VirtualClock();
+    this.clock.install(globalThis);
   }
 
   private async loadApp(launch: Launch): Promise<void> {
@@ -134,6 +152,78 @@ export class Page {
       this.stress = new StressDriver(this.engine, this.settings.live, this.settings.seed);
       this.stress.prepare();
     }
+  }
+
+  /**
+   * Real pointer input: the canvas's own events, in logical points. The point is taken from the canvas's bounding box on screen,
+   * so a page that scrolled, a canvas that is offset, and any devicePixelRatio or zoom give the same point (the CSS size of the
+   * canvas is the window's logical size, and getBoundingClientRect is in the same CSS pixels as the event).
+   */
+  private listenToPointer(): void {
+    const kinds: readonly (readonly [string, 0 | 1 | 2])[] = [["pointerdown", 0], ["pointerup", 1], ["pointercancel", 2]];
+
+    for (const [type, kind] of kinds) {
+      this.canvas.addEventListener(type, (event) => {
+        if (!(event instanceof PointerEvent)) return;
+        const box = this.canvas.getBoundingClientRect();
+        const x = ((event.clientX - box.left) * this.settings.width) / box.width;
+        const y = ((event.clientY - box.top) * this.settings.height) / box.height;
+
+        this.engine.pointer(kind, x, y, Math.floor(performance.now()));
+        this.queueFrame();
+      });
+    }
+  }
+
+  /** Draws the frame that serves the pointer records, once, at the next animation frame. */
+  private queueFrame(): void {
+    if (this.frameQueued) return;
+    this.frameQueued = true;
+
+    this.frameDone = nextFrame().then(async () => {
+      this.frameQueued = false;
+
+      if (this.gpu === undefined) {
+        this.engine.dispatchEvents();
+        await this.settle(true);
+        this.engine.apply();
+      } else {
+        await this.step();
+      }
+    });
+  }
+
+  /** Resolves when the frame a pointer event asked for has been drawn (or applied, with no GPU). */
+  async idle(): Promise<number> {
+    await this.frameDone;
+
+    return this.frameNumber;
+  }
+
+  /** The first problem a dispatch had, or "". */
+  dispatchError(): string {
+    return this.engine.dispatchError() ?? "";
+  }
+
+  /** Runs a script (the text of a --script file) with the one machine of engine/scx, on the virtual clock. */
+  runScript(text: string): Promise<ScriptReport> {
+    return playScript(
+      {
+        engine: this.engine,
+        clock: this.clock,
+        now: () => this.clock?.now() ?? performance.now(),
+        settle: () => this.settle(true),
+        capture: this.gpu === undefined ? undefined : () => this.captureFrame(),
+      },
+      text,
+    );
+  }
+
+  private async captureFrame(): Promise<Capture> {
+    this.engine.requestCapture();
+    await this.step();
+
+    return this.awaitCapture();
   }
 
   info(): BootInfo {
@@ -215,6 +305,11 @@ export class Page {
     return { x: (rect[0] ?? 0) + (rect[2] ?? 0) / 2, y: (rect[1] ?? 0) + (rect[3] ?? 0) / 2 };
   }
 
+  /** The centre of the keyed element in window points (the page's click target for tests). */
+  keyCentre(key: string): { readonly x: number; readonly y: number } {
+    return this.centreOf(key);
+  }
+
   /** Taps the centre of the keyed element and runs the frame's JS without drawing (no GPU needed). */
   async tapKeyNoDraw(key: string): Promise<TapResult> {
     const point = this.centreOf(key);
@@ -276,7 +371,7 @@ export class Page {
       const image = this.engine.capture();
 
       if (image !== undefined) return image;
-      await new Promise((resolve) => setTimeout(resolve, CAPTURE_WAIT_MS));
+      await new Promise((resolve) => realSetTimeout(resolve, CAPTURE_WAIT_MS));
     }
 
     throw new Error(`the GPU did not finish the frame readback: ${this.engine.gpuError() || "no error reported"}`);

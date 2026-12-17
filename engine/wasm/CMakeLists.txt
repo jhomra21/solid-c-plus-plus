@@ -3,7 +3,7 @@
 # behind webgpu.h) and driven by JS through the functions in src/exports_wasm.cc.
 add_library(scx-wasm-engine STATIC src/web_engine_wasm.cc)
 target_include_directories(scx-wasm-engine PUBLIC include)
-target_link_libraries(scx-wasm-engine PUBLIC scx::core scx::tree scx::text scx::gpu scx::frame scx::platform)
+target_link_libraries(scx-wasm-engine PUBLIC scx::core scx::tree scx::text scx::gpu scx::frame scx::platform scx::script)
 target_compile_features(scx-wasm-engine PUBLIC cxx_std_23)
 scx_target_defaults(scx-wasm-engine)
 
@@ -14,6 +14,8 @@ set(SCX_WASM_EXPORTS
   _scx_flush_chunk _scx_apply _scx_apply_reason _scx_apply_detail
   _scx_events_ptr _scx_events_words _scx_events_pending _scx_events_check _scx_events_problem
   _scx_events_clear _scx_events_take_dropped _scx_pointer _scx_hit_test
+  _scx_script_load _scx_script_next _scx_script_resume _scx_script_ms _scx_script_path _scx_script_error
+  _scx_script_log _scx_script_tree_count _scx_script_tree_path _scx_script_tree_text
   _scx_set_viewport _scx_measure _scx_key_rect _scx_live_set _scx_layout _scx_frame
   _scx_capture_request _scx_capture_ready _scx_capture_ptr _scx_capture_width
   _scx_capture_height _scx_tree_dump _scx_stat _scx_adapter _scx_gpu_error)

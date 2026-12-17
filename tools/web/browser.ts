@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
@@ -18,6 +18,12 @@ import { join } from "node:path";
 export type BrowserCandidate = { readonly name: string; readonly path: string };
 
 function helium(): BrowserCandidate[] {
+  if (process.platform === "darwin") {
+    const app = join("Helium.app", "Contents", "MacOS", "Helium");
+
+    return [join("/Applications", app), join(homedir(), "Applications", app)].map((path) => ({ name: "Helium", path }));
+  }
+
   return [{ name: "Helium", path: join(Bun.env["LOCALAPPDATA"] ?? "", "imput", "Helium", "Application", "chrome.exe") }];
 }
 
@@ -25,14 +31,14 @@ function system(): BrowserCandidate[] {
   return ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"].map((path) => ({ name: "system Chromium", path }));
 }
 
-/** SCX_BROWSER first, then the installed Helium, then a system Chromium on Linux (the CI runner's). No browser is ever downloaded. */
+/** SCX_BROWSER first, then the installed Helium (Windows or macOS), then a system Chromium on Linux (the CI runner's). No browser is ever downloaded. */
 export function findBrowser(): BrowserCandidate {
   const named = Bun.env["SCX_BROWSER"];
   const candidates: BrowserCandidate[] = [...(named === undefined ? [] : [{ name: "SCX_BROWSER", path: named }]), ...helium(), ...system()];
   const found = candidates.find((candidate) => existsSync(candidate.path));
 
   if (found === undefined) {
-    throw new Error(`no Chromium browser found. Looked at: ${candidates.map((candidate) => candidate.path).join(", ")}. Set SCX_BROWSER to a chrome.exe.`);
+    throw new Error(`no Chromium browser found. Looked at: ${candidates.map((candidate) => candidate.path).join(", ")}. Set SCX_BROWSER to the path of a Chromium-based browser executable.`);
   }
 
   return found;
@@ -51,6 +57,11 @@ type CdpParams = {
   readonly height?: number;
   readonly deviceScaleFactor?: number;
   readonly mobile?: boolean;
+  readonly type?: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly button?: string;
+  readonly clickCount?: number;
 };
 
 type CdpMessage = { readonly id?: number; readonly result?: object; readonly error?: { readonly message: string } };
@@ -112,6 +123,13 @@ export class Cdp {
     if (reply.exceptionDetails !== undefined) throw new Error(`the page threw: ${JSON.stringify(reply.exceptionDetails)}`);
 
     return reply.result?.value ?? "null";
+  }
+
+  /** A real mouse click, as the browser's input pipeline gets it (x and y are viewport CSS pixels): move, press, release. */
+  async click(x: number, y: number): Promise<void> {
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+    await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
   }
 
   /** The value of an expression, read as the type the caller names (the page and the harness are the same code base). */

@@ -1,8 +1,13 @@
-import { join, resolve } from "node:path";
+import { copyFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { appConfig, launchFor, parseSettings } from "../../engine/wasm/web/apps.ts";
+import { playScript } from "../../engine/wasm/web/script-player.ts";
+import { VirtualClock } from "../../engine/wasm/web/virtual-clock.ts";
 import { WasmEngine } from "../../engine/wasm/web/wasm-host.ts";
+import type { ScriptReport } from "../../engine/wasm/web/script-player.ts";
 import { SITE } from "./build.ts";
 
 import type { AppName } from "../../engine/wasm/web/apps.ts";
@@ -42,6 +47,62 @@ function centreOfKey(engine: WasmEngine, key: string) {
   if (rect === undefined) throw new Error(`no element has the key "${key}"`);
 
   return { x: (rect[0] ?? 0) + (rect[2] ?? 0) / 2, y: (rect[1] ?? 0) + (rect[3] ?? 0) / 2 };
+}
+
+// The counter keeps every copy's path unique for the whole process, even if a later run's temporary directory reuses a name.
+let runCounter = 0;
+
+/** Imports the bundles from fresh copies, since a module is cached by its path and would keep the last run's host; the copies are removed once loaded. */
+async function importFreshCopies(files: readonly string[]): Promise<void> {
+  // The real path: on macOS tmpdir() is under /var, a symlink to /private/var, and Bun fails to resolve a copied app bundle imported through the symlink ("Cannot find module ... from ''").
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "scx-run-")));
+
+  try {
+    for (const file of files) {
+      runCounter += 1;
+      const copy = join(directory, `${runCounter}-${basename(file)}`);
+
+      copyFileSync(file, copy);
+      await import(pathToFileURL(copy).href);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export type ScriptRun = { readonly report: ScriptReport; readonly errors: readonly string[] };
+
+/**
+ * Plays a script (the JSON of a --script file) in Bun against the module with no GPU, on the virtual clock: the same machine and
+ * the same loop as the page's runScript(). A snap step fails here (no GPU); use a script with tree steps only.
+ */
+export async function runScriptInBun(name: AppName, search: string, scale: number, script: string): Promise<ScriptRun> {
+  const settings = parseSettings(name, search);
+  const config = appConfig(name);
+  const site = resolve(SITE);
+  const factory: { default: CreateScx } = await import(pathToFileURL(join(site, "scx.js")).href);
+  const module = await factory.default({ locateFile: (file: string) => join(site, file) });
+  const engine = new WasmEngine(module);
+  const clock = new VirtualClock();
+
+  for (const font of config.fonts) engine.addFont(new Uint8Array(await Bun.file(join(site, "fonts", font.file)).arrayBuffer()), font.weight);
+  engine.create(config.opWords, config.stringBytes, config.atlasSide, config.clear, false, Math.round(settings.width * scale), Math.round(settings.height * scale));
+  engine.setViewport(settings.width, settings.height, scale);
+  Object.assign(globalThis, { __scx_host: engine.host(), scxLaunch: launchFor(name, settings) });
+  const restore = clock.install(globalThis);
+
+  try {
+    await importFreshCopies([join(site, "runtime.js"), join(site, "apps", `${name}.js`)]);
+
+    await settle();
+    engine.apply();
+    engine.layout();
+    const report = await playScript({ engine, clock, now: () => clock.now(), settle, capture: undefined }, script);
+
+    return { report, errors: clock.errors };
+  } finally {
+    restore();
+  }
 }
 
 export async function runInBun(name: AppName, search: string, scale: number, toggle: boolean): Promise<NodeRun> {

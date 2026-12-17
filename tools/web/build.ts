@@ -17,12 +17,14 @@ import { bundleApp, bundleRuntime } from "../../packages/solid/bundle.ts";
 export const SITE = resolve("build", "web");
 
 const MODULE_DIRECTORY = resolve("build", "wasm-release", "bin");
-const APPS = ["hello-solid", "stress-daw", "paint-lab"] as const;
+const APPS = ["hello-solid", "stress-daw", "paint-lab", "timer-lab"] as const;
 
 const ENTRIES = {
   "hello-solid": resolve("examples", "hello", "app.tsx"),
   "stress-daw": resolve("examples", "stress-daw", "app", "main.tsx"),
   "paint-lab": resolve("examples", "paint-lab", "app.tsx"),
+  // A test fixture, in the site so the virtual clock can be checked against native --at (tools/e2e/wasm.test.ts [virtual-clock]).
+  "timer-lab": resolve("tools", "e2e", "fixtures", "timers", "fill-timer.tsx"),
 } as const satisfies { readonly [app in (typeof APPS)[number]]: string };
 
 const FONTS = ["Inter-Regular.ttf", "Inter-SemiBold.ttf"];

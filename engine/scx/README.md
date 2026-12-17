@@ -150,6 +150,14 @@ Written before the code (D-18). Each is a case in `tools/e2e/hello-script.test.t
 | 20 | `--trace` path that cannot be written | 2 | the path |
 | 21 | `--script` with a windowed-only flag | 2 | both flags |
 
+### One interpreter: `ScriptMachine` (Phase 2, M5)
+
+The script is run by one state machine, `scx::script::ScriptMachine` (`scx/script_machine.h`, library `scx-script`, built for native and for WebAssembly). It knows nothing about a Driver, a window or JavaScript. It talks to a `ScriptHost` that gives it the document, the layout, the size, the clock and five actions: `input` (deliver the pointer records the step wrote), `wait` (move the clock and run what is due), `wait_idle`, `snap` and `write_tree`. `parse_script` turns the JSON into `ParsedScript` (the same parser and the same messages as before, failures 12 and 13).
+
+`next()` runs steps until one cannot finish in the same call and returns `kPending` with the kind (`input`, `wait`, `idle`, `snap`). A host that can finish at once (the native headless runner, `DriverHost` in `script_run.cc`) just loops. A host that cannot (the browser: a `wait` runs JS timers, a `snap` waits for a GPU read-back that ends only after the page returns to its event loop) does the work in JS, then calls `resume()`, with an error text if the action failed. A step with `expect_error` is judged on `resume`. The WebAssembly exports are `scx_script_load`, `scx_script_next` and `scx_script_resume` (see engine/wasm/README.md).
+
+The native windowed runner has no `--script` (failure 21 refuses it): a window gets real clicks, so it has no script to share. The same `examples/hello/tap.json` runs through the headless runner and the browser page with no edits.
+
 ## JS apps: `scx::run(JsAppSpec, argc, argv)` (Phase 2, M2)
 
 `scx/js_app.h` has the entry point of an app whose UI is a Solid bundle run on the engine's JS runtime. It is the same runner: the same flags, GPU-first start (D-42), frame loop, headless path, `--script`, `--trace`, `--at`, `--hit` and `--bench`, with a JS driver where a C++ app has the reconciler. It replaces `engine/js-app`.

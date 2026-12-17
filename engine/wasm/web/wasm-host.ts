@@ -156,6 +156,65 @@ export class WasmEngine {
     return true;
   }
 
+  private withText<T>(text: string, use: (pointer: number, size: number) => T): T {
+    const size = this.module.lengthBytesUTF8(text);
+    const pointer = this.module._malloc(size + 1);
+
+    this.module.stringToUTF8(text, pointer, size + 1);
+
+    try {
+      return use(pointer, size);
+    } finally {
+      this.module._free(pointer);
+    }
+  }
+
+  /** Hands the script (the JSON of a --script file) to the C++ machine. Throws the parse error. */
+  scriptLoad(text: string): void {
+    this.requireCreated("scriptLoad()");
+
+    if (this.withText(text, (pointer, size) => this.module._scx_script_load(pointer, size)) !== 0) throw new Error(this.error());
+  }
+
+  /** Runs steps until one needs the page: 0 done, 1 failed, 2 pointer records to dispatch, 3 wait, 4 run until idle, 5 capture. */
+  scriptNext(nowMs: number): number {
+    return this.module._scx_script_next(nowMs);
+  }
+
+  /** The pending step is done; `error` is what went wrong while the page did it. Answers like scriptNext. */
+  scriptResume(error: string | undefined, nowMs: number): number {
+    if (error === undefined || error === "") return this.module._scx_script_resume(0, nowMs);
+
+    return this.withText(error, (pointer) => this.module._scx_script_resume(pointer, nowMs));
+  }
+
+  scriptMs(): number {
+    return this.module._scx_script_ms();
+  }
+
+  scriptPath(): string {
+    return this.text(this.module._scx_script_path());
+  }
+
+  scriptError(): string {
+    return this.text(this.module._scx_script_error());
+  }
+
+  scriptLog(): string {
+    return this.text(this.module._scx_script_log());
+  }
+
+  /** The trees the script's tree steps wrote, in order. */
+  scriptTrees(): readonly { readonly path: string; readonly text: string }[] {
+    const trees: { path: string; text: string }[] = [];
+
+    for (let index = 0; index < this.module._scx_script_tree_count(); index += 1) {
+      trees.push({ path: this.text(this.module._scx_script_tree_path(index)), text: this.text(this.module._scx_script_tree_text(index)) });
+    }
+
+    return trees;
+  }
+
   /** The first problem a dispatch had (a handler threw, or the event header was broken), or undefined. */
   dispatchError(): string | undefined {
     return this.firstDispatchError;

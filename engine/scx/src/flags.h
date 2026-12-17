@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "scx/script_machine.h"
 #include "scx/scx.h"
 
 namespace scx::detail {
@@ -30,11 +31,7 @@ inline constexpr std::uint32_t kMinOpWords = 64;
 inline constexpr std::uint32_t kDefaultBenchFrames = 2000;
 inline constexpr std::uint32_t kDefaultWarmup = 300;
 
-/** A point in window logical points. */
-struct Point {
-  float x = 0;
-  float y = 0;
-};
+using script::Point;
 
 /** The parsed command line. A field that was not given stays empty. */
 struct Flags {

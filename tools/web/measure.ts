@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { summarize } from "../../engine/wasm/web/stats.ts";
 import { findBrowser, gpuReport, launch, openPage, stop } from "./browser.ts";
@@ -125,7 +125,8 @@ async function main(): Promise<number> {
   const frames = Number(argument("--frames", "2000"));
   const out = argument("--out", join("artifacts", "web"));
   const port = Number(argument("--port", "8123"));
-  const server = startServer(port);
+  const site = argument("--site", "");
+  const server = site === "" ? startServer(port) : startServer(port, resolve(site));
   const browser = findBrowser();
   const reports: VariantReport[] = [];
   let launched: Awaited<ReturnType<typeof launch>> | undefined;

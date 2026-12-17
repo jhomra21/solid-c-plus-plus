@@ -79,6 +79,10 @@ class WebEngine {
 
   tree::EventBuffer& events() { return events_; }
 
+  /** The logical size layout uses. */
+  float width() const { return width_; }
+  float height() const { return height_; }
+
   /** The rect of the first element with this key, relative to its parent. */
   bool key_rect(const std::string& key, std::array<double, 4>& rect) const;
 

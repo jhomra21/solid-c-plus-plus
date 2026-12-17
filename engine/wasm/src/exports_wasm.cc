@@ -4,11 +4,15 @@
 #include <bit>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "scx/core/color.h"
 #include "scx/core/nth.h"
+#include "scx/script_machine.h"
+#include "scx/tree/dump.h"
 #include "scx/tree/schema.h"
 #include "scx/wasm/web_engine_wasm.h"
 
@@ -29,8 +33,87 @@ using scx::wasm::WebEngine;
  * native twin. */
 constexpr std::size_t kScratchBroken = 9;
 
+/** What the machine's host left for the page: the step is pending until the page does it. */
+enum class Pending : std::uint8_t { kNone, kInput, kWait, kWaitIdle, kSnap };
+
+/**
+ * The script machine's host in the browser (engine/scx/include/scx/script_machine.h). It does what
+ * the module can (route a pointer into the event buffer, lay out, dump the tree) and records the
+ * rest: the page runs the app's JS and timers, and reads the picture back after the GPU is done.
+ */
+class WebScriptHost final : public scx::script::ScriptHost {
+ public:
+  explicit WebScriptHost(WebEngine* engine) : engine_(engine) {}
+
+  scx::tree::Document& document() override { return engine_->document(); }
+  void layout() override { engine_->layout(); }
+  float width() const override { return engine_->width(); }
+  float height() const override { return engine_->height(); }
+  std::uint32_t now_ms() const override { return now_ms_; }
+
+  scx::script::StepResult input(std::span<const scx::tree::PointerInput> inputs) override {
+    for (const scx::tree::PointerInput& in : inputs) {
+      engine_->pointer(in.kind, in.x, in.y, in.time_ms);
+    }
+
+    return leave(Pending::kInput);
+  }
+
+  scx::script::StepResult wait(scx::Millis ms) override {
+    ms_ = ms;
+
+    return leave(Pending::kWait);
+  }
+
+  scx::script::StepResult wait_idle() override { return leave(Pending::kWaitIdle); }
+
+  scx::script::StepResult snap(const std::filesystem::path& path) override {
+    path_ = path.string();
+
+    return leave(Pending::kSnap);
+  }
+
+  scx::script::StepResult write_tree(const std::filesystem::path& path) override {
+    trees_.emplace_back(path.string(), engine_->dump());
+
+    return scx::script::Progress::kDone;
+  }
+
+  void set_now(std::uint32_t now_ms) { now_ms_ = now_ms; }
+  void leave_pending() { pending_ = Pending::kNone; }
+  Pending pending() const { return pending_; }
+  scx::Millis ms() const { return ms_; }
+  const std::string& path() const { return path_; }
+  const std::vector<std::pair<std::string, std::string>>& trees() const { return trees_; }
+
+ private:
+  scx::script::StepResult leave(Pending what) {
+    pending_ = what;
+
+    return scx::script::Progress::kPending;
+  }
+
+  WebEngine* engine_;
+  Pending pending_ = Pending::kNone;
+  scx::Millis ms_ = 0;
+  std::string path_;
+  std::uint32_t now_ms_ = 0;
+  std::vector<std::pair<std::string, std::string>> trees_;
+};
+
+struct ScriptRun {
+  scx::script::ParsedScript parsed;
+  std::ostringstream log;
+  WebScriptHost host;
+  scx::script::ScriptMachine machine;
+
+  ScriptRun(scx::script::ParsedScript script, WebEngine* engine)
+      : parsed(std::move(script)), host(engine), machine(parsed, host, &log) {}
+};
+
 struct State {
   std::unique_ptr<WebEngine> engine;
+  std::unique_ptr<ScriptRun> script;
   std::vector<scx::text::FontData> fonts;
   std::array<double, 16> scratch{};
   std::string text;
@@ -55,6 +138,22 @@ int fail(const std::string& message) {
   state().error = message;
 
   return 1;
+}
+
+/** What scx_script_next answers: 0 every step ran, 1 a step failed, 2 to 5 the page must do what
+ * the step needs and call scx_script_resume (2 dispatch the pointer records, 3 wait scx_script_ms,
+ * 4 run until idle, 5 capture a frame for scx_script_path). Pending's values plus one. */
+int script_code(ScriptRun& run) {
+  using Machine = scx::script::ScriptMachine;
+  Machine::State at = run.machine.next();
+
+  while (at == Machine::State::kRan) at = run.machine.next();
+
+  if (at == Machine::State::kFinished) return 0;
+
+  if (at == Machine::State::kFailed) return fail(run.machine.error());
+
+  return static_cast<int>(run.host.pending()) + 1;
 }
 
 }  // namespace
@@ -168,6 +267,81 @@ EMSCRIPTEN_KEEPALIVE std::uint32_t scx_pointer(std::uint32_t kind, float x, floa
 /** The id of the topmost node at the point, or 0. Applies and lays out first. */
 EMSCRIPTEN_KEEPALIVE std::uint32_t scx_hit_test(float x, float y) {
   return state().engine->hit_test(x, y);
+}
+
+/** Parses a script (the same JSON the native --script reads) and starts the machine on it. */
+EMSCRIPTEN_KEEPALIVE int scx_script_load(const char* text, std::uint32_t size) {
+  State& self = state();
+  auto parsed = scx::script::parse_script(std::string_view(text, size), "script");
+
+  if (!parsed) return fail(parsed.error());
+  self.script = std::make_unique<ScriptRun>(std::move(*parsed), self.engine.get());
+
+  return 0;
+}
+
+/** Runs steps until one needs the page (see script_code). `now_ms` is the page's clock. */
+EMSCRIPTEN_KEEPALIVE int scx_script_next(std::uint32_t now_ms) {
+  State& self = state();
+
+  if (!self.script) return fail("scx_script_load was not called");
+  self.script->host.set_now(now_ms);
+
+  return script_code(*self.script);
+}
+
+/** The page did what the pending step needed (`error` is null, or what went wrong while it did). */
+EMSCRIPTEN_KEEPALIVE int scx_script_resume(const char* error, std::uint32_t now_ms) {
+  State& self = state();
+
+  if (!self.script) return fail("scx_script_load was not called");
+  ScriptRun& run = *self.script;
+
+  run.host.set_now(now_ms);
+  run.host.leave_pending();
+
+  if (error != nullptr && *error != '\0') {
+    run.machine.resume(std::string(error));
+  } else {
+    run.machine.resume(std::nullopt);
+  }
+
+  return script_code(run);
+}
+
+EMSCRIPTEN_KEEPALIVE double scx_script_ms() {
+  return state().script ? static_cast<double>(state().script->host.ms()) : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE const char* scx_script_path() {
+  return state().script ? state().script->host.path().c_str() : "";
+}
+
+EMSCRIPTEN_KEEPALIVE const char* scx_script_error() { return state().error.c_str(); }
+
+/** One JSON line per finished step, as the native runner prints them. */
+EMSCRIPTEN_KEEPALIVE const char* scx_script_log() {
+  State& self = state();
+
+  self.text = self.script ? self.script->log.str() : std::string();
+
+  return self.text.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE std::uint32_t scx_script_tree_count() {
+  return state().script ? static_cast<std::uint32_t>(state().script->host.trees().size()) : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE const char* scx_script_tree_path(std::uint32_t index) {
+  const auto& trees = state().script->host.trees();
+
+  return index < trees.size() ? scx::nth(trees, index).first.c_str() : "";
+}
+
+EMSCRIPTEN_KEEPALIVE const char* scx_script_tree_text(std::uint32_t index) {
+  const auto& trees = state().script->host.trees();
+
+  return index < trees.size() ? scx::nth(trees, index).second.c_str() : "";
 }
 
 EMSCRIPTEN_KEEPALIVE std::uint32_t scx_scratch_ptr() { return address_of(state().scratch.data()); }

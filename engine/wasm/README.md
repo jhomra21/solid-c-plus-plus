@@ -89,9 +89,23 @@ Each item names its E2E case in `tools/e2e/wasm.test.ts` or says why none exists
 Not covered, and why: Safari, Firefox and Chrome on macOS or Linux (not installed or not run here); a hidden tab (see 7); real display
 refresh (the rAF cadence is measured and printed, the monitor is not queried); Google Chrome stable itself (not installed here). Every number in this file comes from Helium 0.23.1.1 (Chromium 159.0.8154.58) on an RTX 5070 Ti, headed, and it shares Chromium 159's WebGPU implementation.
 
+## Phase 2 M5: WebAssembly parity (D-61)
+
+**One script interpreter.** The browser runs `ScriptMachine` (engine/scx/README.md), built into `scx.wasm` with the exports `_scx_script_load`, `_scx_script_next`, `_scx_script_resume`, `_scx_script_ms`, `_scx_script_path`, `_scx_script_error`, `_scx_script_log` and `_scx_script_tree_*`. `next` returns 0 (done), 1 (failed), or 2 to 5 for a pending input, wait, idle or snap. `engine/wasm/web/script-player.ts` (`playScript`) answers each: it dispatches the pointer records and runs a frame, moves the virtual clock, or captures the render target (`snap`, "capture pending" until the page returns to the event loop), then `resume`s. Bun runs the same player (`tools/web/node-run.ts`, no GPU, so a script with `snap` fails there with a message that says so).
+
+**Virtual clock.** `?clock=virtual` replaces `setTimeout`, `setInterval`, the clear functions and `performance.now` with `virtual-clock.ts`, which follows the rules of `engine/runtime/src/timers.cc` (due time then creation order, one pass runs the timers that existed when it began, an interval re-arms before it runs, nesting beyond 5 waits 4 ms). `wait 500` equals native `--at 500`; **[virtual-clock]** runs the same timer fixture (`timer-lab`) both ways and compares the dumps.
+
+**Pointer forwarding.** The page listens to `pointerdown`, `pointerup` and `pointermove` on the canvas and calls `scx_pointer` with CSS pixels from `getBoundingClientRect` (so a scrolled or offset canvas is right), at any devicePixelRatio: the engine works in logical points. **[pointer-ratio]** sends a real CDP mouse click (`Input.dispatchMouseEvent`) at devicePixelRatio 1, 1.25 and 2, with the canvas at the page origin and offset and scrolled, with a GPU and with `?gpu=0`, and the switch flips each time.
+
+**Criterion 1 cases.** **[three-dumps]** the hello bundle's tree dump with ids at the first frame, after one tap and after two equals native (V8). **[png-parity]** the render-target PNGs at those three points (and before and after `tap.json`) against native at 1x and 2x, with D-57's rule: a pixel differs when a channel is off by more than 2 levels, and up to 0.5% may. Last run, Helium 159.0.8154.58, RTX 5070 Ti: 0 of 64,000 pixels (1x) and 0 of 256,000 (2x) differ at all, largest channel difference 0. **[one-script]** Phase 1's `tap.json`, unchanged, gives the same dumps. **[script-fails]** a failing step stops the run with the step and the reason. **[no-gpu-script]** the script (tree steps only) runs in Bun and in headless Chrome with `?gpu=0`; a `snap` there fails with a message that names the missing GPU.
+
+**Payload (P5).** Brotli (quality 11) of `scx.wasm`, `scx.js`, `runtime.js`, the app bundle and the page script; the fonts are on their own line. **[payload]** prints and holds the total under 3 MB for the hello page and the stress-daw page.
+
+**Size flags.** `-Oz`, `-flto` and `--closure=1` were each tried alone against the same base; none reached the 5% brotli saving, so none was kept (numbers in D-61, "M5 results").
+
 ## What CI covers
 
 The `wasm` job on Ubuntu installs the pinned emsdk, builds `scx.js`/`scx.wasm`, runs clang-tidy on the WebAssembly-only sources (`bun run lint:wasm`, tools/lint/README.md), builds the site, and runs the cases that need no GPU
-(`SCX_WASM_GPU=0`: Bun and a headless Chrome with `?gpu=0`): [pin-match], [payload], [no-gpu-tree], [memory-growth] without a GPU, [no-webgpu], [font-missing].
+(`SCX_WASM_GPU=0`: Bun and a headless Chrome with `?gpu=0`): [pin-match], [payload], [no-gpu-tree], [memory-growth] without a GPU, [no-webgpu], [font-missing], and since M5 [no-gpu-script], [script-fails], [virtual-clock] and [pointer-ratio] without a GPU.
 It cannot cover WebGPU rendering, `[png-diff]`, `[tree-dump]` against native (no native build in that job), or any timing: the runner has no GPU, and a
 software adapter's numbers are refused on purpose.
