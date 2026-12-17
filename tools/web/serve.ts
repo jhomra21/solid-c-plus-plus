@@ -20,7 +20,7 @@ const TYPES = new Map([
 ]);
 
 export function resolveRequest(root: string, pathname: string): string | undefined {
-  const relative = normalize(decodeURIComponent(pathname === "/" ? "/rune-hello-solid.html" : pathname)).replace(/^[/\\]+/u, "");
+  const relative = normalize(decodeURIComponent(pathname === "/" ? "/hello-solid.html" : pathname)).replace(/^[/\\]+/u, "");
   const full = resolve(join(root, relative));
 
   return full === root || full.startsWith(root + sep) ? full : undefined;
@@ -49,5 +49,5 @@ if (import.meta.main) {
   const port = Number(Bun.argv[2] ?? Bun.env["PORT"] ?? 8080);
   const server = startServer(port);
 
-  console.log(`serving ${SITE} at http://127.0.0.1:${server.port}/ (rune-hello-solid.html, stress-daw.html)`);
+  console.log(`serving ${SITE} at http://127.0.0.1:${server.port}/ (hello-solid.html, stress-daw.html)`);
 }

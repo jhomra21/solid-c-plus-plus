@@ -2,7 +2,7 @@ import { render, OpWriter, installedHost } from "@scx/solid";
 
 /**
  * A fixture app for tools/e2e/*-solid.test.ts: it draws a fixed scene, then fails on purpose when the
- * host calls scxApp.update() (hello-solid) or scxApp.toggle() (rune-hello-solid).
+ * host calls scxApp.update() (cards-solid) or scxApp.toggle() (hello-solid).
  */
 
 render(() => (

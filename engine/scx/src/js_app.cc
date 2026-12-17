@@ -192,9 +192,11 @@ void JsApp::sync() {
   print_reports();
 }
 
-void JsApp::pump() {
-  session_->pump();
+tree::ApplyResult JsApp::pump() {
+  tree::ApplyResult result = session_->pump();
   print_reports();
+
+  return result;
 }
 
 void JsApp::frame(Millis now) {

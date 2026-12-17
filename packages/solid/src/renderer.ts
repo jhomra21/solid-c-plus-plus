@@ -8,6 +8,7 @@ import type { PressHandler } from "./events.ts";
 import { SCRATCH_BROKEN, installedHost, scratchView } from "./host.ts";
 import { OpWriter } from "./op-writer.ts";
 import { propInfo, writeProp, writeStyleBlock, writeStyleChanges } from "./props.ts";
+import { expandStyle } from "./shorthand.ts";
 import type { PropValue } from "./props.ts";
 import { SceneNode, firstRealFrom, isDescendantOf, link, makeRoot, subtreeIds, unlink } from "./shadow-tree.ts";
 import type { Style } from "./style.ts";
@@ -181,14 +182,16 @@ function setStyle(node: SceneNode, style: Style | undefined): void {
 
   if (node.style === style) return;
   const next = style ?? {};
+  const written = expandStyle(next);
 
-  if (Object.keys(node.style).length === 0) {
-    writeStyleBlock(target.writer, node.id, next);
+  if (node.written.size === 0) {
+    writeStyleBlock(target.writer, node.id, written);
   } else {
-    writeStyleChanges(target.writer, node.id, next, node.style);
+    writeStyleChanges(target.writer, node.id, written, node.written);
   }
 
   node.style = next;
+  node.written = written;
 }
 
 function setDirectProp(node: SceneNode, name: string, value: PropValue): void {
@@ -196,6 +199,7 @@ function setDirectProp(node: SceneNode, name: string, value: PropValue): void {
   const info = propInfo(name);
 
   if (value === undefined) {
+    if (!node.props.has(name)) return;
     target.writer.unset(node.id, info.id);
     node.props.delete(name);
 

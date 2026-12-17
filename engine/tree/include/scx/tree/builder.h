@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "scx/core/color.h"
+#include "scx/core/tokens.h"
 #include "scx/tree/decoder.h"
 #include "scx/tree/document.h"
 #include "scx/tree/op_writer.h"
@@ -34,42 +35,22 @@ class Element {
   explicit Element(ElementType type) : type_(type) {}
 
   Element key(std::string_view value) &&;
-  Element size(float width, float height) &&;
   Element width(float value) &&;
   Element height(float value) &&;
-  Element w_full() &&;
-  Element h_full() &&;
   Element fill(const Color& color) &&;
   Element radius(float value) &&;
-  /** Per-corner radii, top left first and clockwise; each overrides radius for its corner. */
-  Element radii(float top_left, float top_right, float bottom_right, float bottom_left) &&;
-  Element border(float width, const Color& color) &&;
-  /** Turns fill into a two-stop linear gradient from fill to `to`. Degrees: 0 up, 90 right, 180
-   * down. Stops are 0 to 1 along the gradient line; outside them the end colors hold. */
-  Element gradient(const Color& to, float angle_degrees = 180, float from_stop = 0,
-                   float to_stop = 1) &&;
-  /** A shadow under the box: offset, blur (CSS blur radius), spread and color. */
-  Element shadow(float x, float y, float blur, float spread, const Color& color) &&;
   /** Multiplies into this element and its descendants (D-57). */
   Element opacity(float value) &&;
   /** Clips what is drawn inside the box (descendants, and a text element's own glyphs) to it. */
   Element clip() &&;
-  /** Shifts the node and its subtree for paint and hit-testing, in points; layout is unchanged. */
-  Element translate(float x, float y) &&;
-  /** Scales the node and its subtree about the origin, on both axes. */
-  Element scale(float factor) &&;
-  Element scale_xy(float x, float y) &&;
-  /** The fixed point of the scale, as fractions of the box (default 0.5, 0.5). */
-  Element origin(float x, float y) &&;
   Element padding(float value) &&;
   Element gap(float value) &&;
-  Element grow(float value) &&;
-  Element align(AlignItems value) &&;
-  Element justify(JustifyContent value) &&;
-  Element direction(FlexDirection value) &&;
-  Element center() &&;
-  /** Positions the element at x, y inside its parent, out of the flow. */
-  Element absolute(float x, float y) &&;
+  /** Scales the node and its subtree about the origin, on both axes. */
+  Element scale(float factor) &&;
+
+  // The shorthands of schema/shorthands.json (size, absolute, center, font, ...), generated.
+#include "scx/tree/shorthands.inc"
+
   Element child(Element value) &&;
   /** For text elements: the font size in logical points, and the text color. */
   Element font_size(float value) &&;
@@ -77,7 +58,6 @@ class Element {
   Element font_weight(float value) &&;
   /** The height of the line in points; the glyphs sit in the middle of it. */
   Element line_height(float value) &&;
-  Element color(const Color& value) &&;
   /** Runs when a press (a down and an up on this node, or on a node inside it) ends on it. */
   Element on_press(PressHandler handler) &&;
   /** A motion token. Phase 1 stores it and ignores it: the change jumps (D-57, Q1). */

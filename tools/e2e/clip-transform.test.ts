@@ -330,16 +330,16 @@ const BOLD_FONT = join("assets", "fonts", "Inter-SemiBold.ttf");
 type Paint = { readonly visited: number; readonly culled: number; readonly skipped: number; readonly skippedNodes: number; readonly glyphs: number };
 
 async function hello(bundle: string, size: string, args: readonly string[]): Promise<readonly Paint[]> {
-  const result = await runExecutable("scx-hello-solid", ["--bundle", bundle, "--size", size, "--bold-font", BOLD_FONT, ...args], PRIMARY.environment);
+  const result = await runExecutable("scx-cards-solid", ["--bundle", bundle, "--size", size, "--bold-font", BOLD_FONT, ...args], PRIMARY.environment);
 
   expect(result.code, result.stderr).toBe(0);
   expect(result.stderr).not.toContain("GPU error");
 
-  // SAFETY: scx-hello-solid prints one {"type":"paint",...} line per captured frame (examples/hello-solid/solid_app.cc, print_paint).
+  // SAFETY: scx-cards-solid prints one {"type":"paint",...} line per captured frame (examples/cards-solid/solid_app.cc, print_paint).
   return result.stdout.split(/\r?\n/u).filter((line) => line.startsWith('{"type":"paint"')).map((line) => JSON.parse(line) as Paint);
 }
 
-describe("fixtures on scx-hello-solid", () => {
+describe("fixtures on scx-cards-solid", () => {
   ensureDirectory(ARTIFACT_DIR);
 
   test("the fixtures build", async () => {

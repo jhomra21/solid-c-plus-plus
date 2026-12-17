@@ -7,7 +7,7 @@
  * case has no name here. Output of every run is kept in artifacts/e2e/timers/.
  *
  *  1. Moving the examples onto scx::run changes a tree, a picture or startup. The twin suites
- *     (rune-hello-solid, hello-solid, stress-daw, text-cache, clip-transform) pass with the flags
+ *     (hello-solid, cards-solid, stress-daw, text-cache, clip-transform) pass with the flags
  *     renamed only where the app-specific ones became generic, and the generic host (scx-app) draws
  *     the same tree as the example it hosts. Startup A/B is measured, not asserted:
  *     artifacts/bench/phase-2/m2/startup.md. [scx-app-bundle]
@@ -289,11 +289,11 @@ describe("timers in an app", () => {
   }, TIMEOUT_MS);
 
   test("[scx-app-bundle] scx-app hosting a bundle draws the same tree as the example that owns it", async () => {
-    const script = await bundle(join("examples", "rune-hello-solid", "app.tsx"));
+    const script = await bundle(join("examples", "hello", "app.tsx"));
     const hosted = join(dir, "hosted.tree.json");
     const owned = join(dir, "owned.tree.json");
     const generic = await app(["--bundle", script, "--size", "320x200", "--tree", hosted]);
-    const example = await runExecutable("scx-rune-hello-solid", ["--bundle", script, "--tree", owned]);
+    const example = await runExecutable("scx-hello-solid", ["--bundle", script, "--tree", owned]);
 
     expect(generic.code).toBe(0);
     expect(example.code).toBe(0);

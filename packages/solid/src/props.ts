@@ -3,7 +3,7 @@ import { ENUMS, PROPS } from "../../../schema/generated/schema.ts";
 import type { PropInfo } from "../../../schema/generated/schema.ts";
 import { f32Bits } from "./op-writer.ts";
 import type { OpWriter, StyleBits } from "./op-writer.ts";
-import type { Style } from "./style.ts";
+import type { Written } from "./shorthand.ts";
 
 /** The prop table from the generated schema, by name. */
 const PROP_BY_NAME: ReadonlyMap<string, PropInfo> = new Map(PROPS.map((info) => [info.name, info]));
@@ -116,16 +116,6 @@ export function writeProp(writer: OpWriter, id: number, info: PropInfo, value: P
   }
 }
 
-function styleEntries(style: Style): readonly (readonly [string, PropValue])[] {
-  const entries: (readonly [string, PropValue])[] = [];
-
-  for (const [name, value] of Object.entries<PropValue>(style)) {
-    if (value !== undefined) entries.push([name, value]);
-  }
-
-  return entries;
-}
-
 function styleInfo(name: string): PropInfo {
   const info = propInfo(name);
 
@@ -135,10 +125,10 @@ function styleInfo(name: string): PropInfo {
 }
 
 /** The first style of an element: one SET_STYLE_BLOCK, like the C++ builder writes. */
-export function writeStyleBlock(writer: OpWriter, id: number, style: Style): void {
+export function writeStyleBlock(writer: OpWriter, id: number, style: Written): void {
   const entries: StyleBits[] = [];
 
-  for (const [name, value] of styleEntries(style)) {
+  for (const [name, value] of style) {
     const info = styleInfo(name);
 
     entries.push([info.id, bitsOf(info, value)]);
@@ -148,15 +138,12 @@ export function writeStyleBlock(writer: OpWriter, id: number, style: Style): voi
 }
 
 /** A later style: only what changed is written, and what is gone is unset. */
-export function writeStyleChanges(writer: OpWriter, id: number, style: Style, previous: Style): void {
-  const before = new Map(styleEntries(previous));
-  const now = new Map(styleEntries(style));
-
-  for (const name of before.keys()) {
-    if (!now.has(name)) writer.unset(id, styleInfo(name).id);
+export function writeStyleChanges(writer: OpWriter, id: number, style: Written, previous: Written): void {
+  for (const name of previous.keys()) {
+    if (!style.has(name)) writer.unset(id, styleInfo(name).id);
   }
 
-  for (const [name, value] of now) {
-    if (before.get(name) !== value) writeProp(writer, id, styleInfo(name), value);
+  for (const [name, value] of style) {
+    if (previous.get(name) !== value) writeProp(writer, id, styleInfo(name), value);
   }
 }

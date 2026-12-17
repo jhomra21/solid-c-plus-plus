@@ -7,8 +7,8 @@ int main(int argc, char** argv) {
   try {
     return scx::run(
         scx::JsAppSpec{
-            .name = "scx-hello-solid",
-            .title = "scx hello solid",
+            .name = "scx-cards-solid",
+            .title = "scx cards solid",
             .snap_size = {.width = 640, .height = 400},
             .background = scx::rgb(0x16181d),
             .fonts = {{.file = "Inter-Regular.ttf", .weight = 400}},

@@ -157,7 +157,7 @@ Written before the code (D-18). Each is a case in `tools/e2e/hello-script.test.t
 ```cpp
 int main(int argc, char** argv) {
   return scx::run(scx::JsAppSpec{
-      .name = "scx-hello-solid",
+      .name = "scx-cards-solid",
       .snap_size = {.width = 640, .height = 400},
       .background = scx::rgb(0x16181d),
       .fonts = {{.file = "Inter-Regular.ttf", .weight = 400}},
@@ -173,6 +173,6 @@ Flags a JS app adds (refused with a one-line message on a C++ app): `--bundle JS
 
 Timers (`scx-runtime`) run on the runner's clock: the virtual one in a headless run, so `--at MS` and a script's `wait` run the JS timers due, and the real one in a window, where the earliest due time is the loop's `deadline()`. The frame order is in [engine/runtime/README.md](../runtime/README.md). `--log-frames` of a JS app adds `"jsEntries"` (entries into JS so far) to each line. A JS error is one JSON line on stderr and makes the exit status 1; the tree stays at the last good batch.
 
-Input (Win32 clicks and script `tap`/`pointer` steps) is hit-tested, written to the engine event buffer and delivered to JS in one `dispatch` call per frame; `--trace` adds `event` and `dispatch` lines.
+Input (Win32 clicks and script `tap`/`pointer` steps) is hit-tested, written to the engine event buffer and delivered to JS in one `dispatch` call per frame; `--trace` adds `event` and `dispatch` lines, and, since Phase 2 M4, a `batch` line (status, op counts by name, as the C++ reconciler's) for each batch JS wrote after the mount.
 
 `examples/stress-daw` keeps its own `main` (its stall, rescale and `perf.json` options are not runner flags) and builds on `scx::JsApp`, the class `scx::run` uses underneath.

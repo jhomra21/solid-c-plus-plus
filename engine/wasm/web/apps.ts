@@ -1,10 +1,10 @@
 /**
  * What each example needs from the engine, taken from the native examples so the same script runs here:
- * examples/rune-hello-solid/app.cc and examples/stress-daw/stress.cc (op buffer sizes, glyph atlas, clear color, fonts) and
+ * examples/hello/solid_main.cc and examples/stress-daw/stress.cc (op buffer sizes, glyph atlas, clear color, fonts) and
  * the launch globals their JS reads (scxLaunch).
  */
 
-export type AppName = "rune-hello-solid" | "stress-daw" | "paint-lab";
+export type AppName = "hello-solid" | "stress-daw" | "paint-lab";
 
 /** examples/paint-lab/app.tsx indexes this list with scxLaunch.scene; the names are the native --scene names. */
 export const PAINT_LAB_SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "zero", "zero-ref", "clip", "clip-nested", "clip-transform", "transform"] as const;
@@ -26,7 +26,7 @@ const REGULAR: FontSpec = { file: "Inter-Regular.ttf", weight: 400 };
 const SEMIBOLD: FontSpec = { file: "Inter-SemiBold.ttf", weight: 600 };
 
 export function appConfig(name: AppName): AppConfig {
-  if (name === "rune-hello-solid") {
+  if (name === "hello-solid") {
     return { opWords: 2048, stringBytes: 8192, atlasSide: 512, clear: 0x121314ff, fonts: [SEMIBOLD], width: 420, height: 400 };
   }
 
@@ -39,7 +39,7 @@ export function appConfig(name: AppName): AppConfig {
 
 /** What the page's URL can change. Every field has a default, so a bare URL runs the app's usual scene. */
 export type Settings = {
-  /** rune-hello-solid: start with the switch on. */
+  /** hello-solid: start with the switch on. */
   readonly on: boolean;
   /** paint-lab: the scene name; an unknown name runs the first scene. */
   readonly scene: string;
@@ -98,7 +98,7 @@ export type Launch = {
 };
 
 export function launchFor(name: AppName, settings: Settings): Launch {
-  if (name === "rune-hello-solid") return { on: settings.on ? 1 : 0 };
+  if (name === "hello-solid") return { on: settings.on ? 1 : 0 };
 
   if (name === "paint-lab") return { scene: Math.max(0, PAINT_LAB_SCENES.findIndex((scene) => scene === settings.scene)) };
 

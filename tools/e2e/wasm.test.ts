@@ -22,7 +22,7 @@
  *     them.
  *  7. A background tab is throttled and its frames are slow -> [foreground]: a bench of the foreground tab counts 0 frames with
  *     the page hidden. NOT checkable the other way: a headed window cannot be hidden on demand without the OS's help.
- *  8. The tree differs from native -> [tree-dump]: rune-hello-solid (scene off, scene on, after the toggle) and stress-daw (frame
+ *  8. The tree differs from native -> [tree-dump]: hello-solid (scene off, scene on, after the toggle) and stress-daw (frame
  *     0, both variants) equal the native --tree dumps with the ids removed. Runs when the native executables are built.
  *  9. The picture differs from native -> [png-diff]: the frame the engine drew (its render target copied to a buffer and mapped, never the canvas) is compared with the native --snap PNG and the
  *     differing pixels are reported to artifacts/e2e/wasm/report.json. It never gates: Dawn's D3D11 and Chromium's D3D12 pass
@@ -62,7 +62,7 @@ const TIMEOUT_MS = 240_000;
 const ARTIFACT_DIR = join("artifacts", "e2e", "wasm");
 const GPU = Bun.env["SCX_WASM_GPU"] !== "0";
 const BUILT = existsSync(join("build", "wasm-release", "bin", "scx.wasm"));
-const NATIVE = existsSync(binary("scx-rune-hello-solid")) && existsSync(binary("scx-stress-daw")) && existsSync(binary("scx-paint-lab"));
+const NATIVE = existsSync(binary("scx-hello-solid")) && existsSync(binary("scx-stress-daw")) && existsSync(binary("scx-paint-lab"));
 
 /** The native run that the browser picture is compared with. Empty: the default backend. */
 const NATIVE_ENVIRONMENT: Readonly<Record<string, string>> = {};
@@ -150,18 +150,17 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     return { width: shot.width, height: shot.height, rgba: new Uint8Array(Buffer.from(shot.rgba, "base64")) };
   }
 
-  async function native(name: string, args: readonly string[]): Promise<{ readonly png: string; readonly tree: string; readonly afterTree: string }> {
+  async function native(name: string, args: readonly string[]): Promise<{ readonly png: string; readonly tree: string }> {
     const stem = join(ARTIFACT_DIR, `native-${name}`);
     const png = `${stem}.png`;
     const tree = `${stem}.tree.json`;
-    const afterTree = `${stem}-after.tree.json`;
-    const executable = name.startsWith("stress") ? "scx-stress-daw" : "scx-rune-hello-solid";
+    const executable = name.startsWith("stress") ? "scx-stress-daw" : "scx-hello-solid";
     const flags = name.startsWith("stress") ? ["--bundle", join(ARTIFACT_DIR, "stress-daw.js")] : [];
-    const run = await runExecutable(executable, [...flags, ...args, "--snap", png, "--tree", tree, ...(name.startsWith("stress") ? [] : ["--after-tree", afterTree, "--after-snap", `${stem}-after.png`])]);
+    const run = await runExecutable(executable, [...flags, ...args, "--snap", png, "--tree", tree, ]);
 
     expect(run.code, run.stderr).toBe(0);
 
-    return { png, tree, afterTree };
+    return { png, tree };
   }
 
   function recordDiff(name: string, ours: Snapshot, theirs: string): void {
@@ -191,7 +190,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
   test("[payload] the module and scripts are held under the Phase 2 size", async () => {
     await origin();
-    const files = ["scx.wasm", "scx.js", "main.js", "runtime.js", "apps/stress-daw.js", "apps/rune-hello-solid.js"];
+    const files = ["scx.wasm", "scx.js", "main.js", "runtime.js", "apps/stress-daw.js", "apps/hello-solid.js"];
     const sizes: Record<string, { raw: number; gzip: number; brotli: number }> = {};
 
     for (const file of files) {
@@ -231,8 +230,8 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
     test("[memory-growth] after the memory grows, the app still applies, lays out and draws the same tree", async () => {
       await origin();
-      const grown = await runInBun("rune-hello-solid", `?scene=off&${HELLO}`, 1, true);
-      const { page, message } = await tab(await shared(), `rune-hello-solid.html?scene=off&gpu=0&${HELLO}`);
+      const grown = await runInBun("hello-solid", `?scene=off&${HELLO}`, 1, true);
+      const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&gpu=0&${HELLO}`);
 
       try {
         expect(message).toBe("ok");
@@ -250,7 +249,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
     test("[memory-growth] after the memory grows, a tap still reaches the handler, and hitTest and measure still answer", async () => {
       await origin();
-      const { page, message } = await tab(await shared(), `rune-hello-solid.html?scene=off&gpu=0&${HELLO}`);
+      const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&gpu=0&${HELLO}`);
 
       try {
         expect(message).toBe("ok");
@@ -274,7 +273,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     }, TIMEOUT_MS);
 
     test("[no-webgpu] a browser without navigator.gpu gets a message that names it", async () => {
-      const { page, message } = await tab(await shared(), "rune-hello-solid.html", async (blank) => {
+      const { page, message } = await tab(await shared(), "hello-solid.html", async (blank) => {
         await blank.send("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(Navigator.prototype, 'gpu', { get() { return undefined; } });" });
       });
 
@@ -283,7 +282,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     }, TIMEOUT_MS);
 
     test("[font-missing] a font that does not load is named in the error", async () => {
-      const { page, message } = await tab(await shared(), "rune-hello-solid.html?gpu=0", async (blank) => {
+      const { page, message } = await tab(await shared(), "hello-solid.html?gpu=0", async (blank) => {
         await blank.send("Network.enable");
         await blank.send("Network.setBlockedURLs", { urls: ["*Inter-SemiBold.ttf"] });
       });
@@ -295,7 +294,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
   describe.skipIf(!GPU)("on the GPU", () => {
     test("[device-order] the adapter is hardware and the device was made before the module", async () => {
-      const { page, message } = await tab(await shared(), "rune-hello-solid.html?scene=off");
+      const { page, message } = await tab(await shared(), "hello-solid.html?scene=off");
 
       try {
         expect(message).toBe("ok");
@@ -313,7 +312,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
     test("[software-refused] a software adapter is refused", async () => {
       const launched = await browser(["--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader"]);
-      const { page, message } = await tab(launched, "rune-hello-solid.html?scene=off");
+      const { page, message } = await tab(launched, "hello-solid.html?scene=off");
 
       page.close();
       console.log(`[software-refused] ${message}`);
@@ -327,7 +326,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
       try {
         await page.send("Emulation.setDeviceMetricsOverride", { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
-        await page.send("Page.navigate", { url: `${await origin()}/rune-hello-solid.html?scene=off` });
+        await page.send("Page.navigate", { url: `${await origin()}/hello-solid.html?scene=off` });
         expect(await ready(page)).toBe("ok");
         const info = await page.json<BootInfo>("scxPage.info()");
 
@@ -340,7 +339,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     }, TIMEOUT_MS);
 
     test("[gpu-error] drawing both apps raises no GPU error", async () => {
-      for (const path of ["rune-hello-solid.html?scene=on", "stress-daw.html?meters=live", "paint-lab.html?scene=combined&width=320&height=240"]) {
+      for (const path of ["hello-solid.html?scene=on", "stress-daw.html?meters=live", "paint-lab.html?scene=combined&width=320&height=240"]) {
         const { page, message } = await tab(await shared(), path);
 
         try {
@@ -376,7 +375,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     }, TIMEOUT_MS);
 
     test("[canvas-readback] the canvas readback is compared with the engine's own frame and the gap is reported", async () => {
-      const { page, message } = await tab(await shared(), `rune-hello-solid.html?scene=off&${HELLO}`);
+      const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&${HELLO}`);
 
       try {
         expect(message).toBe("ok");
@@ -395,7 +394,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     }, TIMEOUT_MS);
 
     test("[memory-growth] on the GPU path the module grows, then draws the same tree", async () => {
-      const { page, message } = await tab(await shared(), `rune-hello-solid.html?scene=off&${HELLO}`);
+      const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&${HELLO}`);
 
       try {
         expect(message).toBe("ok");
@@ -414,9 +413,9 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
   describe.skipIf(!GPU || !NATIVE)("against the native executables", () => {
     for (const scene of ["off", "on"] as const) {
-      test(`[tree-dump] [png-diff] rune-hello-solid scene ${scene}: the tree equals native's and the picture is reported`, async () => {
+      test(`[tree-dump] [png-diff] hello-solid scene ${scene}: the tree equals native's and the picture is reported`, async () => {
         const theirs = await native(`hello-${scene}`, ["--scene", scene, "--scale", "1"]);
-        const ours = await snapshot(`rune-hello-solid.html?scene=${scene}&${HELLO}`, scene === "off");
+        const ours = await snapshot(`hello-solid.html?scene=${scene}&${HELLO}`, scene === "off");
 
         expect(withoutIds(ours.tree)).toBe(withoutIds(readText(theirs.tree)));
         recordDiff(`hello-${scene}`, ours, theirs.png);

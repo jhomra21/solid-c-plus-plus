@@ -10,13 +10,22 @@
         "@babel/core": "7.29.19",
         "@babel/preset-typescript": "7.29.17",
         "@oxlint/plugins": "1.97.0",
+        "@scx/primitives": "workspace:*",
         "@scx/solid": "workspace:*",
+        "@scx/tokens": "workspace:*",
         "@types/babel__core": "7.20.5",
         "@types/bun": "1.4.5",
         "ajv": "8.20.0",
         "babel-preset-solid": "2.0.0-rc.2",
         "oxlint": "1.97.0",
         "typescript": "7.0.2",
+      },
+    },
+    "packages/primitives": {
+      "name": "@scx/primitives",
+      "version": "0.0.0",
+      "dependencies": {
+        "@scx/solid": "workspace:*",
       },
     },
     "packages/solid": {
@@ -26,6 +35,10 @@
         "@solidjs/universal": "2.0.5",
         "solid-js": "2.0.5",
       },
+    },
+    "packages/tokens": {
+      "name": "@scx/tokens",
+      "version": "0.0.0",
     },
   },
   "packages": {
@@ -161,7 +174,11 @@
 
     "@oxlint/plugins": ["@oxlint/plugins@1.97.0", "", {}, "sha512-8gNwgIg89/v9asupdwKOOapwDbDBDsLO9h9YYGCbg7oUe6UECENHST/4r92L5kwOOR+y853P2SI190gWru4K4g=="],
 
+    "@scx/primitives": ["@scx/primitives@workspace:packages/primitives"],
+
     "@scx/solid": ["@scx/solid@workspace:packages/solid"],
+
+    "@scx/tokens": ["@scx/tokens@workspace:packages/tokens"],
 
     "@solidjs/signals": ["@solidjs/signals@2.0.5", "", {}, "sha512-oiqlo1pQYs6YjXqmdHv7Iw8K8LPUeez0JHrLCViZg7JfPGyF+0yTjPLoI9tsW6GIla6dPwFuVX+1ChSWpuGugQ=="],
 

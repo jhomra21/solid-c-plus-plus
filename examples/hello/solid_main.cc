@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "scx/core/tokens.h"
 #include "scx/js_app.h"
 
 // Rune's hello opens a 420x400 window although its AppSpec says 320x200: winit clamps the inner
@@ -14,11 +15,11 @@ int main(int argc, char** argv) {
   try {
     return scx::run(
         scx::JsAppSpec{
-            .name = "scx-rune-hello-solid",
-            .title = "scx rune-hello-solid",
+            .name = "scx-hello-solid",
+            .title = "scx hello solid",
             .snap_size = {.width = 320, .height = 200},
             .window_size = scx::LogicalSize{.width = 420, .height = 400},
-            .background = scx::unpack_rgba8(0x121314ff),
+            .background = scx::tok::kDark.bg,
             .fonts = {{.file = "Inter-SemiBold.ttf", .weight = 600}},
             .bundle = SCX_DEFAULT_BUNDLE_PATH,
             // The same op buffer sizes as the C++ twin, so the benchmark compares like with like.
@@ -31,7 +32,6 @@ int main(int argc, char** argv) {
                       {"on", scx::js::Value::number(scene == "on" ? 1 : 0)},
                   };
                 },
-            .update_function = "scxApp.toggle",
         },
         argc, argv);
   } catch (const std::exception& error) {

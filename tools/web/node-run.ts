@@ -30,6 +30,20 @@ async function settle(): Promise<void> {
   for (let round = 0; round < SETTLE_ROUNDS; round += 1) await Promise.resolve();
 }
 
+type KeyedNode = { readonly id: number; readonly key?: string | null; readonly children?: readonly KeyedNode[] };
+
+function centreOfKey(engine: WasmEngine, key: string) {
+  // SAFETY: dump() is tree::dump_json, whose nodes have these fields.
+  const root = JSON.parse(engine.dump()) as KeyedNode;
+  const find = (node: KeyedNode): KeyedNode | undefined => (node.key === key ? node : node.children?.map(find).find((found) => found !== undefined));
+  const id = find(root)?.id;
+  const rect = id === undefined ? undefined : engine.measureRect(id);
+
+  if (rect === undefined) throw new Error(`no element has the key "${key}"`);
+
+  return { x: (rect[0] ?? 0) + (rect[2] ?? 0) / 2, y: (rect[1] ?? 0) + (rect[3] ?? 0) / 2 };
+}
+
 export async function runInBun(name: AppName, search: string, scale: number, toggle: boolean): Promise<NodeRun> {
   const settings = parseSettings(name, search);
   const config = appConfig(name);
@@ -52,8 +66,11 @@ export async function runInBun(name: AppName, search: string, scale: number, tog
   let afterTree = tree;
 
   if (toggle) {
-    // SAFETY: the rune-hello-solid bundle sets scxApp with toggle() (examples/rune-hello-solid/app.tsx).
-    (globalThis as { scxApp?: { toggle(): void } }).scxApp?.toggle();
+    // A tap on the centre of the switch, as the page's toggle() does.
+    const centre = centreOfKey(engine, "switch");
+
+    engine.tap(centre.x, centre.y, 0);
+    engine.dispatchEvents();
     await settle();
     engine.apply();
     engine.layout();

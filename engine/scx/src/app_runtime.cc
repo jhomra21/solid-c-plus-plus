@@ -8,23 +8,6 @@
 
 namespace scx::detail {
 
-namespace {
-
-std::string batch_ops(const tree::ApplyStats& stats) {
-  std::string out;
-
-  for (const tree::OpInfo& info : tree::kOpInfos) {
-    const std::uint32_t count = stats.by_opcode.at(static_cast<std::size_t>(info.opcode));
-
-    if (count == 0) continue;
-    out += std::format("{}{}:{}", out.empty() ? "" : ",", tree::json_string(info.name), count);
-  }
-
-  return out;
-}
-
-}  // namespace
-
 Runtime::Runtime(tree::Document* document, AppInstance* app, const Clock* clock,
                  VirtualClock* virtual_clock, TraceWriter* trace)
     : document_(document),

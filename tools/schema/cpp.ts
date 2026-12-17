@@ -16,7 +16,7 @@ function constant(type: string, name: string, value: string): string {
   return "inline constexpr " + type + " " + name + " = " + value + ";";
 }
 
-function floatLiteral(value: number): string {
+export function floatLiteral(value: number): string {
   const text = Number.isInteger(value) ? value.toFixed(1) : String(value);
 
   return text + "F";

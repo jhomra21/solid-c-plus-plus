@@ -1,0 +1,503 @@
+{
+  "schema": 1,
+  "doc": "Style shorthands (D-61 Q4). Each entry is a C++ builder method (snake_case) and a TS style key (camelCase) that expand to schema props where the style is written; the decoder sees only the props. A param is f32, color, an enum of props.json, or a record below. A set is [prop, source]: a number, an enum value name, or $param / $param.field. The last write of a prop wins, and a write removes the earlier ones of its group. The example is the argument a lab builds the shorthand with: a tuple for several params, the bare value for one, true for none.",
+  "records": {
+    "type_style": {
+      "cpp": "tok::TypeStyle",
+      "header": "scx/core/tokens.h",
+      "doc": "A text style: size and weight in points, line height in points. The tokens of @scx/tokens are values of it.",
+      "fields": [
+        {
+          "name": "size",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        },
+        {
+          "name": "line_height",
+          "type": "f32"
+        }
+      ]
+    }
+  },
+  "shorthands": [
+    {
+      "name": "size",
+      "doc": "Width and height in points.",
+      "params": [
+        {
+          "name": "width",
+          "type": "f32"
+        },
+        {
+          "name": "height",
+          "type": "f32"
+        }
+      ],
+      "sets": [
+        [
+          "width",
+          "$width"
+        ],
+        [
+          "height",
+          "$height"
+        ]
+      ],
+      "example": [
+        38,
+        22
+      ]
+    },
+    {
+      "name": "w_full",
+      "doc": "Fills the parent's width.",
+      "params": [],
+      "sets": [
+        [
+          "width_percent",
+          100
+        ]
+      ],
+      "example": true
+    },
+    {
+      "name": "h_full",
+      "doc": "Fills the parent's height.",
+      "params": [],
+      "sets": [
+        [
+          "height_percent",
+          100
+        ]
+      ],
+      "example": true
+    },
+    {
+      "name": "radii",
+      "doc": "Per-corner radii, top left first and clockwise; each overrides radius for its corner.",
+      "params": [
+        {
+          "name": "top_left",
+          "type": "f32"
+        },
+        {
+          "name": "top_right",
+          "type": "f32"
+        },
+        {
+          "name": "bottom_right",
+          "type": "f32"
+        },
+        {
+          "name": "bottom_left",
+          "type": "f32"
+        }
+      ],
+      "sets": [
+        [
+          "radius_top_left",
+          "$top_left"
+        ],
+        [
+          "radius_top_right",
+          "$top_right"
+        ],
+        [
+          "radius_bottom_right",
+          "$bottom_right"
+        ],
+        [
+          "radius_bottom_left",
+          "$bottom_left"
+        ]
+      ],
+      "example": [
+        20,
+        4,
+        20,
+        4
+      ]
+    },
+    {
+      "name": "border",
+      "doc": "A border drawn inside the box edge: width in points and color.",
+      "params": [
+        {
+          "name": "width",
+          "type": "f32"
+        },
+        {
+          "name": "color",
+          "type": "color"
+        }
+      ],
+      "sets": [
+        [
+          "border_width",
+          "$width"
+        ],
+        [
+          "border_color",
+          "$color"
+        ]
+      ],
+      "example": [
+        3,
+        "#ff0000ff"
+      ]
+    },
+    {
+      "name": "gradient",
+      "doc": "Turns fill into a two-stop linear gradient from fill to `to`. Degrees: 0 up, 90 right, 180 down. Stops are 0 to 1 along the gradient line; outside them the end colors hold.",
+      "params": [
+        {
+          "name": "to",
+          "type": "color"
+        },
+        {
+          "name": "angle",
+          "type": "f32",
+          "default": 180
+        },
+        {
+          "name": "from_stop",
+          "type": "f32",
+          "default": 0
+        },
+        {
+          "name": "to_stop",
+          "type": "f32",
+          "default": 1
+        }
+      ],
+      "sets": [
+        [
+          "gradient_to",
+          "$to"
+        ],
+        [
+          "gradient_angle",
+          "$angle"
+        ],
+        [
+          "gradient_from_stop",
+          "$from_stop"
+        ],
+        [
+          "gradient_to_stop",
+          "$to_stop"
+        ]
+      ],
+      "example": [
+        "#0000ffff",
+        90,
+        0.25,
+        0.75
+      ]
+    },
+    {
+      "name": "shadow",
+      "doc": "A shadow under the box: offset, blur (CSS blur radius), spread and color.",
+      "params": [
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "blur",
+          "type": "f32"
+        },
+        {
+          "name": "spread",
+          "type": "f32"
+        },
+        {
+          "name": "color",
+          "type": "color"
+        }
+      ],
+      "sets": [
+        [
+          "shadow_x",
+          "$x"
+        ],
+        [
+          "shadow_y",
+          "$y"
+        ],
+        [
+          "shadow_blur",
+          "$blur"
+        ],
+        [
+          "shadow_spread",
+          "$spread"
+        ],
+        [
+          "shadow_color",
+          "$color"
+        ]
+      ],
+      "example": [
+        2,
+        4,
+        8,
+        1,
+        "#000000b3"
+      ]
+    },
+    {
+      "name": "translate",
+      "doc": "Shifts the node and its subtree for paint and hit-testing, in points; layout is unchanged.",
+      "params": [
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        }
+      ],
+      "sets": [
+        [
+          "translate_x",
+          "$x"
+        ],
+        [
+          "translate_y",
+          "$y"
+        ]
+      ],
+      "example": [
+        6,
+        -4
+      ]
+    },
+    {
+      "name": "scale_xy",
+      "doc": "Scales the node and its subtree about the origin, per axis.",
+      "params": [
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        }
+      ],
+      "sets": [
+        [
+          "scale_x",
+          "$x"
+        ],
+        [
+          "scale_y",
+          "$y"
+        ]
+      ],
+      "example": [
+        -1,
+        0.5
+      ]
+    },
+    {
+      "name": "origin",
+      "doc": "The fixed point of the scale, as fractions of the box (default 0.5, 0.5).",
+      "params": [
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        }
+      ],
+      "sets": [
+        [
+          "origin_x",
+          "$x"
+        ],
+        [
+          "origin_y",
+          "$y"
+        ]
+      ],
+      "example": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "grow",
+      "doc": "Flex grow factor.",
+      "params": [
+        {
+          "name": "value",
+          "type": "f32"
+        }
+      ],
+      "sets": [
+        [
+          "flex_grow",
+          "$value"
+        ]
+      ],
+      "example": 2
+    },
+    {
+      "name": "align",
+      "doc": "Cross-axis alignment of the children.",
+      "params": [
+        {
+          "name": "value",
+          "type": "align_items"
+        }
+      ],
+      "sets": [
+        [
+          "align_items",
+          "$value"
+        ]
+      ],
+      "example": "flex_end"
+    },
+    {
+      "name": "justify",
+      "doc": "Main-axis distribution of the children.",
+      "params": [
+        {
+          "name": "value",
+          "type": "justify_content"
+        }
+      ],
+      "sets": [
+        [
+          "justify_content",
+          "$value"
+        ]
+      ],
+      "example": "space_between"
+    },
+    {
+      "name": "direction",
+      "doc": "The direction the children are laid out in.",
+      "params": [
+        {
+          "name": "value",
+          "type": "flex_direction"
+        }
+      ],
+      "sets": [
+        [
+          "flex_direction",
+          "$value"
+        ]
+      ],
+      "example": "row"
+    },
+    {
+      "name": "center",
+      "doc": "Centers the children on both axes.",
+      "params": [],
+      "sets": [
+        [
+          "align_items",
+          "center"
+        ],
+        [
+          "justify_content",
+          "center"
+        ]
+      ],
+      "example": true
+    },
+    {
+      "name": "absolute",
+      "doc": "Positions the element at x, y inside its parent, out of the flow.",
+      "params": [
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        }
+      ],
+      "sets": [
+        [
+          "position_type",
+          "absolute"
+        ],
+        [
+          "left",
+          "$x"
+        ],
+        [
+          "top",
+          "$y"
+        ]
+      ],
+      "example": [
+        18,
+        2
+      ]
+    },
+    {
+      "name": "color",
+      "doc": "The text color.",
+      "params": [
+        {
+          "name": "value",
+          "type": "color"
+        }
+      ],
+      "sets": [
+        [
+          "text_color",
+          "$value"
+        ]
+      ],
+      "example": "#eff0f2ff"
+    },
+    {
+      "name": "font",
+      "doc": "A text style: size, weight and line height (a token from @scx/tokens).",
+      "params": [
+        {
+          "name": "style",
+          "type": "type_style"
+        }
+      ],
+      "sets": [
+        [
+          "font_size",
+          "$style.size"
+        ],
+        [
+          "font_weight",
+          "$style.weight"
+        ],
+        [
+          "line_height",
+          "$style.line_height"
+        ]
+      ],
+      "example": {
+        "size": 13,
+        "weight": 600,
+        "lineHeight": 16.25
+      }
+    }
+  ]
+}

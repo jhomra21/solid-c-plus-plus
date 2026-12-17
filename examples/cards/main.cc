@@ -8,7 +8,7 @@ namespace {
 
 /**
  * The scene of M2's hello-tree, on scx::run: a header bar, a row of three cards (different fills
- * and radii, each with a label) and a badge laid over the first card. hello-solid is its Solid
+ * and radii, each with a label) and a badge laid over the first card. cards-solid is its Solid
  * twin (the keys, sizes and colors are the same, so the two trees compare node for node), and
  * tools/e2e/cards.test.ts holds the hand-computed layout, the pixel probes and the chunked op
  * buffer check that hello-tree's test had.

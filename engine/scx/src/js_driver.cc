@@ -9,6 +9,7 @@
 #include "scx/js_app.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/pointer_router.h"
+#include "scx/tree/reason.h"
 #include "trace.h"
 
 namespace scx::detail {
@@ -69,7 +70,7 @@ class JsDriver final : public Driver {
 
   Outcome settle() override {
     dispatch_pending();
-    app_->pump();
+    trace_batch(app_->pump());
 
     return {};
   }
@@ -149,6 +150,17 @@ class JsDriver final : public Driver {
     trace(
         std::format(R"({{"type":"input","t":{},"kind":"{}","x":{},"y":{},"hit":{},"records":{}}})",
                     input.time_ms, kind, input.x, input.y, hit, routed.records));
+  }
+
+  /** One `batch` line, as the C++ reconciler's: what JS wrote since the last one, when it wrote
+   * anything. */
+  void trace_batch(const tree::ApplyResult& batch) const {
+    if (trace_ == nullptr || batch.stats.ops == 0) return;
+
+    trace(std::format(
+        R"({{"type":"batch","t":{},"status":"{}","frame_seq":{},"total":{},"ops":{{{}}},"reason":"{}"}})",
+        now_ms(), batch.status == tree::ApplyStatus::kApplied ? "applied" : "refused",
+        batch.frame_seq, batch.stats.ops, batch_ops(batch.stats), tree::reason_name(batch.reason)));
   }
 
   /** Traces the waiting records, then runs the one JS dispatch they get. */

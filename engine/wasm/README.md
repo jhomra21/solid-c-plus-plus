@@ -18,12 +18,12 @@ Commands (Windows or any host with the pinned tools):
 bun run configure wasm-release     # installs the pinned emsdk into build/emsdk on first use
 bun run build wasm-release         # build/wasm-release/bin/scx.js and scx.wasm
 bun run web:build                  # build/web: scx.js, scx.wasm, runtime, apps, pages, fonts
-bun run web:serve                  # http://127.0.0.1:8080/rune-hello-solid.html and stress-daw.html?meters=signals|live
+bun run web:serve                  # http://127.0.0.1:8080/hello-solid.html and stress-daw.html?meters=signals|live
 bun run web:measure                # headed Chromium, stress-daw, both variants, 300 warm-up + 2,000 frames
 bun test tools/e2e/wasm.test.ts    # SCX_WASM_GPU=0 runs only the cases that need no GPU
 ```
 
-Page URL settings: `scene=on` (rune-hello-solid), `meters=live` (stress-daw), `labels=0`, `seed=N`, `width`, `height`, `scale` (device pixels
+Page URL settings: `scene=on` (hello-solid), `meters=live` (stress-daw), `labels=0`, `seed=N`, `width`, `height`, `scale` (device pixels
 per logical point; default is devicePixelRatio), `gpu=0` (layout and tree only), `software=1` (allow a software adapter; never use it for numbers).
 
 ## How it fits together
@@ -73,18 +73,18 @@ Each item names its E2E case in `tools/e2e/wasm.test.ts` or says why none exists
 8. **Emscripten or emdawnwebgpu differs from native Dawn.** One Dawn release for both (**[pin-match]** reads `deps.lock.json`); the same C++ sources compile for both,
    so a removed or renamed `webgpu.h` symbol is a build error, not a runtime surprise. Whether Chrome's built-in Dawn matches the release (it does
    not: Chrome 159 ships its own) cannot be pinned; the PNG comparison below is the check that matters.
-9. **The tree differs from native.** **[tree-dump]**: rune-hello-solid scene off, on and after the toggle, and stress-daw frame 0 (both variants)
+9. **The tree differs from native.** **[tree-dump]**: hello-solid scene off, on and after the toggle, and stress-daw frame 0 (both variants)
    equal the native `--tree` dumps with node ids removed. **[no-gpu-tree]**: Bun and the browser build the same stress-daw tree with no GPU.
-10. **The picture differs from native.** **[png-diff]** compares the frame the engine drew with the native `--snap` PNG and reports the differing pixels and the percentage to `artifacts/e2e/wasm/report.json`; it never fails the run (target 0.5% or less). The frame is read from the engine's own render target, not from the canvas (item 16). Last run, Helium 159.0.8154.58: 0 of 64,000 pixels differ for each of the three rune-hello-solid pictures and 0 of 1,296,000 for stress-daw in both variants (largest channel difference 0/255).
+10. **The picture differs from native.** **[png-diff]** compares the frame the engine drew with the native `--snap` PNG and reports the differing pixels and the percentage to `artifacts/e2e/wasm/report.json`; it never fails the run (target 0.5% or less). The frame is read from the engine's own render target, not from the canvas (item 16). Last run, Helium 159.0.8154.58: 0 of 64,000 pixels differ for each of the three hello-solid pictures and 0 of 1,296,000 for stress-daw in both variants (largest channel difference 0/255).
 11. **Adapter and device creation are asynchronous.** The page awaits them before the module exists; a null device would fail the boot. **[device-order]**.
 12. **A WGSL shader fails to compile in the browser's compiler (Tint in Chrome).** The page records the first uncaptured error and device loss;
     the harness fails a run that has one. **[gpu-error]** draws both apps. A shader error that the browser reports only as a console warning
     would show as a blank picture and a **[png-diff]** failure.
 13. **The payload grows.** **[payload]** measures raw, gzip and brotli for the module and scripts and holds the brotli total under 3 MB (Phase 2).
 14. **A refused batch is ignored.** `apply()` keeps the first refusal; the harness and **[gpu-error]** fail on it.
-15. **Layout needs a frame the page did not draw.** `measure` applies and lays out first, as the native bridge does (covered by the equal rune-hello-solid trees; the page has no measure call of its own).
+15. **Layout needs a frame the page did not draw.** `measure` applies and lays out first, as the native bridge does (covered by the equal hello-solid trees; the page has no measure call of its own).
 
-16. **The canvas readback is not the frame.** Helium adds anti-fingerprinting noise to `toDataURL` and `getImageData`: reading the canvas of the same frame differs from the engine's own frame in 16,707 of 64,000 pixels (rune-hello-solid, largest step 2/255), while the render-target readback is exact. So **[png-diff]** never reads the canvas. The engine copies the surface texture (it has `CopySrc`) to a buffer in the frame's own command buffer, starts `mapAsync`, and the page takes the bytes after it returns to the event loop (`Renderer::defer_capture`, `take_capture`; the web cannot block on a mapping, native still does). **[canvas-readback]** measures the gap and reports it, and never gates it, because other browsers do not add noise.
+16. **The canvas readback is not the frame.** Helium adds anti-fingerprinting noise to `toDataURL` and `getImageData`: reading the canvas of the same frame differs from the engine's own frame in 16,707 of 64,000 pixels (hello-solid, largest step 2/255), while the render-target readback is exact. So **[png-diff]** never reads the canvas. The engine copies the surface texture (it has `CopySrc`) to a buffer in the frame's own command buffer, starts `mapAsync`, and the page takes the bytes after it returns to the event loop (`Renderer::defer_capture`, `take_capture`; the web cannot block on a mapping, native still does). **[canvas-readback]** measures the gap and reports it, and never gates it, because other browsers do not add noise.
 
 Not covered, and why: Safari, Firefox and Chrome on macOS or Linux (not installed or not run here); a hidden tab (see 7); real display
 refresh (the rAF cadence is measured and printed, the monitor is not queried); Google Chrome stable itself (not installed here). Every number in this file comes from Helium 0.23.1.1 (Chromium 159.0.8154.58) on an RTX 5070 Ti, headed, and it shares Chromium 159's WebGPU implementation.

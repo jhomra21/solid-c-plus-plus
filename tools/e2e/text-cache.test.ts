@@ -1,5 +1,5 @@
 /**
- * End-to-end test of the shaped-line cache and the per-node culling (D-46), on scx-hello-solid with small fixture scenes
+ * End-to-end test of the shaped-line cache and the per-node culling (D-46), on scx-cards-solid with small fixture scenes
  * (tools/e2e/fixtures/text-cache) and on the stress scene (tools/e2e/stress-daw.test.ts has the rest).
  *
  * Ways this can fail, written before the code, and the check that catches each. The numbers are the failure list in
@@ -34,7 +34,7 @@ import type { Image } from "./png.ts";
 const TIMEOUT_MS = 90_000;
 const ARTIFACT_DIR = join("artifacts", "e2e", "text-cache");
 const FIXTURES = join("tools", "e2e", "fixtures", "text-cache");
-const EXECUTABLE = "scx-hello-solid";
+const EXECUTABLE = "scx-cards-solid";
 const SIZE = "320x200";
 const BACKGROUND = [0x16, 0x18, 0x1d, 255] as const;
 const SMALL_ATLAS = 86;
@@ -64,7 +64,7 @@ async function hello(name: string, args: readonly string[], environment: Readonl
   expect(result.code, result.stderr).toBe(0);
   expect(result.stderr).not.toContain("GPU error");
   expect(result.stderr).not.toContain("atlas is full");
-  // SAFETY: scx-hello-solid prints one {"type":"paint",...} line per captured frame (examples/hello-solid/solid_app.cc, print_paint).
+  // SAFETY: scx-cards-solid prints one {"type":"paint",...} line per captured frame (examples/cards-solid/solid_app.cc, print_paint).
   const paints = result.stdout.split(/\r?\n/u).filter((line) => line.startsWith('{"type":"paint"')).map((line) => JSON.parse(line) as Paint);
 
   return { stdout: result.stdout, paints };

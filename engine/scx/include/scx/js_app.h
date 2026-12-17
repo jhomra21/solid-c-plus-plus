@@ -79,7 +79,7 @@ struct JsAppOptions {
   std::size_t string_bytes = tree::kDefaultStringBytes;
   /** Launch options JS reads from `globalThis.scxLaunch`: strings and numbers. */
   std::vector<std::pair<std::string, js::Value>> launch;
-  /** Printed before every message the app writes to stderr, such as "scx-hello-solid". */
+  /** Printed before every message the app writes to stderr, such as "scx-cards-solid". */
   std::string name;
   /**
    * The dev watchdog's limit in milliseconds (D-61 Q2): one entry into JS that runs longer is
@@ -131,7 +131,7 @@ class JsApp {
   void call(std::string_view path);
 
   /** The start of a frame: Solid's flush, the microtask drain, the batch applied. */
-  void pump();
+  tree::ApplyResult pump();
 
   /** The event buffer pointer input is routed into. */
   tree::EventBuffer& events() { return session_->events(); }

@@ -10,7 +10,7 @@ import type { Capture } from "./wasm-host.ts";
 
 /**
  * The page's side of the engine: boots the module, installs the Host, loads the app bundle, and runs frames the way the
- * native examples do (examples/rune-hello-solid/app.cc, examples/stress-daw/stress.cc), but from requestAnimationFrame.
+ * native examples do (examples/hello-solid/app.cc, examples/stress-daw/stress.cc), but from requestAnimationFrame.
  */
 
 const MAX_SETTLE_ROUNDS = 6;
@@ -242,13 +242,11 @@ export class Page {
     return this.engine.hitTest(x, y);
   }
 
-  /** The app's reactive update (rune-hello-solid): scxApp.toggle(), as the native host calls it between two frames. */
-  toggle(): void {
-    // SAFETY: the rune-hello-solid bundle sets scxApp with toggle() (examples/rune-hello-solid/app.tsx).
-    const app = (globalThis as { scxApp?: { toggle(): void } }).scxApp;
+  /** Flips the hello switch the way a user does: a tap on its centre, dispatched and applied, not drawn. The app has no scxApp. */
+  async toggle(): Promise<void> {
+    const tapped = await this.tapKeyNoDraw("switch");
 
-    if (app === undefined) throw new Error("the bundle did not define scxApp");
-    app.toggle();
+    if (tapped.error !== "") throw new Error(tapped.error);
   }
 
   /**

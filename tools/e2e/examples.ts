@@ -8,7 +8,7 @@ import type { Backend } from "./js.ts";
 
 import type { Image } from "./png.ts";
 
-/** Helpers shared by the hello-solid and rune-hello-solid E2E tests: run an example, compare images and trees. */
+/** Helpers shared by the cards-solid and hello-solid E2E tests: run an example, compare images and trees. */
 
 export type Run = { readonly code: number; readonly stdout: string; readonly stderr: string };
 
