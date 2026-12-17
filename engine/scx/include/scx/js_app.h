@@ -1,0 +1,180 @@
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "scx/core/clock.h"
+#include "scx/core/color.h"
+#include "scx/js/runtime.h"
+#include "scx/js_host/session.h"
+#include "scx/scx.h"
+#include "scx/tree/document.h"
+
+namespace scx {
+
+/**
+ * What a JS app is, for `scx::run(JsAppSpec, argc, argv)`: the counterpart of AppSpec<State> for an
+ * app whose tree comes from a JS bundle (D-61). Fill the fields, hand it to run(), and the runner
+ * gives the app every flag the C++ apps have (--snap, --tree, --hit, --script, --trace, --at,
+ * --bench, a window with the GPU started first), plus the JS ones in engine/scx/README.md.
+ */
+struct JsAppSpec {
+  std::string name;
+  /** The window title. Default: the name. */
+  std::string title;
+  /** The size --snap renders at, and the window's size when window_size is not set. */
+  LogicalSize snap_size{.width = 800, .height = 500};
+  std::optional<LogicalSize> window_size;
+  Color background;
+  std::vector<FontEntry> fonts;
+  /** Side of the glyph atlas in pixels (--atlas-side overrides it). */
+  std::uint32_t atlas_side = 512;
+  /** The app script that sits next to the executable; --bundle overrides it. Empty: --bundle is
+   * required. */
+  std::filesystem::path bundle;
+  /** The op buffer's size in words and the string area's size in bytes. Zero: the engine's default.
+   */
+  std::size_t op_words = 0;
+  std::size_t string_bytes = 0;
+  /** Named scenes (--scene, --list-scenes). The first one is the default. */
+  std::vector<std::string> scenes;
+  /** The values JS reads from `globalThis.scxLaunch`, from the scene's name. Null: none. */
+  std::function<std::vector<std::pair<std::string, js::Value>>(std::string_view scene)> launch;
+  /**
+   * The global function the host calls for the app's reactive update, a dotted path such as
+   * "scxApp.toggle" (--after-snap, --update-after-ms, --update-after-frames, --bench-updates).
+   * Empty: the app has none, and those flags are refused.
+   */
+  std::string update_function;
+};
+
+/** Runs a JS app the way its flags say (engine/scx/README.md). Returns the process exit code. */
+int run(const JsAppSpec& spec, int argc, char** argv);
+
+/** One benchmarked frame: the part spent in the JS engine, and the whole frame. */
+struct JsBenchFrame {
+  std::int64_t js_ns = 0;
+  std::int64_t frame_ns = 0;
+};
+
+/** The frames as one JSON line:
+ * {"type":"bench","backend":..,"version":..,"updates":N,"jsNs":[..],"frameNs":[..]}. */
+std::string bench_json(std::span<const JsBenchFrame> frames);
+
+struct JsAppOptions {
+  /** The app script made by `packages/solid/bundle.ts --app`; it expects the shared runtime layer
+   * first. */
+  std::filesystem::path bundle;
+  std::size_t op_words = tree::kDefaultOpWords;
+  std::size_t string_bytes = tree::kDefaultStringBytes;
+  /** Launch options JS reads from `globalThis.scxLaunch`: strings and numbers. */
+  std::vector<std::pair<std::string, js::Value>> launch;
+  /** Printed before every message the app writes to stderr, such as "scx-hello-solid". */
+  std::string name;
+  /**
+   * The dev watchdog's limit in milliseconds (D-61 Q2): one entry into JS that runs longer is
+   * ended with an error. Zero: no watchdog. V8 only.
+   */
+  std::size_t watchdog_ms = 0;
+};
+
+/**
+ * A JS app on a Document: a JS runtime (V8 or JavaScriptCore, whichever this build links), the
+ * Host bridge, the timers and the frame order of plan section 4. The window and the font are the
+ * caller's.
+ *
+ * Every problem JS causes (a throw, a rejected promise, a batch the decoder refuses) is printed to
+ * stderr as one JSON line and counted. The tree stays what the last good batch made it, and the
+ * app goes on drawing it. The caller turns error_count() into the exit status.
+ *
+ * Use it from one thread (D-23).
+ */
+class JsApp {
+ public:
+  /**
+   * `document` and `clock` are the caller's and must outlive the app; null makes the app own a
+   * Document of the sizes in `options` and a SystemClock.
+   */
+  static std::expected<std::unique_ptr<JsApp>, std::string> create(
+      JsAppOptions options, tree::Document* document = nullptr, const Clock* clock = nullptr);
+
+  JsApp(const JsApp&) = delete;
+  JsApp& operator=(const JsApp&) = delete;
+  JsApp(JsApp&&) = delete;
+  JsApp& operator=(JsApp&&) = delete;
+  ~JsApp();
+
+  tree::Document& document() { return *document_; }
+
+  /** What JS's requestFrame() calls: the window's invalidate(). */
+  void set_frame_requester(std::function<void()> requester) {
+    frame_requester_ = std::move(requester);
+  }
+  /** What a JS read calls before it looks at the tree: apply, then lay out at the window's size. */
+  void set_layout_sync(std::function<void()> sync) { layout_sync_ = std::move(sync); }
+
+  /** Reads and evaluates the app script, then applies what it committed. False when it cannot be
+   * read. */
+  bool load(std::string& error);
+
+  /** Calls `globalThis.<path>`, a dotted name such as "scxApp.update", then drains and applies. */
+  void call(std::string_view path);
+
+  /** The start of a frame: Solid's flush, the microtask drain, the batch applied. */
+  void pump();
+
+  /** The start of a window frame: runs the timers due now, then pump() when anything wants it. */
+  void frame(Millis now);
+
+  /** Moves a virtual clock to `target`, running timers on the way. The error is one line. */
+  std::expected<void, std::string> advance_virtual(VirtualClock& clock, Millis target);
+
+  /** The earliest due time of a timer. */
+  std::optional<Millis> next_timer() const { return session_->next_timer(); }
+  /** True when JS asked for a frame or the host entered JS since the last pump. */
+  bool frame_wanted() const { return session_->frame_wanted(); }
+
+  /**
+   * Benchmark: calls `path` `count` times, one call per frame, running `draw_frame` after each
+   * call, and returns the JS time and the whole time of every frame. The JS time is the time inside
+   * the engine: the handler, Solid's flush, the microtask drain. Applying the batch is not in it.
+   */
+  std::vector<JsBenchFrame> bench_updates(std::string_view path, std::size_t count,
+                                          const std::function<void()>& draw_frame);
+
+  std::size_t error_count() const;
+
+  /** Time inside the JS engine so far: calls made by call(), scripts, the frame hook, drains. */
+  std::chrono::nanoseconds js_time() const { return session_->js_time() + call_time_; }
+  /** Entries into the JS engine so far; see Session::js_entries(). */
+  std::uint64_t js_entries() const { return session_->js_entries() + call_entries_; }
+
+ private:
+  JsApp(JsAppOptions options, std::unique_ptr<js::Runtime> runtime);
+
+  void print_reports();
+
+  JsAppOptions options_;
+  std::unique_ptr<js::Runtime> runtime_;
+  std::unique_ptr<tree::Document> owned_document_;
+  tree::Document* document_ = nullptr;
+  std::unique_ptr<SystemClock> owned_clock_;
+  std::function<void()> frame_requester_;
+  std::function<void()> layout_sync_;
+  std::unique_ptr<js_host::Session> session_;
+  std::size_t call_errors_ = 0;
+  std::chrono::nanoseconds call_time_{0};
+  std::uint64_t call_entries_ = 0;
+};
+
+}  // namespace scx

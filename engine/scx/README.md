@@ -149,3 +149,28 @@ Written before the code (D-18). Each is a case in `tools/e2e/hello-script.test.t
 | 19 | A refused batch or a failed view during a step | 1 | the step and the reason; `expect_error` turns it into a pass |
 | 20 | `--trace` path that cannot be written | 2 | the path |
 | 21 | `--script` with a windowed-only flag | 2 | both flags |
+
+## JS apps: `scx::run(JsAppSpec, argc, argv)` (Phase 2, M2)
+
+`scx/js_app.h` has the entry point of an app whose UI is a Solid bundle run on the engine's JS runtime. It is the same runner: the same flags, GPU-first start (D-42), frame loop, headless path, `--script`, `--trace`, `--at`, `--hit` and `--bench`, with a JS driver where a C++ app has the reconciler. It replaces `engine/js-app`.
+
+```cpp
+int main(int argc, char** argv) {
+  return scx::run(scx::JsAppSpec{
+      .name = "scx-hello-solid",
+      .snap_size = {.width = 640, .height = 400},
+      .background = scx::rgb(0x16181d),
+      .fonts = {{.file = "Inter-Regular.ttf", .weight = 400}},
+      .bundle = SCX_DEFAULT_BUNDLE_PATH,     // the default for --bundle
+      .update_function = "scxApp.update",     // what --after-*, --update-after-* and --bench-updates call
+  }, argc, argv);
+}
+```
+
+`JsAppSpec::launch(scene)` returns the globals put in `scxLaunch` before the bundle runs. `engine/scx-app` is the generic host: `scx-app --bundle app.js`.
+
+Flags a JS app adds (refused with a one-line message on a C++ app): `--bundle JS`, `--after-snap PNG`, `--after-tree JSON` (call the update function between two frames), `--update-after-ms N`, `--update-after-frames N` (windowed), `--bench-updates N`, `--cull on|off`, `--atlas-side PX`, `--bold-font` and `--dev` (starts the V8 watchdog, 5000 ms; `SCX_WATCHDOG_MS` sets it for any run, 0 turns it off).
+
+Timers (`scx-runtime`) run on the runner's clock: the virtual one in a headless run, so `--at MS` and a script's `wait` run the JS timers due, and the real one in a window, where the earliest due time is the loop's `deadline()`. The frame order is in [engine/runtime/README.md](../runtime/README.md). `--log-frames` of a JS app adds `"jsEntries"` (entries into JS so far) to each line. A JS error is one JSON line on stderr and makes the exit status 1; the tree stays at the last good batch.
+
+`examples/stress-daw` keeps its own `main` (its stall, rescale and `perf.json` options are not runner flags) and builds on `scx::JsApp`, the class `scx::run` uses underneath.

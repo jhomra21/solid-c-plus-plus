@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 
+#include "driver.h"
 #include "scx/core/clock.h"
 #include "scx/scx.h"
 #include "scx/text/font_engine.h"
@@ -16,11 +17,6 @@
 #include "trace.h"
 
 namespace scx::detail {
-
-using Outcome = std::expected<void, std::string>;
-
-/** The most timers one wait, or one `--at`, may run before it is called stuck. */
-inline constexpr int kMaxTimerRuns = 1000;
 
 /**
  * One running app: its state (through AppInstance), the document, the reconciler that keeps the
@@ -33,35 +29,34 @@ inline constexpr int kMaxTimerRuns = 1000;
  * A step that fails (a refused batch, a view that changed state) returns the reason and leaves the
  * document, and the reconciler's picture of it, as the last applied batch left them.
  */
-class Runtime {
+class Runtime : public Driver {
  public:
   Runtime(tree::Document* document, AppInstance* app, const Clock* clock,
           VirtualClock* virtual_clock, TraceWriter* trace);
 
   /** The font and window size layout needs, so a pointer can be hit-tested against fresh rects. */
-  void set_viewport(text::FontEngine* font, float width, float height);
+  void set_viewport(text::FontEngine* font, float width, float height) override;
 
   /** Builds the first tree and runs the app's start function. */
-  Outcome mount();
+  Outcome mount() override;
 
   /** Routes each input, then runs the handlers it caused and, if state changed, one rebuild. */
-  Outcome input(std::span<const tree::PointerInput> inputs);
+  Outcome input(std::span<const tree::PointerInput> inputs) override;
 
   /** Runs the handlers of waiting records and rebuilds if the state changed. */
-  Outcome settle();
+  Outcome settle() override;
 
   /** Runs the timers due by `target` in order, moving a virtual clock to each, then to `target`. */
-  Outcome advance_to(Millis target);
+  Outcome advance_to(Millis target) override;
 
   /** Runs the timers that are due now, and the ones they set, until none is. */
-  Outcome run_until_idle();
+  Outcome run_until_idle() override;
 
-  std::optional<Millis> next_timer() const { return app_->core.next_due(); }
-  Millis now() const { return clock_->now(); }
-  std::uint32_t now_ms() const { return static_cast<std::uint32_t>(clock_->now()); }
+  std::optional<Millis> next_timer() const override { return app_->core.next_due(); }
+  Millis now() const override { return clock_->now(); }
   std::uint32_t view_calls() const { return views_; }
   const tree::Document& document() const { return *document_; }
-  void trace(std::string_view json) const;
+  void trace(std::string_view json) const override;
 
  private:
   Outcome rebuild();

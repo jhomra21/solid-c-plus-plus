@@ -81,7 +81,7 @@ std::expected<SceneParts, std::string> Stress::load_scene(const Options& options
 
   if (!font) return std::unexpected(font.error());
 
-  auto app = js_app::JsApp::create({
+  auto app = JsApp::create({
       .bundle = options.bundle,
       .op_words = kOpWords,
       .string_bytes = kStringBytes,
@@ -113,7 +113,7 @@ std::unique_ptr<Stress> Stress::create(const Options& options,
 }
 
 Stress::Stress(const Options& options, std::unique_ptr<gpu::Renderer> renderer,
-               text::FontEngine font, std::unique_ptr<js_app::JsApp> app)
+               text::FontEngine font, std::unique_ptr<JsApp> app)
     : options_(options),
       renderer_(std::move(renderer)),
       font_(std::move(font)),

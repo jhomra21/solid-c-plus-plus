@@ -58,6 +58,7 @@ How they are tested: `bun run test:lint-rules` runs the anti-slop-cpp CLI on fix
 | `engine/platform/include/scx/platform/window.h` | D-40: `invalidate()` for the draw-on-demand loop |
 | `engine/tree/include/scx/tree/live_slots.h` | D-23: live slots for the planned render thread |
 | `engine/js-v8/src/platform.cc`, `v8_runtime.cc` | D-43: the process-wide V8 platform, runtime ids |
+| `engine/js-v8/src/watchdog.h`, `.cc` | D-61 Q2: the dev watchdog thread |
 | `engine/js-jsc/src/jsc_runtime_mac.cc` | D-44: JavaScriptCore host registry and counters |
 | `engine/js-jsc/src/memory_watchdog_mac.h`, `.cc` | D-44: the memory watchdog thread |
 

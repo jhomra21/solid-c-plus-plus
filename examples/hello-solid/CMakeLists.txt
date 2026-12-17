@@ -13,13 +13,10 @@ add_custom_command(
   VERBATIM)
 add_custom_target(scx-hello-solid-bundle ALL DEPENDS "${HELLO_SOLID_BUNDLE}")
 
-add_executable(scx-hello-solid main.cc options.cc solid_app.cc)
+add_executable(scx-hello-solid main.cc)
 add_dependencies(scx-hello-solid scx-hello-solid-bundle)
-target_link_libraries(scx-hello-solid PRIVATE scx::core scx::platform scx::native_platform scx::gpu
-  scx::text scx::image scx::tree scx::frame scx::js_app)
-target_compile_definitions(scx-hello-solid PRIVATE
-  SCX_DEFAULT_FONT_PATH="${CMAKE_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf"
-  SCX_DEFAULT_BUNDLE_PATH="${HELLO_SOLID_BUNDLE}")
+target_link_libraries(scx-hello-solid PRIVATE scx::runner)
+target_compile_definitions(scx-hello-solid PRIVATE SCX_DEFAULT_BUNDLE_PATH="${HELLO_SOLID_BUNDLE}")
 scx_target_defaults(scx-hello-solid)
 if(WIN32)
   scx_copy_d3d_runtime(scx-hello-solid)

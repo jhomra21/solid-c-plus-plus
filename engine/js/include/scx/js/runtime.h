@@ -47,8 +47,12 @@
  *  8. Microtasks are queued and never run. The backend uses an explicit policy: a promise
  *     callback or queueMicrotask runs only when native code calls drain_microtasks(), which the
  *     frame does after Solid's flush and before the batch is applied. [microtasks-explicit]
- *  9. A script loops forever. Not handled in M3 (a watchdog comes later); recorded: the process
- *     does not exit by itself. [infinite-loop-recorded]
+ *  9. A script loops forever. V8 has the dev watchdog (D-61 Q2, Options::watchdog_ms): one thread
+ *     that ends one entry into JS (a script, a call, a microtask drain) after the limit, with an
+ *     Error, and the runtime goes on and works for the next entry. It is on only with --dev and in
+ *     the E2E runs. JavaScriptCore has no watchdog (only its footprint watchdog, item 11): a loop
+ *     there is still recorded, not handled, and the process does not exit by itself.
+ *     [infinite-loop]
  * 10. Native code hands JS a string that is not UTF-8. Strings are checked on the way in: an
  *     Error, not a replacement character. [invalid-utf8-from-native]
  * 11. The isolate runs out of memory. Not handled in M3; recorded: V8's out-of-memory handler
@@ -95,6 +99,15 @@
  *     units, and JS can hold half of one (a lone surrogate), which has no UTF-8 form and becomes
  *     U+FFFD. The backend converts both ways itself, keeps NULs, keeps surrogate pairs, replaces
  *     lone surrogates with U+FFFD, and refuses invalid UTF-8 on the way in. [string-conversion]
+ *
+ * Added with the Phase 2 JS limits (M2, D-61), written before the code.
+ *
+ * 18. A script asks for an ArrayBuffer far larger than the machine has, `new ArrayBuffer(2**45)`.
+ *     On the Mac V8's default allocator reached a V8 fatal check and the process died with exit
+ *     133 (SIGTRAP, D-44); Windows already gave a RangeError. The V8 backend now allocates through
+ *     a capped allocator that refuses one allocation, and the sum of live ones, above the heap
+ *     limit (2 GB when none is set), so the script gets a catchable RangeError on every OS, and
+ *     the process is never killed by a signal. [huge-array-buffer]
  */
 namespace scx::js {
 

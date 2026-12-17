@@ -6,5 +6,5 @@ import { AFTER, Labels } from "./labels.tsx";
 
 render(() => <Labels text={() => AFTER.text} size={() => AFTER.size} weight={() => AFTER.weight} />);
 
-// SAFETY: the host reads scxApp by name (engine/js-app, JsApp::call).
+// SAFETY: the host reads scxApp by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void } }).scxApp = { update() {} };

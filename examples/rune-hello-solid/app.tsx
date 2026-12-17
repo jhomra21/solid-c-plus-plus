@@ -15,7 +15,7 @@ const ACCENT = "#4392f7";
 type Launch = { readonly on: number };
 
 function launchedOn(): boolean {
-  // SAFETY: the host sets scxLaunch before it runs this script (engine/js-app, AppOptions::launch).
+  // SAFETY: the host sets scxLaunch before it runs this script (engine/scx, JsAppSpec::launch).
   const launch = (globalThis as { scxLaunch?: Launch }).scxLaunch;
 
   return launch !== undefined && launch.on === 1;
@@ -52,7 +52,7 @@ function App() {
 
 render(() => <App />);
 
-// SAFETY: scxApp is a global this script owns; the host reads it by name (engine/js-app, JsApp::call).
+// SAFETY: scxApp is a global this script owns; the host reads it by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { toggle(): void } }).scxApp = {
   toggle() {
     setOn(!on());

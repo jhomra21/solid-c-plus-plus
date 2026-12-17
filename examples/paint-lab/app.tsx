@@ -26,7 +26,7 @@ const PANEL = "#2a2d35";
 type Launch = { readonly scene: number };
 
 function launchedScene(): (typeof SCENES)[number] {
-  // SAFETY: the host sets scxLaunch before it runs this script (engine/js-app, AppOptions::launch).
+  // SAFETY: the host sets scxLaunch before it runs this script (engine/scx, JsAppSpec::launch).
   const launch = (globalThis as { scxLaunch?: Launch }).scxLaunch;
 
   return SCENES[launch?.scene ?? 0] ?? "border";

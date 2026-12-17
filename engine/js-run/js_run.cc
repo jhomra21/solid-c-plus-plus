@@ -7,7 +7,10 @@
 //
 // Global flags: --max-heap-mb N, --inspectable, --no-drain (do not drain microtasks after eval and
 // call),
-// --tree PATH (write the laid-out tree at the end), --size WxH and --font FILE.
+// --tree PATH (write the laid-out tree at the end), --size WxH and --font FILE,
+// --watchdog-ms N (end one entry into JS that runs longer than N ms; default 5000, 0 is off; V8
+// only, D-61) and --real-clock (timers and performance.now use the steady clock; the default is a
+// virtual clock that moves only on --advance).
 //
 // Steps, run in order, one JSON line each:
 //   --eval FILE            evaluate a script file        --code SOURCE   evaluate source text
@@ -26,6 +29,12 @@
 //   --gc-probe             hold many handles across forced collections and read them back
 //   --call-bulk N          call the global `bulk` with N distinct 1000-character strings
 //   --freed-memory-probe   make an ArrayBuffer over memory, free the memory, destroy the runtime
+//   --advance MS           move the virtual clock forward, running the timers that fall due on the
+//                          way in due order (each followed by a microtask drain and the frame pump)
+//   --frame                one frame: run the timers due now, then the frame hook, drain and apply
+//   --sleep MS             wait MS of real time (for --real-clock)
+//   --entries              print how many times the host entered JS (timers, calls, hooks, drains)
+// A timer callback that throws prints one {"type":"error",...} line, as the examples do on stderr.
 // Every script also sees `__scx_probe.eval(code)`, a host function that evaluates code from inside
 // a JS call. The last line is {"type":"summary",...}. The exit code is 0 unless the command line is
 // wrong.
@@ -33,6 +42,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -45,8 +55,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
+#include "scx/core/clock.h"
 #include "scx/core/nth.h"
 #include "scx/js/backend.h"
 #include "scx/js_host/session.h"
@@ -70,6 +82,9 @@ struct Options {
   std::size_t max_heap_mb = 0;
   bool inspectable = false;
   bool drain = true;
+  bool real_clock = false;
+  /** The scripts here are test inputs, so the watchdog is on unless a case turns it off. */
+  std::size_t watchdog_ms = 5000;
   std::optional<std::filesystem::path> tree;
   std::filesystem::path font = SCX_DEFAULT_FONT_PATH;
   float width = 640;
@@ -160,11 +175,13 @@ bool add_argument(Options& options, std::string_view flag, std::string_view valu
 
 bool is_step_with_text(std::string_view flag) {
   return flag == "--eval" || flag == "--code" || flag == "--call" || flag == "--on-change" ||
-         flag == "--call-bulk";
+         flag == "--call-bulk" || flag == "--advance" || flag == "--sleep";
 }
 
 bool is_bare_step(std::string_view flag) {
-  static constexpr std::array<std::string_view, 12> kBare{
+  static constexpr std::array<std::string_view, 14> kBare{
+      "--frame",
+      "--entries",
       "--info",
       "--gc",
       "--gc-probe",
@@ -202,6 +219,11 @@ bool apply_global(Options& options, std::string_view flag, std::string_view valu
 
     if (!megabytes) return false;
     options.max_heap_mb = *megabytes;
+  } else if (flag == "--watchdog-ms") {
+    const auto millis = parse_number<std::size_t>(value);
+
+    if (!millis) return false;
+    options.watchdog_ms = *millis;
   } else if (flag == "--tree") {
     options.tree = std::filesystem::path(value);
   } else if (flag == "--font") {
@@ -238,6 +260,8 @@ std::optional<Options> parse_options(std::span<const char* const> args) {
 
     if (flag == "--no-drain") {
       options.drain = false;
+    } else if (flag == "--real-clock") {
+      options.real_clock = true;
     } else if (flag == "--inspectable") {
       options.inspectable = true;
     } else if (is_bare_step(flag)) {
@@ -273,12 +297,16 @@ class Harness {
         .request_frame = [this] { ++frame_requests_; },
     };
 
+    // SAFETY: both clocks derive from scx::Clock; the casts only pick which one the session reads.
     auto session = scx::js_host::Session::create(
-        *runtime_, document_, std::move(hooks), [](std::string_view level, std::string_view text) {
+        *runtime_, document_, std::move(hooks),
+        [](std::string_view level, std::string_view text) {
           std::cout << std::format(R"({{"type":"console","level":"{}","text":"{}"}})", level,
                                    escape(text))
                     << '\n';
-        });
+        },
+        options_->real_clock ? static_cast<const scx::Clock&>(real_clock_)
+                             : static_cast<const scx::Clock&>(virtual_clock_));
 
     if (!session) {
       std::cerr << "scx-js-run: " << session.error().message << '\n';
@@ -348,6 +376,14 @@ class Harness {
   void do_dispose_probe();
   void run_probe_step(const Step& step);
   void do_info() const;
+  void do_advance(const Step& step);
+  void do_frame();
+  static void do_sleep(const Step& step);
+  void do_entries();
+  void print_reports();
+  scx::Millis now() const {
+    return options_->real_clock ? real_clock_.now() : virtual_clock_.now();
+  }
   void do_gc();
   void do_gc_probe();
   void do_call_bulk(const Step& step);
@@ -359,6 +395,8 @@ class Harness {
   scx::text::FontEngine font_;
   scx::tree::Document document_;
   std::unique_ptr<scx::js_host::Session> session_;
+  scx::VirtualClock virtual_clock_;
+  scx::SystemClock real_clock_;
   std::uint32_t frame_requests_ = 0;
   std::size_t listener_errors_ = 0;
   std::string listener_error_;
@@ -581,6 +619,14 @@ void Harness::run_probe_step(const Step& step) {
     do_gc_probe();
   } else if (step.op == "call-bulk") {
     do_call_bulk(step);
+  } else if (step.op == "advance") {
+    do_advance(step);
+  } else if (step.op == "frame") {
+    do_frame();
+  } else if (step.op == "sleep") {
+    do_sleep(step);
+  } else if (step.op == "entries") {
+    do_entries();
   } else {
     do_freed_memory_probe();
   }
@@ -591,6 +637,55 @@ void Harness::do_info() const {
        std::format(R"("backend":"{}","version":"{}","restartable":{},"inspectable":{})",
                    scx::js::backend::name(), escape(scx::js::backend::version()),
                    scx::js::backend::can_restart(), runtime_->inspectable()));
+}
+
+void Harness::print_reports() {
+  for (const scx::js_host::Report& report : session_->take_reports()) {
+    std::cout << scx::js_host::report_json(report) << '\n';
+  }
+}
+
+void Harness::do_advance(const Step& step) {
+  const auto millis = parse_number<scx::Millis>(step.text);
+
+  if (!millis || *millis < 0 || options_->real_clock) {
+    line(
+        "advance", false,
+        R"("error":{"message":"--advance needs a whole number of ms and the virtual clock","stack":"","kind":"Error"})");
+
+    return;
+  }
+
+  const auto ran = session_->advance_virtual(virtual_clock_, virtual_clock_.now() + *millis);
+
+  print_reports();
+
+  if (!ran) {
+    line("advance", false, std::format(R"("error":{})", error_json(ran.error())));
+
+    return;
+  }
+
+  line("advance", true, std::format(R"("ran":{},"now":{})", *ran, virtual_clock_.now()));
+}
+
+void Harness::do_frame() {
+  const std::size_t ran = session_->run_timers(now());
+  const bool pumped = session_->pump_if_wanted();
+
+  print_reports();
+  line("frame", true, std::format(R"("ran":{},"pumped":{},"now":{})", ran, pumped, now()));
+}
+
+void Harness::do_sleep(const Step& step) {
+  const auto millis = parse_number<std::int64_t>(step.text).value_or(0);
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(millis));
+  line("sleep", true, "");
+}
+
+void Harness::do_entries() {
+  line("entries", true, std::format(R"("jsEntries":{})", session_->js_entries()));
 }
 
 void Harness::do_gc() {
@@ -727,8 +822,8 @@ int run(std::span<const char* const> args) {
   const auto options = parse_options(args);
 
   if (!options || options->steps.empty()) {
-    std::cerr
-        << "usage: scx-js-run [--max-heap-mb N] [--no-drain] [--tree PATH] [--font FILE] step...\n";
+    std::cerr << "usage: scx-js-run [--max-heap-mb N] [--watchdog-ms N] [--real-clock] "
+                 "[--no-drain] [--tree PATH] [--font FILE] step...\n";
 
     return 2;
   }
@@ -741,8 +836,11 @@ int run(std::span<const char* const> args) {
     return 1;
   }
 
-  auto runtime = scx::js::backend::create_runtime(
-      {.max_heap_mb = options->max_heap_mb, .inspectable = options->inspectable});
+  auto runtime = scx::js::backend::create_runtime({
+      .max_heap_mb = options->max_heap_mb,
+      .inspectable = options->inspectable,
+      .watchdog_ms = options->watchdog_ms,
+  });
 
   if (!runtime) {
     std::cerr << "scx-js-run: " << runtime.error().message << '\n';

@@ -62,7 +62,7 @@ function App() {
 render(() => <App />);
 
 /** What the host calls between frames; it needs no timer and no input. */
-// SAFETY: scxApp is a global this script owns; the host reads it by name (engine/js-app, JsApp::call).
+// SAFETY: scxApp is a global this script owns; the host reads it by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void } }).scxApp = {
   update() {
     setUpdates(updates() + 1);

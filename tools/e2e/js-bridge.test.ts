@@ -189,13 +189,62 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("scx-
       expect(stepsOf(thrown, "call")[0]?.value).toBe("true");
     }, TIMEOUT_MS);
 
-    test("[infinite-loop-recorded] a script that never returns keeps the process running (recorded, not handled)", async () => {
+    test("[infinite-loop] V8: the watchdog ends a script that never returns with one error, and the next script runs; JavaScriptCore keeps the process running (recorded)", async () => {
+      if (v8) {
+        const run = await go("infinite-loop", ["--watchdog-ms", "300", "--code", "while (true) {}", "--code", "var x = 0; Promise.resolve().then(() => { while (true) {} })", "--drain", "--code", "'still alive'"]);
+        const [looped, , alive] = stepsOf(run, "code");
+        const drain = stepsOf(run, "drain");
+
+        expect(run.code).toBe(0);
+        expect(looped?.ok).toBe(false);
+        expect(looped?.error?.message).toContain("the dev watchdog");
+        expect(looped?.error?.message).toContain("300 ms");
+        // A loop inside a microtask is one entry too (the explicit drain), and it ends the same way.
+        expect(drain.some((step) => step.ok === false && step.error?.message.includes("the dev watchdog") === true)).toBe(true);
+        expect(alive).toMatchObject({ ok: true, value: "still alive" });
+
+        // Without a limit nothing ends the loop: the case the watchdog exists for.
+        const child = Bun.spawn([binary("scx-js-run", backend), "--watchdog-ms", "0", "--code", "while (true) {}"], { stdout: "pipe", stderr: "pipe" });
+        const outcome = await Promise.race([child.exited.then(() => "exited"), Bun.sleep(1500).then(() => "running")]);
+
+        child.kill();
+        await child.exited;
+        expect(outcome).toBe("running");
+
+        return;
+      }
+
       const child = Bun.spawn([binary("scx-js-run", backend), "--code", "while (true) {}"], { stdout: "pipe", stderr: "pipe" });
       const outcome = await Promise.race([child.exited.then(() => "exited"), Bun.sleep(2000).then(() => "running")]);
 
       child.kill();
       await child.exited;
       expect(outcome).toBe("running");
+    }, TIMEOUT_MS);
+
+    test("[huge-array-buffer] an ArrayBuffer larger than the machine is a catchable RangeError, never a signal exit", async () => {
+      const run = await go("huge-array-buffer", [
+        "--code", "try { new ArrayBuffer(2 ** 45); 'allocated' } catch (e) { e instanceof RangeError ? 'RangeError' : String(e) }",
+        "--code", "new ArrayBuffer(2 ** 45)",
+        "--code", "try { new SharedArrayBuffer(2 ** 45); 'allocated' } catch (e) { e instanceof RangeError ? 'RangeError' : String(e) }",
+        // The sum of live buffers is capped too (V8's allocator; JavaScriptCore has its footprint watchdog instead).
+        "--code", v8 ? "(function () { var total = 0; var held = []; try { for (var i = 0; i < 64; i++) { held.push(new ArrayBuffer(2 ** 30)); total += 1; } return 'no limit'; } catch (e) { return 'limited after ' + (total > 0 ? 'some' : 'none') + ' ' + (e instanceof RangeError); } })()" : "'limited after some true'",
+        // The buffers of that function are garbage now: once collected, their bytes leave the count and a big one fits again.
+        "--gc",
+        "--code", "new Uint8Array(new ArrayBuffer(2 ** 30)).length",
+      ]);
+
+      const codes = stepsOf(run, "code");
+
+      // A signal exit is a code of 128 + signal (133 is SIGTRAP) on the Mac, or null where the OS reports the signal itself.
+      expect(run.code).toBe(0);
+      expect(codes[0]).toMatchObject({ ok: true, value: "RangeError" });
+      expect(codes[1]?.ok).toBe(false);
+      expect(codes[1]?.error?.message).toContain("RangeError");
+      expect(codes[2]).toMatchObject({ ok: true });
+      expect(codes[3]?.value).toBe("limited after some true");
+      // The allocator still works after it refused, and the memory it counted is back.
+      expect(codes[4]).toMatchObject({ ok: true, value: String(2 ** 30) });
     }, TIMEOUT_MS);
 
     test("[invalid-utf8-from-native] bytes that are not UTF-8 are refused on the way into JS", async () => {

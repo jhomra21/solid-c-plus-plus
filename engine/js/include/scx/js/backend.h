@@ -24,6 +24,12 @@ struct Options {
   std::size_t max_heap_mb = 0;
   /** Lets a debugger attach: Safari's Web Inspector on JavaScriptCore. Ignored by V8. */
   bool inspectable = false;
+  /**
+   * Ends one entry into JS (a script, a call, a microtask drain) that runs longer than this many
+   * milliseconds, with an Error (D-61 Q2, the dev watchdog). Zero means no watchdog and no thread.
+   * Only V8 has it; JavaScriptCore keeps its footprint watchdog and ignores this.
+   */
+  std::size_t watchdog_ms = 0;
 };
 
 /** "v8" or "jsc". */

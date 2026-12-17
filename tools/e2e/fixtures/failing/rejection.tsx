@@ -15,5 +15,5 @@ function rejectLater(): void {
   void Promise.reject(new Error("a promise nobody handles"));
 }
 
-// SAFETY: the host reads scxApp by name (engine/js-app, JsApp::call).
+// SAFETY: the host reads scxApp by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void; toggle(): void } }).scxApp = { update: rejectLater, toggle: rejectLater };

@@ -10,7 +10,7 @@ const [weight, setWeight] = createSignal(BEFORE.weight);
 
 render(() => <Labels text={text} size={size} weight={weight} />);
 
-// SAFETY: the host reads scxApp by name (engine/js-app, JsApp::call).
+// SAFETY: the host reads scxApp by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void } }).scxApp = {
   update() {
     setText(AFTER.text);

@@ -1,0 +1,148 @@
+#include "js_driver.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <string_view>
+
+#include "flags.h"
+#include "scx/js_app.h"
+#include "trace.h"
+
+namespace scx::detail {
+
+namespace {
+
+/** What the watchdog's limit is when --dev asks for it and no environment says otherwise. */
+constexpr std::size_t kDefaultWatchdogMs = 5000;
+
+class JsDriver final : public Driver {
+ public:
+  JsDriver(std::unique_ptr<JsApp> app, const DriverContext& context, std::string update)
+      : app_(std::move(app)),
+        clock_(context.clock),
+        virtual_clock_(context.virtual_clock),
+        trace_(context.trace),
+        update_(std::move(update)) {}
+
+  void set_viewport(text::FontEngine* font, float width, float height) override {
+    font_ = font;
+    width_ = width;
+    height_ = height;
+    // A JS read of the tree first applies what JS wrote, then lays out at the window's size.
+    app_->set_layout_sync([this] {
+      if (font_ != nullptr) app_->document().update_layout(*font_, width_, height_);
+    });
+  }
+
+  Outcome mount() override {
+    std::string error;
+
+    if (!app_->load(error)) return std::unexpected(error);
+
+    return {};
+  }
+
+  Outcome input(std::span<const tree::PointerInput> /*inputs*/) override { return {}; }
+
+  Outcome settle() override { return {}; }
+
+  Outcome advance_to(Millis target) override {
+    if (virtual_clock_ != nullptr) return app_->advance_virtual(*virtual_clock_, target);
+    app_->frame(target);
+
+    return {};
+  }
+
+  Outcome run_until_idle() override { return advance_to(clock_->now()); }
+
+  std::optional<Millis> next_timer() const override { return app_->next_timer(); }
+  Millis now() const override { return clock_->now(); }
+
+  void trace(std::string_view json) const override {
+    if (trace_ != nullptr) trace_->line(json);
+  }
+
+  Outcome frame_begin() override {
+    app_->frame(clock_->now());
+
+    return {};
+  }
+
+  void set_invalidate(const std::function<void()>& invalidate) override {
+    invalidate_ = invalidate;
+    app_->set_frame_requester(invalidate);
+  }
+
+  Outcome deadline_passed() override {
+    // The frame this asks for runs the due timers, in the order of plan section 4.
+    if (invalidate_) invalidate_();
+
+    return {};
+  }
+
+  Outcome call_update() override {
+    app_->call(update_);
+
+    return {};
+  }
+
+  Outcome bench_updates(std::uint32_t count, const std::function<void()>& draw) override {
+    const auto frames = app_->bench_updates(update_, count, draw);
+
+    std::cout << bench_json(frames) << '\n';
+
+    return {};
+  }
+
+  std::size_t error_count() const override { return app_->error_count(); }
+  std::uint64_t js_entries() const override { return app_->js_entries(); }
+
+ private:
+  std::unique_ptr<JsApp> app_;
+  const Clock* clock_;
+  VirtualClock* virtual_clock_;
+  TraceWriter* trace_;
+  std::string update_;
+  std::function<void()> invalidate_;
+  text::FontEngine* font_ = nullptr;
+  float width_ = 0;
+  float height_ = 0;
+};
+
+}  // namespace
+
+std::size_t watchdog_limit(const Flags& flags) {
+  // SAFETY of getenv: read once per run, on the main thread, before any other thread exists.
+  const char* text = std::getenv("SCX_WATCHDOG_MS");
+  const std::string_view given = text != nullptr ? std::string_view(text) : std::string_view();
+
+  if (!given.empty()) return static_cast<std::size_t>(std::strtoull(text, nullptr, 10));
+
+  return flags.dev ? kDefaultWatchdogMs : 0;
+}
+
+std::expected<std::unique_ptr<Driver>, std::string> make_js_driver(
+    const AppConfig& config, const DriverContext& context,
+    std::vector<std::pair<std::string, js::Value>> launch) {
+  const Flags& flags = *context.flags;
+
+  JsAppOptions options{
+      .bundle = flags.bundle.value_or(config.bundle),
+      .launch = std::move(launch),
+      .name = config.name,
+      .watchdog_ms = watchdog_limit(flags),
+  };
+
+  if (options.bundle.empty()) {
+    return std::unexpected("this app has no script: give --bundle PATH");
+  }
+
+  auto app = JsApp::create(std::move(options), context.document, context.clock);
+
+  if (!app) return std::unexpected(app.error());
+
+  return std::unique_ptr<Driver>(
+      std::make_unique<JsDriver>(std::move(*app), context, config.update_function));
+}
+
+}  // namespace scx::detail

@@ -1,0 +1,90 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "scx/core/clock.h"
+#include "scx/text/font_engine.h"
+#include "scx/tree/document.h"
+#include "scx/tree/pointer_router.h"
+
+namespace scx::detail {
+
+struct Flags;
+class TraceWriter;
+
+using Outcome = std::expected<void, std::string>;
+
+/** The most timers one wait, or one `--at`, may run before it is called stuck. */
+inline constexpr int kMaxTimerRuns = 1000;
+
+/** What a driver needs from the run it belongs to. All of it outlives the driver. */
+struct DriverContext {
+  tree::Document* document = nullptr;
+  const Clock* clock = nullptr;
+  /** The clock again when it is virtual (headless), else null. */
+  VirtualClock* virtual_clock = nullptr;
+  TraceWriter* trace = nullptr;
+  const Flags* flags = nullptr;
+  std::string scene;
+};
+
+/**
+ * What the runner drives, whatever the app is made of: a C++ view and reconciler (Runtime), or a
+ * JS app (JsDriver). Headless runs, scripts and the window all go through these calls, so a
+ * script's tap and a mouse click take the same steps (plan section 2, D-57).
+ */
+class Driver {
+ public:
+  Driver() = default;
+  Driver(const Driver&) = delete;
+  Driver& operator=(const Driver&) = delete;
+  Driver(Driver&&) = delete;
+  Driver& operator=(Driver&&) = delete;
+  virtual ~Driver() = default;
+
+  /** The font and window size layout needs, so a pointer can be hit-tested against fresh rects. */
+  virtual void set_viewport(text::FontEngine* font, float width, float height) = 0;
+  /** Builds the first tree. */
+  virtual Outcome mount() = 0;
+  virtual Outcome input(std::span<const tree::PointerInput> inputs) = 0;
+  virtual Outcome settle() = 0;
+  /** Runs the timers due by `target`, moving a virtual clock to each, then to `target`. */
+  virtual Outcome advance_to(Millis target) = 0;
+  /** Runs the timers that are due now, and the ones they set, until none is. */
+  virtual Outcome run_until_idle() = 0;
+  virtual std::optional<Millis> next_timer() const = 0;
+  virtual Millis now() const = 0;
+  virtual void trace(std::string_view json) const = 0;
+
+  /**
+   * The start of a window frame, before layout: a JS app runs its due timers, then its frame hook,
+   * the microtask drain and the apply, and only when something asked for it. A frame with no
+   * events, due timers or requested work enters JS zero times (plan section 4).
+   */
+  virtual Outcome frame_begin() { return {}; }
+  /** What a requested frame calls: the window's invalidate(). */
+  virtual void set_invalidate(const std::function<void()>& /*invalidate*/) {}
+  /** The window loop's deadline passed: ask for the frame that will run the due timers. */
+  virtual Outcome deadline_passed() { return advance_to(now()); }
+
+  /** JS apps: calls the app's update function (the host-driven reactive update). */
+  virtual Outcome call_update() { return std::unexpected("the app has no update function"); }
+  /** JS apps: calls the update `count` times, one per frame, drawing after each; prints a line. */
+  virtual Outcome bench_updates(std::uint32_t /*count*/, const std::function<void()>& /*draw*/) {
+    return std::unexpected("the app has no update function");
+  }
+  /** Problems the app caused so far (JS errors, refused batches): a run with any exits 1. */
+  virtual std::size_t error_count() const { return 0; }
+  /** Entries into JS so far, for the idle checks. */
+  virtual std::uint64_t js_entries() const { return 0; }
+
+  std::uint32_t now_ms() const { return static_cast<std::uint32_t>(now()); }
+};
+
+}  // namespace scx::detail

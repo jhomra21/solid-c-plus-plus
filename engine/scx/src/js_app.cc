@@ -1,4 +1,4 @@
-#include "scx/js_app/js_app.h"
+#include "scx/js_app.h"
 
 #include <chrono>
 #include <format>
@@ -9,8 +9,9 @@
 
 #include "scx/core/startup_trace.h"
 #include "scx/js/backend.h"
+#include "scx/js/runtime_layer.h"
 
-namespace scx::js_app {
+namespace scx {
 
 namespace {
 
@@ -52,11 +53,13 @@ js::Result<std::pair<js::Object, js::Object>> resolve_path(js::Runtime& runtime,
 
 }  // namespace
 
-std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(AppOptions options) {
+std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(JsAppOptions options,
+                                                                 tree::Document* document,
+                                                                 const Clock* clock) {
   auto layer = js::open_runtime_layer(SCX_SOLID_RUNTIME_PATH);
 
   if (!layer) return std::unexpected(options.name + ": " + layer.error().message);
-  auto runtime = js::backend::create_runtime();
+  auto runtime = js::backend::create_runtime({.watchdog_ms = options.watchdog_ms});
 
   if (!runtime) {
     return std::unexpected(std::string(js::backend::name()) + ": " + runtime.error().message);
@@ -68,6 +71,19 @@ std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(AppOptions opti
   }
 
   std::unique_ptr<JsApp> app(new JsApp(std::move(options), std::move(*runtime)));
+
+  if (document != nullptr) {
+    app->document_ = document;
+  } else {
+    app->owned_document_ =
+        std::make_unique<tree::Document>(app->options_.op_words, app->options_.string_bytes);
+    app->document_ = app->owned_document_.get();
+  }
+
+  if (clock == nullptr) {
+    app->owned_clock_ = std::make_unique<SystemClock>();
+    clock = app->owned_clock_.get();
+  }
 
   js_host::BridgeHooks hooks{
       .sync =
@@ -84,10 +100,12 @@ std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(AppOptions opti
 
   const std::string prefix = app->options_.name;
 
-  auto session = js_host::Session::create(*app->runtime_, app->document_, std::move(hooks),
-                                          [](std::string_view level, std::string_view text) {
-                                            std::cerr << js_host::console_json(level, text) << '\n';
-                                          });
+  auto session = js_host::Session::create(
+      *app->runtime_, *app->document_, std::move(hooks),
+      [](std::string_view level, std::string_view text) {
+        std::cerr << js_host::console_json(level, text) << '\n';
+      },
+      *clock);
 
   if (!session) return std::unexpected(prefix + ": " + session.error().message);
   app->session_ = std::move(*session);
@@ -101,10 +119,8 @@ std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(AppOptions opti
   return app;
 }
 
-JsApp::JsApp(AppOptions options, std::unique_ptr<js::Runtime> runtime)
-    : options_(std::move(options)),
-      runtime_(std::move(runtime)),
-      document_(options_.op_words, options_.string_bytes) {}
+JsApp::JsApp(JsAppOptions options, std::unique_ptr<js::Runtime> runtime)
+    : options_(std::move(options)), runtime_(std::move(runtime)) {}
 
 JsApp::~JsApp() = default;
 
@@ -166,9 +182,26 @@ void JsApp::pump() {
   print_reports();
 }
 
-std::vector<BenchFrame> JsApp::bench_updates(std::string_view path, std::size_t count,
-                                             const std::function<void()>& draw_frame) {
-  std::vector<BenchFrame> frames;
+void JsApp::frame(Millis now) {
+  if (const auto due = session_->next_timer(); due && *due <= now) session_->run_timers(now);
+
+  session_->pump_if_wanted();
+  print_reports();
+}
+
+std::expected<void, std::string> JsApp::advance_virtual(VirtualClock& clock, Millis target) {
+  const auto advanced = session_->advance_virtual(clock, target);
+
+  print_reports();
+
+  if (!advanced) return std::unexpected(advanced.error().message);
+
+  return {};
+}
+
+std::vector<JsBenchFrame> JsApp::bench_updates(std::string_view path, std::size_t count,
+                                               const std::function<void()>& draw_frame) {
+  std::vector<JsBenchFrame> frames;
 
   frames.reserve(count);
 
@@ -187,14 +220,14 @@ std::vector<BenchFrame> JsApp::bench_updates(std::string_view path, std::size_t 
   return frames;
 }
 
-std::string bench_json(std::span<const BenchFrame> frames) {
+std::string bench_json(std::span<const JsBenchFrame> frames) {
   std::string line =
       std::format(R"({{"type":"bench","backend":"{}","version":"{}","updates":{},"jsNs":[)",
                   js::backend::name(), js::backend::version(), frames.size());
 
   const char* separator = "";
 
-  for (const BenchFrame& frame : frames) {
+  for (const JsBenchFrame& frame : frames) {
     line += std::format("{}{}", separator, frame.js_ns);
     separator = ",";
   }
@@ -202,7 +235,7 @@ std::string bench_json(std::span<const BenchFrame> frames) {
   line += R"(],"frameNs":[)";
   separator = "";
 
-  for (const BenchFrame& frame : frames) {
+  for (const JsBenchFrame& frame : frames) {
     line += std::format("{}{}", separator, frame.frame_ns);
     separator = ",";
   }
@@ -218,4 +251,4 @@ void JsApp::print_reports() {
   }
 }
 
-}  // namespace scx::js_app
+}  // namespace scx

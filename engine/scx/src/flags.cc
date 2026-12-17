@@ -277,6 +277,85 @@ Applied set_log_frames(Flags& flags, std::string_view /*value*/) {
   return {};
 }
 
+Applied set_bundle(Flags& flags, std::string_view value) {
+  flags.bundle = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_after_snap(Flags& flags, std::string_view value) {
+  flags.after_snap = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_after_tree(Flags& flags, std::string_view value) {
+  flags.after_tree = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_bold_font(Flags& flags, std::string_view value) {
+  flags.bold_font = std::filesystem::path(value);
+
+  return {};
+}
+
+Applied set_dev(Flags& flags, std::string_view /*value*/) {
+  flags.dev = true;
+
+  return {};
+}
+
+Applied set_positive(std::uint32_t& field, std::string_view name, std::string_view value) {
+  const auto count = parse_number<std::uint32_t>(value);
+
+  if (!count || *count == 0) {
+    return std::unexpected(
+        std::format("{} expects a positive whole number, not \"{}\"", name, value));
+  }
+
+  field = *count;
+
+  return {};
+}
+
+Applied set_bench_updates(Flags& flags, std::string_view value) {
+  return set_positive(flags.bench_updates, "--bench-updates", value);
+}
+
+Applied set_update_after_ms(Flags& flags, std::string_view value) {
+  return set_positive(flags.update_after_ms, "--update-after-ms", value);
+}
+
+Applied set_update_after_frames(Flags& flags, std::string_view value) {
+  return set_positive(flags.update_after_frames, "--update-after-frames", value);
+}
+
+Applied set_cull(Flags& flags, std::string_view value) {
+  if (value != "on" && value != "off") {
+    return std::unexpected(std::format("--cull expects on or off, not \"{}\"", value));
+  }
+
+  flags.cull = value == "on";
+
+  return {};
+}
+
+Applied set_atlas_side(Flags& flags, std::string_view value) {
+  const auto side = parse_number<std::uint32_t>(value);
+
+  if (!side || *side < kMinAtlasSide || *side > kMaxDeviceSide) {
+    return std::unexpected(
+        std::format("--atlas-side expects a whole number from {} to {}, not \"{}\"", kMinAtlasSide,
+                    kMaxDeviceSide, value));
+  }
+
+  flags.atlas_side = side;
+
+  return {};
+}
+
 Applied set_list_scenes(Flags& flags, std::string_view /*value*/) {
   flags.list_scenes = true;
 
@@ -347,6 +426,31 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
     },
     {.name = "--warmup", .takes_value = true, .windowed_only = true, .apply = set_warmup},
     {.name = "--perf-out", .takes_value = true, .windowed_only = true, .apply = set_perf_out},
+    {.name = "--bundle", .takes_value = true, .windowed_only = false, .apply = set_bundle},
+    {.name = "--after-snap", .takes_value = true, .windowed_only = false, .apply = set_after_snap},
+    {.name = "--after-tree", .takes_value = true, .windowed_only = false, .apply = set_after_tree},
+    {
+        .name = "--bench-updates",
+        .takes_value = true,
+        .windowed_only = false,
+        .apply = set_bench_updates,
+    },
+    {
+        .name = "--update-after-ms",
+        .takes_value = true,
+        .windowed_only = true,
+        .apply = set_update_after_ms,
+    },
+    {
+        .name = "--update-after-frames",
+        .takes_value = true,
+        .windowed_only = true,
+        .apply = set_update_after_frames,
+    },
+    {.name = "--cull", .takes_value = true, .windowed_only = false, .apply = set_cull},
+    {.name = "--atlas-side", .takes_value = true, .windowed_only = false, .apply = set_atlas_side},
+    {.name = "--bold-font", .takes_value = true, .windowed_only = false, .apply = set_bold_font},
+    {.name = "--dev", .takes_value = false, .windowed_only = false, .apply = set_dev},
 });
 
 const FlagDef* find_flag(std::string_view name) {
@@ -373,7 +477,13 @@ std::string_view offscreen_flag(const Flags& flags) {
 
   if (flags.hit) return "--hit";
 
-  return flags.script ? "--script" : "--list-scenes";
+  if (flags.script) return "--script";
+
+  if (flags.after_snap) return "--after-snap";
+
+  if (flags.after_tree) return "--after-tree";
+
+  return flags.bench_updates != 0 ? "--bench-updates" : "--list-scenes";
 }
 
 /** The bench's edit flags given: touch, move and cold. */
@@ -407,6 +517,49 @@ Applied check_bench(const Flags& flags) {
   }
 
   return {};
+}
+
+/** The JS flags need a JS app, and the update flags need an app that has an update function. */
+Applied check_js_only(const Flags& flags, const AppConfig& config) {
+  const std::pair<std::string_view, bool> js_only[] = {
+      {"--bundle", flags.bundle.has_value()},
+      {"--after-snap", flags.after_snap.has_value()},
+      {"--after-tree", flags.after_tree.has_value()},
+      {"--bench-updates", flags.bench_updates != 0},
+      {"--update-after-ms", flags.update_after_ms != 0},
+      {"--update-after-frames", flags.update_after_frames != 0},
+      {"--dev", flags.dev},
+  };
+
+  for (const auto& [name, given] : js_only) {
+    if (given && !config.js)
+      return std::unexpected(std::format("{} applies to JS apps only", name));
+  }
+
+  return {};
+}
+
+Applied check_update_flags(const Flags& flags, const AppConfig& config) {
+  const bool wants_update = flags.after_snap || flags.after_tree || flags.bench_updates != 0 ||
+                            flags.update_after_ms != 0 || flags.update_after_frames != 0;
+
+  if (wants_update && config.update_function.empty()) {
+    return std::unexpected(
+        "--after-snap, --after-tree, --bench-updates, --update-after-ms and --update-after-frames "
+        "need an app with an update function");
+  }
+
+  if (flags.bench_updates != 0 && (flags.after_snap || flags.after_tree)) {
+    return std::unexpected("--bench-updates cannot be used with --after-snap or --after-tree");
+  }
+
+  return {};
+}
+
+Applied check_js(const Flags& flags, const AppConfig& config) {
+  if (auto only = check_js_only(flags, config); !only) return only;
+
+  return check_update_flags(flags, config);
 }
 
 Applied check_conflicts(const Flags& flags) {
@@ -499,6 +652,8 @@ std::expected<void, std::string> validate_flags(const Flags& flags, const AppCon
   }
 
   if (auto conflict = check_conflicts(flags); !conflict) return conflict;
+
+  if (auto js = check_js(flags, config); !js) return js;
 
   if (flags.font_dir) {
     std::error_code error;

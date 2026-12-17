@@ -59,6 +59,13 @@ export type JsLine = {
   readonly releaseAfter?: number;
   readonly checked?: number;
   readonly wrong?: number;
+  readonly ran?: number;
+  readonly pumped?: boolean;
+  readonly now?: number;
+  readonly jsEntries?: number;
+  readonly kind?: string;
+  readonly stage?: string;
+  readonly message?: string;
 };
 
 export type JsRun = {

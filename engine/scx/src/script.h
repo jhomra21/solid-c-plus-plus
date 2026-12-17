@@ -9,7 +9,7 @@
 #include <variant>
 #include <vector>
 
-#include "app_runtime.h"
+#include "driver.h"
 #include "flags.h"
 #include "scx/core/geometry.h"
 #include "scx/tree/schema.h"
@@ -90,7 +90,7 @@ class FrameSink {
 };
 
 struct ScriptEnv {
-  Runtime* runtime = nullptr;
+  Driver* runtime = nullptr;
   tree::Document* document = nullptr;
   text::FontEngine* font = nullptr;
   LogicalSize size;

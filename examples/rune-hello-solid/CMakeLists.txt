@@ -13,13 +13,10 @@ add_custom_command(
   VERBATIM)
 add_custom_target(scx-rune-hello-solid-bundle ALL DEPENDS "${RUNE_HELLO_SOLID_BUNDLE}")
 
-add_executable(scx-rune-hello-solid main.cc options.cc app.cc)
+add_executable(scx-rune-hello-solid main.cc)
 add_dependencies(scx-rune-hello-solid scx-rune-hello-solid-bundle)
-target_link_libraries(scx-rune-hello-solid PRIVATE scx::core scx::platform scx::native_platform
-  scx::gpu scx::text scx::image scx::tree scx::frame scx::js_app)
-target_compile_definitions(scx-rune-hello-solid PRIVATE
-  SCX_FONT_DIR="${CMAKE_SOURCE_DIR}/assets/fonts"
-  SCX_DEFAULT_BUNDLE_PATH="${RUNE_HELLO_SOLID_BUNDLE}")
+target_link_libraries(scx-rune-hello-solid PRIVATE scx::runner)
+target_compile_definitions(scx-rune-hello-solid PRIVATE SCX_DEFAULT_BUNDLE_PATH="${RUNE_HELLO_SOLID_BUNDLE}")
 scx_target_defaults(scx-rune-hello-solid)
 if(WIN32)
   scx_copy_d3d_runtime(scx-rune-hello-solid)

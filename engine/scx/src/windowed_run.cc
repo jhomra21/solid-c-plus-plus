@@ -7,7 +7,6 @@
 #include <optional>
 #include <string>
 
-#include "app_runtime.h"
 #include "bench.h"
 #include "bench_edit.h"
 #include "runner.h"
@@ -19,6 +18,7 @@
 #include "scx/image/png.h"
 #include "scx/platform/run_loop.h"
 #include "scx/tree/reason.h"
+#include "trace.h"
 
 namespace scx::detail {
 
@@ -74,49 +74,59 @@ std::uint32_t damage_mode(const tree::DamageInfo& info) {
 class WindowedApp final : public platform::FrameHandler {
  public:
   WindowedApp(const AppConfig& config, Flags flags, std::unique_ptr<gpu::Renderer> renderer,
-              text::FontEngine font)
+              text::FontEngine font, tree::Document* document, const SystemClock* clock,
+              MadeDriver made, std::unique_ptr<TraceWriter> trace)
       : config_(config),
         flags_(std::move(flags)),
         renderer_(std::move(renderer)),
         font_(std::move(font)),
-        document_(flags_.op_words != 0 ? flags_.op_words : tree::kDefaultOpWords),
+        document_(*document),
+        clock_(*clock),
+        made_(std::move(made)),
+        trace_(std::move(trace)),
+        runtime_(made_.driver.get()),
         frames_(&document_, &font_, renderer_.get()) {
     if (flags_.bench) bench_.emplace(flags_.warmup, flags_.bench_frames);
     edit_ = BenchEdit(edit_mode(flags_), edit_count(flags_));
   }
 
-  /** Mounts the app and wires tree changes to the window. False, with the reason, on failure. */
-  bool ready(platform::Window& window, std::unique_ptr<AppInstance> app,
-             std::unique_ptr<TraceWriter> trace, std::string& error) {
-    app_ = std::move(app);
-    trace_ = std::move(trace);
-    runtime_ = std::make_unique<Runtime>(&document_, app_.get(), &clock_, nullptr, trace_.get());
+  /** Wires tree changes and requested frames to the window; the app is already mounted. */
+  void ready(platform::Window& window) {
     const platform::WindowMetrics metrics = window.metrics();
 
     runtime_->set_viewport(&font_, metrics.logical_width, metrics.logical_height);
-    // Every applied batch asks the window for a frame: this is what draws a tree change.
-    document_.set_change_listener([&window] { window.invalidate(); });
+
+    // Every applied batch asks the window for a frame: this is what draws a tree change. Not while
+    // a frame is being made: that frame already shows it, and another would be an empty one.
+    const auto invalidate = [this, &window] {
+      if (!in_frame_) window.invalidate();
+    };
+
+    document_.set_change_listener(invalidate);
+    runtime_->set_invalidate(invalidate);
+
+    const Clock::time_point start = Clock::now();
 
     if (flags_.exit_after_ms != 0) {
-      exit_at_ = Clock::now() + std::chrono::milliseconds(flags_.exit_after_ms);
+      exit_at_ = start + std::chrono::milliseconds(flags_.exit_after_ms);
     }
 
-    auto mounted = runtime_->mount();
-
-    if (mounted) return true;
-    error = "the scene was refused: " + mounted.error();
-
-    return false;
+    if (flags_.update_after_ms != 0) {
+      update_at_ = start + std::chrono::milliseconds(flags_.update_after_ms);
+    }
   }
 
   int exit_code() const {
     if (exit_code_ != 0) return exit_code_;
     const std::string error = renderer_->first_error();
 
-    if (error.empty()) return 0;
-    std::cerr << config_.name << ": GPU error: " << one_line(error) << '\n';
+    if (!error.empty()) {
+      std::cerr << config_.name << ": GPU error: " << one_line(error) << '\n';
 
-    return kExitFailed;
+      return kExitFailed;
+    }
+
+    return runtime_->error_count() == 0 ? 0 : kExitFailed;
   }
 
   void on_event(platform::Window& window, const platform::Event& event) override {
@@ -148,6 +158,30 @@ class WindowedApp final : public platform::FrameHandler {
     }
   }
 
+  /** Runs the JS side of a frame and the bench's edit; false when the run stopped. */
+  bool prepare_frame(platform::Window& window) {
+    // Due timers, the frame hook, the microtask drain and the apply, only when something asked.
+    in_frame_ = true;
+    const Outcome prepared = runtime_->frame_begin();
+
+    in_frame_ = false;
+
+    if (!prepared) {
+      stop(window, prepared.error());
+
+      return false;
+    }
+
+    // The bench's edit is part of the frame: apply, marks and what they save all land in `work`.
+    if (const std::string refused = edit_frame(); !refused.empty()) {
+      stop(window, refused);
+
+      return false;
+    }
+
+    return true;
+  }
+
   void on_frame(platform::Window& window) override {
     startup::mark("first_frame_callback");
     const platform::WindowMetrics metrics = window.metrics();
@@ -156,12 +190,7 @@ class WindowedApp final : public platform::FrameHandler {
     const std::uint64_t allocs_before = counter != nullptr ? counter() : 0;
     const auto begun = std::chrono::steady_clock::now();
 
-    // The bench's edit is part of the frame: apply, marks and what they save all land in `work`.
-    if (const std::string refused = edit_frame(); !refused.empty()) {
-      stop(window, refused);
-
-      return;
-    }
+    if (!prepare_frame(window)) return;
 
     auto drawn = frames_.draw({
         .width = metrics.logical_width,
@@ -169,6 +198,7 @@ class WindowedApp final : public platform::FrameHandler {
         .scale = metrics.scale,
         .clear = config_.background,
         .capture = flags_.window_snap.has_value() && frames_drawn_ == 0,
+        .cull = flags_.cull,
         .track_damage = true,
         // A run that counts frames, and the bench, want every frame on the screen.
         .force = flags_.bench || flags_.frames != 0,
@@ -205,23 +235,39 @@ class WindowedApp final : public platform::FrameHandler {
     startup::report();
     log_frame(metrics);
 
+    if (flags_.update_after_frames != 0 && frames_drawn_ == flags_.update_after_frames) {
+      call_update(window);
+    }
+
     count_frame(window);
   }
 
   std::optional<Clock::time_point> deadline() const override {
-    const auto timer = runtime_->next_timer();
+    std::optional<Clock::time_point> earliest = exit_at_;
 
-    if (!timer) return exit_at_;
-    const Clock::time_point due = clock_.at(*timer);
+    const auto consider = [&earliest](const std::optional<Clock::time_point>& time) {
+      if (time && (!earliest || *time < *earliest)) earliest = time;
+    };
 
-    return exit_at_ ? std::min(*exit_at_, due) : due;
+    consider(update_at_);
+
+    if (const auto timer = runtime_->next_timer()) consider(clock_.at(*timer));
+
+    return earliest;
   }
 
   void on_deadline(platform::Window& window) override {
-    if (auto ran = runtime_->advance_to(clock_.now()); !ran) {
-      stop(window, ran.error());
+    if (const auto timer = runtime_->next_timer(); timer && *timer <= clock_.now()) {
+      if (auto ran = runtime_->deadline_passed(); !ran) {
+        stop(window, ran.error());
 
-      return;
+        return;
+      }
+    }
+
+    if (update_at_ && *update_at_ <= Clock::now()) {
+      update_at_.reset();
+      call_update(window);
     }
 
     if (!exit_at_ || *exit_at_ > Clock::now()) return;
@@ -234,6 +280,12 @@ class WindowedApp final : public platform::FrameHandler {
   }
 
  private:
+  /** The host calls the app's update function and nothing else; the change listener asks for the
+   * frame. */
+  void call_update(platform::Window& window) {
+    if (auto called = runtime_->call_update(); !called) stop(window, called.error());
+  }
+
   void pointer(platform::Window& window, tree::PointerInput::Kind kind,
                const platform::Event& event) {
     const tree::PointerInput input{
@@ -390,9 +442,14 @@ class WindowedApp final : public platform::FrameHandler {
   void log_frame(const platform::WindowMetrics& metrics) const {
     if (!flags_.log_frames) return;
 
-    std::cout << std::format(R"({{"type":"frame","n":{},"t":{},"w":{},"h":{},"scale":{}}})",
+    // A JS app also says how many times the host has entered JS: a frame that shows an update has
+    // more than the one before it, and an idle frame has the same.
+    const std::string entries =
+        config_.js ? std::format(R"(,"jsEntries":{})", runtime_->js_entries()) : std::string();
+
+    std::cout << std::format(R"({{"type":"frame","n":{},"t":{},"w":{},"h":{},"scale":{}{}}})",
                              frames_drawn_, unix_milliseconds(), metrics.pixels.width,
-                             metrics.pixels.height, metrics.scale)
+                             metrics.pixels.height, metrics.scale, entries)
               << '\n'
               << std::flush;
   }
@@ -401,16 +458,18 @@ class WindowedApp final : public platform::FrameHandler {
   Flags flags_;
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
-  tree::Document document_;
-  SystemClock clock_;
-  std::unique_ptr<AppInstance> app_;
+  tree::Document& document_;
+  const SystemClock& clock_;
+  MadeDriver made_;
   std::unique_ptr<TraceWriter> trace_;
-  std::unique_ptr<Runtime> runtime_;
+  Driver* runtime_;
   FrameRenderer frames_;
   std::optional<Bench> bench_;
   BenchEdit edit_{BenchEditMode::kNone, 0};
   std::int64_t apply_ns_ = 0;
   std::optional<Clock::time_point> exit_at_;
+  std::optional<Clock::time_point> update_at_;
+  bool in_frame_ = false;
   std::uint32_t frames_drawn_ = 0;
   std::uint32_t resizes_ = 0;
   std::uint32_t exposes_ = 0;
@@ -419,6 +478,16 @@ class WindowedApp final : public platform::FrameHandler {
   bool exposed_ = false;
   int exit_code_ = 0;
 };
+
+std::optional<WarmClock> bench_clock(const AppConfig& config, const Flags& flags) {
+  if (!flags.bench) return std::nullopt;
+  std::cerr << config.name << ": bench clock: " << (flags.bench_clock_warm ? "warm" : "quiet")
+            << '\n';
+
+  if (flags.bench_clock_warm) return std::optional<WarmClock>(std::in_place);
+
+  return std::nullopt;
+}
 
 }  // namespace
 
@@ -432,6 +501,40 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
   startup::mark("font_loaded");
 
   if (!font) return fail(config, one_line(font.error()), kExitFailed);
+
+  // The app is built and mounted while the GPU worker is still setting up the device (D-42): for a
+  // JS app that is V8 starting and the bundle running.
+  const DocumentSizes sizes = document_sizes(config, flags);
+  tree::Document document(sizes.op_words, sizes.string_bytes);
+  const SystemClock clock;
+  std::unique_ptr<TraceWriter> trace;
+
+  if (flags.trace) {
+    auto opened = TraceWriter::open(*flags.trace);
+
+    if (!opened) return fail(config, one_line(opened.error()), kExitUsage);
+    trace = std::move(*opened);
+  }
+
+  auto made = make_driver(config, {
+                                      .document = &document,
+                                      .clock = &clock,
+                                      .trace = trace.get(),
+                                      .flags = &flags,
+                                      .scene = plan.scene,
+                                  });
+
+  if (!made) return fail(config, one_line(made.error()), kExitFailed);
+  made->driver->set_viewport(&*font, plan.size.width, plan.size.height);
+
+  if (auto mounted = made->driver->mount(); !mounted) {
+    const std::string reason =
+        config.js ? mounted.error() : "the scene was refused: " + mounted.error();
+
+    return fail(config, one_line(reason), kExitFailed);
+  }
+
+  startup::mark("app_ready");
 
   auto window = platform::create_window({
       .title = flags.title.value_or(config.title),
@@ -451,34 +554,17 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
 
   std::cerr << config.name << ": adapter " << adapter.description << " (" << adapter.kind << ", "
             << adapter.backend << ")\n";
-  WindowedApp app(config, flags, std::move(*renderer), std::move(*font));
-  std::string error;
 
-  std::unique_ptr<TraceWriter> trace;
+  WindowedApp app(config, flags, std::move(*renderer), std::move(*font), &document, &clock,
+                  std::move(*made), std::move(trace));
 
-  if (flags.trace) {
-    auto opened = TraceWriter::open(*flags.trace);
-
-    if (!opened) return fail(config, one_line(opened.error()), kExitUsage);
-    trace = std::move(*opened);
-  }
-
-  if (!app.ready(**window, config.make_app(plan.scene), std::move(trace), error)) {
-    return fail(config, one_line(error), kExitFailed);
-  }
+  app.ready(**window);
 
   startup::mark("scene_built");
   startup::mark("loop_entered");
 
   // Only a bench run keeps another core busy, and only for the run (D-59).
-  std::optional<WarmClock> warm_clock;
-
-  if (flags.bench) {
-    std::cerr << config.name << ": bench clock: " << (flags.bench_clock_warm ? "warm" : "quiet")
-              << '\n';
-
-    if (flags.bench_clock_warm) warm_clock.emplace();
-  }
+  const std::optional<WarmClock> warm_clock = bench_clock(config, flags);
 
   platform::run(**window, app);
 

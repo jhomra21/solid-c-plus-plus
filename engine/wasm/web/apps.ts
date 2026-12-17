@@ -87,7 +87,7 @@ export function parseSettings(name: AppName, search: string): Settings {
   };
 }
 
-/** The globals the app's JS reads as scxLaunch: the same names and values the native examples pass (engine/js-app AppOptions::launch). */
+/** The globals the app's JS reads as scxLaunch: the same names and values the native examples pass (engine/scx, JsAppSpec::launch). */
 export type Launch = {
   readonly on?: number;
   readonly scene?: number;

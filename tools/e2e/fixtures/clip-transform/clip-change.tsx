@@ -9,7 +9,7 @@ const [values, setValues] = createSignal<Values>(BEFORE);
 
 render(() => <Scene values={values} />);
 
-// SAFETY: the host reads scxApp by name (engine/js-app, JsApp::call).
+// SAFETY: the host reads scxApp by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void } }).scxApp = {
   update() {
     setValues(AFTER);

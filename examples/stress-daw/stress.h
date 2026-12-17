@@ -10,7 +10,7 @@
 #include "record.h"
 #include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
-#include "scx/js_app/js_app.h"
+#include "scx/js_app.h"
 #include "scx/text/font_engine.h"
 #include "transport.h"
 
@@ -32,7 +32,7 @@ struct FrameResult {
 /** The font and the JS app of a scene. They need no GPU, so they load while the GPU starts. */
 struct SceneParts {
   text::FontEngine font;
-  std::unique_ptr<js_app::JsApp> app;
+  std::unique_ptr<JsApp> app;
 };
 
 /** The farthest each moving thing went, to show it never left its content. */
@@ -73,7 +73,7 @@ class Stress {
 
   std::uint64_t frames_drawn() const { return frames_; }
   tree::Document& document() { return app_->document(); }
-  js_app::JsApp& app() { return *app_; }
+  JsApp& app() { return *app_; }
   text::FontEngine& font() { return font_; }
   const text::FontEngine& font() const { return font_; }
   gpu::Renderer& renderer() { return *renderer_; }
@@ -86,7 +86,7 @@ class Stress {
 
  private:
   Stress(const Options& options, std::unique_ptr<gpu::Renderer> renderer, text::FontEngine font,
-         std::unique_ptr<js_app::JsApp> app);
+         std::unique_ptr<JsApp> app);
 
   std::expected<void, std::string> prepare(const FrameGeometry& geometry);
   void tick();
@@ -95,7 +95,7 @@ class Stress {
   Options options_;
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
-  std::unique_ptr<js_app::JsApp> app_;
+  std::unique_ptr<JsApp> app_;
   FrameRenderer frames_renderer_;
   MeterModel model_;
   std::unique_ptr<Transport> transport_;

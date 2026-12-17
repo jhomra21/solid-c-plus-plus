@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -78,6 +81,9 @@ class AppInstance {
   CxCore core;
 };
 
+class Driver;
+struct DriverContext;
+
 /** Everything the runner needs from an app, with the app's State type erased. */
 struct AppConfig {
   std::string name;
@@ -92,6 +98,21 @@ struct AppConfig {
   std::string error;
   /** A new app in the named scene's state. An empty name selects the default scene. */
   std::function<std::unique_ptr<AppInstance>(std::string_view)> make_app;
+
+  /** A JS app (JsAppSpec): the runner drives it through `make_driver` instead of `make_app`. */
+  bool js = false;
+  /** The side of the glyph atlas in pixels; --atlas-side overrides it. */
+  std::uint32_t atlas_side = 512;
+  /** The op buffer's size in words and the string area's in bytes. Zero: the engine's default. */
+  std::size_t op_words = 0;
+  std::size_t string_bytes = 0;
+  /** The global function of the app's host-driven update. Empty: none. */
+  std::string update_function;
+  /** The app script that sits next to the executable; --bundle overrides it. */
+  std::filesystem::path bundle;
+  // PERF: std::function is fine here: one call per run.
+  std::function<std::expected<std::unique_ptr<Driver>, std::string>(const DriverContext&)>
+      make_driver;
 };
 
 /** The runner behind scx::run: flags, startup, the windowed loop and the headless path. */

@@ -4,14 +4,13 @@
 #include <utility>
 #include <vector>
 
+#include "app_runtime.h"
 #include "runner.h"
 #include "scx/core/startup_trace.h"
 
 namespace scx::detail {
 
 namespace {
-
-constexpr std::uint32_t kAtlasSide = 512;
 
 std::filesystem::path default_font_dir() { return SCX_FONT_DIR; }
 
@@ -24,6 +23,8 @@ RunPlan make_plan(const AppConfig& config, const Flags& flags) {
       .size = flags.size.value_or(fallback),
       .scale = flags.scale.value_or(1),
       .font_dir = flags.font_dir.value_or(default_font_dir()),
+      .atlas_side = flags.atlas_side.value_or(config.atlas_side),
+      .bold_font = flags.bold_font,
   };
 }
 
@@ -70,7 +71,9 @@ int run_checked(const AppConfig& config, std::span<const char* const> args) {
 
   if (!config.error.empty()) return fail(config, config.error, kExitFailed);
 
-  if (!config.make_app) return fail(config, "the app has no view", kExitFailed);
+  if (!config.make_app && !config.make_driver) {
+    return fail(config, "the app has no view", kExitFailed);
+  }
 
   if (config.fonts.empty()) return fail(config, "the app has no font", kExitFailed);
 
@@ -96,7 +99,42 @@ std::expected<text::FontEngine, std::string> load_fonts(const AppConfig& config,
     files.push_back({.path = plan.font_dir / font.file, .weight = font.weight});
   }
 
-  return text::FontEngine::load_family(files, kAtlasSide);
+  if (plan.bold_font) files.push_back({.path = *plan.bold_font, .weight = 600});
+
+  return text::FontEngine::load_family(files, plan.atlas_side);
+}
+
+std::expected<MadeDriver, std::string> make_driver(const AppConfig& config,
+                                                   const DriverContext& context) {
+  if (config.make_driver) {
+    auto driver = config.make_driver(context);
+
+    if (!driver) return std::unexpected(std::move(driver.error()));
+
+    return MadeDriver{.driver = std::move(*driver)};
+  }
+
+  MadeDriver made{.app = config.make_app(context.scene)};
+
+  made.driver = std::make_unique<Runtime>(context.document, made.app.get(), context.clock,
+                                          context.virtual_clock, context.trace);
+
+  return made;
+}
+
+DocumentSizes document_sizes(const AppConfig& config, const Flags& flags) {
+  std::size_t words = tree::kDefaultOpWords;
+
+  if (flags.op_words != 0) {
+    words = flags.op_words;
+  } else if (config.op_words != 0) {
+    words = config.op_words;
+  }
+
+  return {
+      .op_words = words,
+      .string_bytes = config.string_bytes != 0 ? config.string_bytes : tree::kDefaultStringBytes,
+  };
 }
 
 int run_config(const AppConfig& config, int argc, char** argv) {

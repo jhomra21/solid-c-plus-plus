@@ -17,7 +17,7 @@ const [decoy, setDecoy] = createSignal(DECOY);
 
 render(() => <Labels text={text} size={size} weight={weight} decoy={decoy} />);
 
-// SAFETY: the host reads scxApp by name (engine/js-app, JsApp::call).
+// SAFETY: the host reads scxApp by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void } }).scxApp = {
   update() {
     setDecoy("");

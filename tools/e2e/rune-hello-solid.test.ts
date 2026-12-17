@@ -174,7 +174,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
         const bundle = join(ARTIFACT_DIR, `${entry.name}.js`);
 
         await bundleApp(join(FIXTURES, entry.fixture), bundle);
-        const run = await runApp("scx-rune-hello-solid", ["--bundle", bundle, "--log-frames", "--toggle-after-ms", "300", "--exit-after-ms", "1200"]);
+        const run = await runApp("scx-rune-hello-solid", ["--bundle", bundle, "--log-frames", "--update-after-ms", "300", "--exit-after-ms", "1200"]);
 
         expect(run.code).toBe(1);
         expect(run.stdout).toContain('"type":"frame"');
@@ -191,7 +191,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
     }, TIMEOUT_MS);
   });
 
-  type FrameLog = { readonly type: string; readonly on?: boolean };
+  type FrameLog = { readonly type: string; readonly jsEntries?: number };
 
   function frames(stdout: string): FrameLog[] {
     // SAFETY: the app prints exactly these JSON lines with --log-frames.
@@ -210,13 +210,15 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
 
     test("a toggle between frames is drawn once, showing the new state, and the loop goes quiet", async () => {
       // Counted inside one run: a second, quiet process can get its own extra redraw from the window system.
-      const toggled = await runApp("scx-rune-hello-solid", ["--log-frames", "--toggle-after-ms", "500", "--exit-after-ms", "1500"]);
+      const toggled = await runApp("scx-rune-hello-solid", ["--log-frames", "--update-after-ms", "500", "--exit-after-ms", "1500"]);
       const drawn = frames(toggled.stdout).filter((entry) => entry.type === "frame");
-      const firstOn = drawn.findIndex((entry) => entry.on === true);
+      // The frame that shows the toggled state is the first one after the host entered JS again.
+      const idle = drawn[0]?.jsEntries ?? 0;
+      const firstOn = drawn.findIndex((entry) => (entry.jsEntries ?? 0) > idle);
 
       expect(toggled.code).toBe(0);
       expect(firstOn).toBeGreaterThan(0);
-      expect(drawn.slice(firstOn).every((entry) => entry.on === true)).toBe(true);
+      expect(drawn.slice(firstOn).every((entry) => (entry.jsEntries ?? 0) > idle)).toBe(true);
       expect(drawn.length - firstOn).toBeLessThanOrEqual(2);
     }, TIMEOUT_MS);
 

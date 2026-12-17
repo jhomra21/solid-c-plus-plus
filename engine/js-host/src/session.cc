@@ -8,13 +8,13 @@
 #include "scx/tree/reason.h"
 
 namespace scx::js_host {
-using js::ConsoleSink;
 using js::Error;
 using js::HostFunction;
 using js::Object;
 using js::Result;
 using js::Runtime;
 using js::Value;
+using runtime::ConsoleSink;
 
 namespace {
 
@@ -87,17 +87,33 @@ std::string report_json(const Report& report) {
 }
 
 Result<std::unique_ptr<Session>> Session::create(Runtime& runtime, tree::Document& document,
-                                                 BridgeHooks hooks, ConsoleSink console) {
-  if (auto globals = install_globals(runtime, std::move(console)); !globals) {
+                                                 BridgeHooks hooks, ConsoleSink console,
+                                                 const Clock& clock) {
+  if (auto globals = runtime::install_globals(runtime, std::move(console)); !globals) {
     return std::unexpected(std::move(globals.error()));
   }
+
+  auto timers = std::make_unique<runtime::Timers>(runtime, clock);
+
+  if (auto installed = timers->install(); !installed) {
+    return std::unexpected(std::move(installed.error()));
+  }
+
+  std::unique_ptr<Session> session(new Session(runtime));
+
+  // A requested frame is what makes the next window frame enter JS (pump_if_wanted).
+  hooks.request_frame = [raw = session.get(), asked = std::move(hooks.request_frame)] {
+    raw->frame_wanted_ = true;
+
+    if (asked) asked();
+  };
 
   auto bridge = HostBridge::install(runtime, document, std::move(hooks));
 
   if (!bridge) return std::unexpected(std::move(bridge.error()));
-  std::unique_ptr<Session> session(new Session(runtime));
 
   session->bridge_ = std::move(*bridge);
+  session->timers_ = std::move(timers);
 
   return session;
 }
@@ -141,6 +157,30 @@ bool Session::drain(std::string stage) {
   }
 
   return true;
+}
+
+void Session::run_timer_callback(const Object& callback, std::span<const Value> args) {
+  std::optional<Result<Value>> called;
+
+  {
+    const JsTimer timer(js_time_, js_entries_);
+
+    called.emplace(runtime_->call(callback, args));
+  }
+
+  if (!*called) record_error("timer", called->error());
+  drain("microtasks");
+}
+
+std::size_t Session::run_timers(Millis now) {
+  const std::size_t ran =
+      timers_->run_due(now, [this](const Object& callback, std::span<const Value> args) {
+        run_timer_callback(callback, args);
+      });
+
+  if (ran != 0) frame_wanted_ = true;
+
+  return ran;
 }
 
 bool Session::load(std::string_view source, std::string_view name) {
@@ -196,6 +236,37 @@ Result<void> Session::set_global_object(std::string_view name,
   return runtime_->set_property(runtime_->global(), name, Value::object(object));
 }
 
+Result<std::size_t> Session::advance_virtual(VirtualClock& clock, Millis target) {
+  std::size_t total = 0;
+
+  for (int round = 0; round < kMaxTimerRuns; ++round) {
+    const std::optional<Millis> due = timers_->next_due();
+
+    if (!due || *due > target) break;
+    clock.advance_to(*due);
+    total += run_timers(clock.now());
+    pump();
+  }
+
+  if (const auto due = timers_->next_due(); due && *due <= target) {
+    return std::unexpected(Error{
+        .message = std::format("{} timer passes ran and more are due: the timers do not settle",
+                               kMaxTimerRuns),
+    });
+  }
+
+  clock.advance_to(target);
+
+  return total;
+}
+
+bool Session::pump_if_wanted() {
+  if (!frame_wanted_) return false;
+  pump();
+
+  return true;
+}
+
 tree::ApplyResult Session::pump() {
   run_frame_hook();
   drain("microtasks");
@@ -210,6 +281,9 @@ tree::ApplyResult Session::pump() {
         .reason = std::string(tree::reason_name(result.reason)),
     });
   }
+
+  // A frame asked for while this one ran is served by it.
+  frame_wanted_ = false;
 
   return result;
 }

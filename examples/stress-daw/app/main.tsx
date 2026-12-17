@@ -58,5 +58,5 @@ const app: StressApp = {
   },
 };
 
-// SAFETY: scxApp is a global this script owns; the host reads it by name (engine/js-app, JsApp::call).
+// SAFETY: scxApp is a global this script owns; the host reads it by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: StressApp }).scxApp = app;

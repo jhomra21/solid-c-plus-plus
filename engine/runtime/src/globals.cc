@@ -1,9 +1,17 @@
-#include "scx/js/globals.h"
+#include "scx/runtime/globals.h"
 
 #include <memory>
 #include <string>
 
-namespace scx::js {
+namespace scx::runtime {
+
+using js::Error;
+using js::ErrorKind;
+using js::HostFunction;
+using js::Object;
+using js::Result;
+using js::Runtime;
+using js::Value;
 
 namespace {
 
@@ -75,4 +83,4 @@ Result<void> install_globals(Runtime& runtime, ConsoleSink sink) {
       Value::object(runtime.make_function("queueMicrotask", queue_microtask_function(runtime))));
 }
 
-}  // namespace scx::js
+}  // namespace scx::runtime

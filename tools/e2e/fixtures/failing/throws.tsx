@@ -15,5 +15,5 @@ function fail(): void {
   throw new Error("update failed on purpose");
 }
 
-// SAFETY: the host reads scxApp by name (engine/js-app, JsApp::call).
+// SAFETY: the host reads scxApp by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void; toggle(): void } }).scxApp = { update: fail, toggle: fail };

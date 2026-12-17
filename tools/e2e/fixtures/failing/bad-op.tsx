@@ -22,5 +22,5 @@ function writeBadBatch(): void {
   writer.commit();
 }
 
-// SAFETY: the host reads scxApp by name (engine/js-app, JsApp::call).
+// SAFETY: the host reads scxApp by name (engine/scx, JsApp::call).
 (globalThis as { scxApp?: { update(): void; toggle(): void } }).scxApp = { update: writeBadBatch, toggle: writeBadBatch };

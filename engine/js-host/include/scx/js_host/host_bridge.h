@@ -8,12 +8,11 @@
 #include <string_view>
 #include <vector>
 
-#include "scx/js/globals.h"
 #include "scx/js/runtime.h"
+#include "scx/runtime/globals.h"
 #include "scx/tree/document.h"
 
 namespace scx::js_host {
-using js::ConsoleSink;
 using js::Error;
 using js::ErrorKind;
 using js::HostFunction;
@@ -21,6 +20,7 @@ using js::Object;
 using js::Result;
 using js::Runtime;
 using js::Value;
+using runtime::ConsoleSink;
 
 /** What the bridge needs from the app that owns the window and the frame loop. */
 struct BridgeHooks {

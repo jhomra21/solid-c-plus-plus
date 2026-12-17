@@ -19,6 +19,12 @@ namespace scx::js_v8 {
 struct RuntimeOptions {
   /** The heap limit in megabytes; zero keeps V8's default. Running out kills the process. */
   std::size_t max_heap_mb = 0;
+  /**
+   * Ends a JS entry that runs longer than this many milliseconds with an error (the dev watchdog,
+   * D-61); zero starts no thread. It also caps ArrayBuffer memory (see the allocator in
+   * v8_runtime.cc), which does not depend on this option.
+   */
+  std::size_t watchdog_ms = 0;
 };
 
 /** A new isolate and context. An Error when V8 cannot start, or was shut down. */

@@ -18,6 +18,55 @@ constexpr std::uint32_t kRuntimeSlot = 0;
 constexpr std::size_t kMegabyte = std::size_t{1024} * std::size_t{1024};
 constexpr int kOutOfMemoryStatus = 70;
 
+/** The most ArrayBuffer memory a script may hold when no heap limit says otherwise. */
+constexpr std::size_t kDefaultBufferCapMb = 2048;
+
+/**
+ * V8's default allocator, with a cap on one allocation and on the total. Without it a script that
+ * asks for 2**45 bytes depends on what the OS's calloc does with 32 TB: on Windows it fails and V8
+ * throws a RangeError, but a large reservation that the OS grants can reach a V8 CHECK that kills
+ * the process with SIGTRAP (exit 133, D-44). A refused allocation is a catchable RangeError on
+ * every OS (E2E [huge-array-buffer]).
+ */
+/** The raw memory type of V8's Allocator interface, named from the interface itself. */
+using RawMemory = decltype(::v8::ArrayBuffer::Allocator::NewDefaultAllocator()->Allocate(0));
+
+class CappedAllocator final : public ::v8::ArrayBuffer::Allocator {
+ public:
+  explicit CappedAllocator(std::size_t cap)
+      : inner_(::v8::ArrayBuffer::Allocator::NewDefaultAllocator()), cap_(cap) {}
+
+  RawMemory Allocate(std::size_t length) override {
+    return reserve(length) ? inner_->Allocate(length) : nullptr;
+  }
+
+  RawMemory AllocateUninitialized(std::size_t length) override {
+    return reserve(length) ? inner_->AllocateUninitialized(length) : nullptr;
+  }
+
+  void Free(RawMemory data, std::size_t length) override {
+    inner_->Free(data, length);
+    held_.fetch_sub(length);
+  }
+
+ private:
+  /** Counts the bytes in, or refuses (and counts nothing) when they would pass the cap. */
+  bool reserve(std::size_t length) {
+    if (length > cap_) return false;
+    std::size_t held = held_.load();
+
+    while (held + length <= cap_) {
+      if (held_.compare_exchange_weak(held, held + length)) return true;
+    }
+
+    return false;
+  }
+
+  std::unique_ptr<::v8::ArrayBuffer::Allocator> inner_;
+  std::size_t cap_;
+  std::atomic<std::size_t> held_{0};
+};
+
 std::uint64_t next_runtime_id() {
   static std::atomic<std::uint64_t> next{1};
 
@@ -97,7 +146,8 @@ js::Result<std::unique_ptr<V8Runtime>> V8Runtime::create(const RuntimeOptions& o
 
 js::Result<void> V8Runtime::init(const RuntimeOptions& options) {
   id_ = next_runtime_id();
-  allocator_.reset(::v8::ArrayBuffer::Allocator::NewDefaultAllocator());
+  allocator_ = std::make_unique<CappedAllocator>(
+      (options.max_heap_mb != 0 ? options.max_heap_mb : kDefaultBufferCapMb) * kMegabyte);
   ::v8::Isolate::CreateParams params;
 
   params.array_buffer_allocator = allocator_.get();
@@ -125,6 +175,11 @@ js::Result<void> V8Runtime::init(const RuntimeOptions& options) {
   context_.Reset(isolate_, ::v8::Context::New(isolate_));
   startup::mark("v8_context_created");
 
+  if (options.watchdog_ms != 0) {
+    watchdog_ =
+        std::make_unique<Watchdog>(isolate_, std::chrono::milliseconds(options.watchdog_ms));
+  }
+
   return {};
 }
 
@@ -136,6 +191,7 @@ V8Runtime::~V8Runtime() {
       if (const std::shared_ptr<V8Handle> handle = entry.second.lock()) handle->release();
     }
 
+    watchdog_.reset();
     rejections_.clear();
     context_.Reset();
     isolate_->SetData(kRuntimeSlot, nullptr);
@@ -465,6 +521,14 @@ js::Result<js::Value> V8Runtime::get_property(const js::Object& target, std::str
   return from_v8(value);
 }
 
+js::Error V8Runtime::watchdog_error() const {
+  return js::Error{
+      .message = std::format(
+          "script terminated: one entry into JS ran longer than {} ms (the dev watchdog, D-61)",
+          watchdog_ ? watchdog_->limit().count() : 0),
+  };
+}
+
 js::Result<js::Value> V8Runtime::eval(std::string_view source, std::string_view source_name) {
   const Entered scope(isolate_, context_);
   const ::v8::TryCatch catcher(isolate_);
@@ -479,11 +543,17 @@ js::Result<js::Value> V8Runtime::eval(std::string_view source, std::string_view 
   ::v8::Local<::v8::Script> script;
   ::v8::Local<::v8::Value> result;
 
+  Entry entry(*this);
+
   if (!::v8::ScriptCompiler::Compile(scope.context, &compiled).ToLocal(&script) ||
       !script->Run(scope.context).ToLocal(&result)) {
+    if (entry.finish()) return std::unexpected(watchdog_error());
+
     return std::unexpected(
         describe(catcher.Exception(), catcher.Message(), stack_of(catcher.Exception())));
   }
+
+  if (entry.finish()) return std::unexpected(watchdog_error());
 
   return from_v8(result).value_or(js::Value());
 }
@@ -506,14 +576,19 @@ js::Result<js::Value> V8Runtime::call(const js::Object& function, std::span<cons
   }
 
   ::v8::Local<::v8::Value> result;
+  Entry entry(*this);
 
   if (!callee->As<::v8::Function>()
            ->Call(scope.context, ::v8::Undefined(isolate_), static_cast<int>(converted.size()),
                   converted.data())
            .ToLocal(&result)) {
+    if (entry.finish()) return std::unexpected(watchdog_error());
+
     return std::unexpected(
         describe(catcher.Exception(), catcher.Message(), stack_of(catcher.Exception())));
   }
+
+  if (entry.finish()) return std::unexpected(watchdog_error());
 
   return from_v8(result).value_or(js::Value());
 }
@@ -533,7 +608,16 @@ js::Result<void> V8Runtime::enqueue_microtask(const js::Object& function) {
 js::Result<void> V8Runtime::drain_microtasks() {
   const Entered scope(isolate_, context_);
 
+  Entry entry(*this);
+
   isolate_->PerformMicrotaskCheckpoint();
+
+  if (entry.finish()) {
+    uncaught_.clear();
+    rejections_.clear();
+
+    return std::unexpected(watchdog_error());
+  }
 
   if (uncaught_.empty() && rejections_.empty()) return {};
   js::Error first = uncaught_.empty() ? rejections_.front().error : uncaught_.front();

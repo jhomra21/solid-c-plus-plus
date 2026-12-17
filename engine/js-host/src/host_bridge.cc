@@ -9,7 +9,6 @@
 #include "scx/tree/schema.h"
 
 namespace scx::js_host {
-using js::ConsoleSink;
 using js::Error;
 using js::ErrorKind;
 using js::HostFunction;
@@ -17,6 +16,7 @@ using js::Object;
 using js::Result;
 using js::Runtime;
 using js::Value;
+using runtime::ConsoleSink;
 
 namespace {
 

@@ -11,6 +11,7 @@
 
 #include "scx/js/runtime.h"
 #include "scx/js_v8/runtime.h"
+#include "watchdog.h"
 
 namespace scx::js_v8 {
 
@@ -98,6 +99,34 @@ class V8Runtime final : public js::Runtime {
     js::Error error;
   };
 
+  /** One entry into JS, timed by the watchdog when there is one. */
+  class Entry {
+   public:
+    explicit Entry(V8Runtime& runtime) : runtime_(&runtime) {
+      if (runtime.watchdog_) runtime.watchdog_->enter();
+    }
+    Entry(const Entry&) = delete;
+    Entry& operator=(const Entry&) = delete;
+    Entry(Entry&&) = delete;
+    Entry& operator=(Entry&&) = delete;
+    ~Entry() { finish(); }
+
+    /** Ends the entry; true when the watchdog terminated it. Safe to call twice. */
+    bool finish() {
+      if (done_ || !runtime_->watchdog_) return false;
+      done_ = true;
+      terminated_ = runtime_->watchdog_->leave();
+
+      return terminated_;
+    }
+
+   private:
+    V8Runtime* runtime_;
+    bool done_ = false;
+    bool terminated_ = false;
+  };
+
+  js::Error watchdog_error() const;
   js::Result<void> init(const RuntimeOptions& options);
   js::Object wrap(::v8::Local<::v8::Value> value);
   js::Result<::v8::Local<::v8::Object>> object_of(const js::Object& handle);
@@ -113,6 +142,7 @@ class V8Runtime final : public js::Runtime {
   std::uint64_t id_ = 0;
   std::shared_ptr<Liveness> liveness_ = std::make_shared<Liveness>();
   std::unique_ptr<::v8::ArrayBuffer::Allocator> allocator_;
+  std::unique_ptr<Watchdog> watchdog_;
   ::v8::Isolate* isolate_ = nullptr;
   ::v8::Global<::v8::Context> context_;
   std::deque<js::HostFunction> functions_;

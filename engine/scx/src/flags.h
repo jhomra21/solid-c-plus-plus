@@ -20,6 +20,9 @@ inline constexpr float kMaxScale = 8;
 /** The largest --at: a year, so the clock arithmetic cannot overflow. */
 inline constexpr std::int64_t kMaxAtMs = 86400000LL * 365;
 
+/** The smallest --atlas-side. */
+inline constexpr std::uint32_t kMinAtlasSide = 64;
+
 /** The smallest --op-words: the largest single op and its strings must still fit. */
 inline constexpr std::uint32_t kMinOpWords = 64;
 
@@ -68,6 +71,24 @@ struct Flags {
   bool bench_clock_warm = true;
   bool bench_clock_given = false;
   std::uint32_t exit_after_ms = 0;
+  /** JS apps (engine/scx/README.md): the script, and the host-driven update (`update_function`). */
+  std::optional<std::filesystem::path> bundle;
+  /** --after-snap, --after-tree: call the update after the first outputs and write these. */
+  std::optional<std::filesystem::path> after_snap;
+  std::optional<std::filesystem::path> after_tree;
+  /** --bench-updates N: headless, call the update N times, one per frame, and print the timings. */
+  std::uint32_t bench_updates = 0;
+  /** --update-after-ms, --update-after-frames: windowed, call the update once. Zero: never. */
+  std::uint32_t update_after_ms = 0;
+  std::uint32_t update_after_frames = 0;
+  /** --cull on|off: skip nodes outside the window in paint (D-46). */
+  bool cull = true;
+  /** --atlas-side N: the glyph atlas side in pixels; a small one makes it fill and reset (D-46). */
+  std::optional<std::uint32_t> atlas_side;
+  /** --bold-font FILE: a second face loaded as weight 600 beside the app's fonts. */
+  std::optional<std::filesystem::path> bold_font;
+  /** --dev: the developer's run: the JS watchdog is on (D-61). */
+  bool dev = false;
   bool log_frames = false;
   bool show_early = false;
   bool list_scenes = false;
@@ -76,7 +97,8 @@ struct Flags {
 
   /** --snap, --tree, --hit or --script: run without a window. */
   bool headless() const {
-    return snap.has_value() || tree.has_value() || hit.has_value() || script.has_value();
+    return snap.has_value() || tree.has_value() || hit.has_value() || script.has_value() ||
+           after_snap.has_value() || after_tree.has_value() || bench_updates != 0;
   }
 };
 

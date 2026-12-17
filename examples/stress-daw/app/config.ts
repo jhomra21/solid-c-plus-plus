@@ -25,7 +25,7 @@ export const LANE_HEIGHT = 26;
 export const CLIP_STEP = 100;
 export const ROW_HEIGHT = 20;
 
-/** The options the host passes as globalThis.scxLaunch (engine/js-app, AppOptions::launch). */
+/** The options the host passes as globalThis.scxLaunch (engine/scx, JsAppSpec::launch). */
 export type Launch = {
   /** 1: the meters are bound to live slots that C++ writes. 0: Solid signals set them. */
   readonly live: number;

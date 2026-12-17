@@ -1,111 +1,39 @@
 #include <cstdio>
 #include <exception>
-#include <iostream>
-#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
 
-#include "app.h"
-#include "options.h"
-#include "scx/core/startup_trace.h"
-#include "scx/platform/run_loop.h"
+#include "scx/js_app.h"
 
-namespace {
-
-int run_windowed(scx::rune_hello_solid::Options options) {
-  scx::startup::mark("main");
-  // The GPU driver takes about 100 ms to load: start it before anything else, join it before
-  // painting.
-  scx::gpu::RendererStart gpu_start;
-  auto font = scx::rune_hello_solid::load_font(options);
-  scx::startup::mark("font_loaded");
-
-  if (!font) {
-    std::cerr << "scx-rune-hello-solid: " << font.error() << '\n';
-
-    return 1;
-  }
-
-  // V8 starts and the bundle runs here, while the GPU worker is still setting up the device.
-  auto js = scx::rune_hello_solid::make_app(options);
-  std::string load_error;
-
-  if (!js || !(*js)->load(load_error)) {
-    std::cerr << "scx-rune-hello-solid: " << (js ? load_error : js.error()) << '\n';
-
-    return 1;
-  }
-
-  scx::startup::mark("js_app_ready");
-
-  const scx::rune_hello_solid::LogicalSize size = options.logical_size();
-
-  auto window = scx::platform::create_window({
-      .title = options.title,
-      .width = size.width,
-      .height = size.height,
-      .visible = options.show_early,
-  });
-
-  if (!window) {
-    std::cerr << "scx-rune-hello-solid: " << window.error() << '\n';
-
-    return 1;
-  }
-
-  scx::startup::mark("window_created");
-
-  auto renderer = gpu_start.finish((*window)->native_handle(), (*window)->metrics().pixels);
-
-  if (!renderer) {
-    std::cerr << "scx-rune-hello-solid: " << renderer.error() << '\n';
-
-    return 1;
-  }
-
-  scx::startup::mark("renderer_created");
-  const scx::gpu::AdapterInfo& adapter = (*renderer)->adapter();
-
-  std::cerr << "scx-rune-hello-solid: adapter " << adapter.description << " (" << adapter.kind
-            << ", " << adapter.backend << ")\n";
-
-  scx::rune_hello_solid::RuneHelloSolidApp app(std::move(options), std::move(*renderer),
-                                               std::move(*font), std::move(*js));
-
-  std::string error;
-
-  if (!app.ready(**window, error)) {
-    std::cerr << "scx-rune-hello-solid: " << error << '\n';
-
-    return 1;
-  }
-
-  scx::startup::mark("scene_built");
-  scx::platform::run(**window, app);
-
-  return app.exit_code();
-}
-
-int run(std::span<const char* const> args) {
-  auto options = scx::rune_hello_solid::parse_options(args);
-
-  if (!options) {
-    std::cerr << "scx-rune-hello-solid: " << options.error() << '\n';
-
-    return 2;
-  }
-
-  if (options->headless()) return scx::rune_hello_solid::run_headless(*options);
-
-  return run_windowed(std::move(*options));
-}
-
-}  // namespace
-
+// Rune's hello opens a 420x400 window although its AppSpec says 320x200: winit clamps the inner
+// size up to Rune's default minimum, DEFAULT_MIN_SIZE = (420, 400)
+// (crates/rune/src/window/spec/options.rs:8 and :150, applied with with_min_inner_size at :179).
+// Rune's --snap renders at the AppSpec size. These are the same two sizes here.
 int main(int argc, char** argv) {
   try {
-    // SAFETY: argv is an array of argc C strings; it is only viewed, never written.
-    const std::span<const char* const> args(argv + 1, static_cast<std::size_t>(argc - 1));
-
-    return run(args);
+    return scx::run(
+        scx::JsAppSpec{
+            .name = "scx-rune-hello-solid",
+            .title = "scx rune-hello-solid",
+            .snap_size = {.width = 320, .height = 200},
+            .window_size = scx::LogicalSize{.width = 420, .height = 400},
+            .background = scx::unpack_rgba8(0x121314ff),
+            .fonts = {{.file = "Inter-SemiBold.ttf", .weight = 600}},
+            .bundle = SCX_DEFAULT_BUNDLE_PATH,
+            // The same op buffer sizes as the C++ twin, so the benchmark compares like with like.
+            .op_words = 2048,
+            .string_bytes = 8192,
+            .scenes = {"off", "on"},
+            .launch =
+                [](std::string_view scene) {
+                  return std::vector<std::pair<std::string, scx::js::Value>>{
+                      {"on", scx::js::Value::number(scene == "on" ? 1 : 0)},
+                  };
+                },
+            .update_function = "scxApp.toggle",
+        },
+        argc, argv);
   } catch (const std::exception& error) {
     std::fputs(error.what(), stderr);
     std::fputs("\n", stderr);

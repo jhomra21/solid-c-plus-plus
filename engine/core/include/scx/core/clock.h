@@ -24,6 +24,8 @@ class Clock {
   virtual ~Clock() = default;
 
   virtual Millis now() const = 0;
+  /** The same instant with a fraction of a millisecond, for performance.now. */
+  virtual double now_precise() const { return static_cast<double>(now()); }
 };
 
 /** Starts at 0 and moves only forward, only when told. */
@@ -47,6 +49,10 @@ class SystemClock final : public Clock {
 
   Millis now() const override {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - start_).count();
+  }
+
+  double now_precise() const override {
+    return std::chrono::duration<double, std::milli>(Steady::now() - start_).count();
   }
 
   /** The steady-clock instant that is `time` on this clock, for an OS wait. */
