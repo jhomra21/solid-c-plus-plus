@@ -45,7 +45,7 @@ import { basename, join } from "node:path";
 
 import { bundleApp } from "../../packages/solid/bundle.ts";
 import { ensureDirectory, readDump, runExecutable, find, withoutIds } from "./examples.ts";
-import { BACKENDS, binary, runJs, stepOf, stepsOf } from "./js.ts";
+import { BACKENDS, binary, DEFAULT_BACKEND, runJs, stepOf, stepsOf } from "./js.ts";
 import type { JsLine } from "./js.ts";
 
 const ARTIFACT_ROOT = join("artifacts", "e2e", "timers");
@@ -366,8 +366,8 @@ describe("timers in an app", () => {
   }, 120_000);
 
   // The dev watchdog is V8's (D-61 Q2); JavaScriptCore has none by design (D-44), so a JSC build of scx-app would loop until the
-  // harness kills it.
-  test.skipIf((Bun.env["SCX_PRESET"] ?? "").includes("jsc"))("[watchdog-keeps-tree] a timer that never returns ends in one report with the dev watchdog, and the app keeps its tree", async () => {
+  // harness kills it. app() runs the default backend's scx-app, which is JSC when SCX_BACKENDS=jsc.
+  test.skipIf(DEFAULT_BACKEND.name === "jsc")("[watchdog-keeps-tree] a timer that never returns ends in one report with the dev watchdog, and the app keeps its tree", async () => {
     const script = await bundle(join(FIXTURES, "loop-timer.tsx"));
     const path = join(dir, "loop.tree.json");
     const run = await app(["--bundle", script, "--size", "320x200", "--at", "200", "--tree", path], { SCX_WATCHDOG_MS: "300" });

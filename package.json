@@ -16,6 +16,7 @@
     "test:build": "bun test tools/build",
     "test:e2e": "bun test tools/e2e",
     "test:asan": "bun tools/build/asan.ts",
+    "scx": "bun packages/cli/src/main.ts",
     "configure": "bun tools/build/cmake.ts configure",
     "build": "bun tools/build/cmake.ts build",
     "smoke": "bun tools/build/cmake.ts smoke",

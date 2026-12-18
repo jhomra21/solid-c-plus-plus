@@ -84,6 +84,13 @@ class FrameRenderer {
   /** The next tracked frame reports the whole viewport: the window was resized or exposed. */
   void forget_damage() { retained_.forget(); }
 
+  /** Draws another document from now on (a reload made a new one). The kept frame is forgotten, so
+   * the next one is whole. */
+  void set_document(tree::Document* document) {
+    document_ = document;
+    retained_.detach();
+  }
+
  private:
   /** The damage of the frame just painted against the kept one, and whether to draw it. */
   std::expected<void, std::string> compare_with_kept(const FrameSpec& spec,

@@ -23,6 +23,16 @@ using Outcome = std::expected<void, std::string>;
 /** The most timers one wait, or one `--at`, may run before it is called stuck. */
 inline constexpr int kMaxTimerRuns = 1000;
 
+/** What a --dev reload came to. */
+enum class ReloadStatus : std::uint8_t {
+  /** The new bundle runs on the fresh document; the old app is gone. */
+  kReloaded,
+  /** The new bundle failed (one report was printed): the old app still runs on its document. */
+  kKept,
+  /** The bundle could not be read, say while an editor replaces it: nothing changed, try again. */
+  kRetry,
+};
+
 /** What a driver needs from the run it belongs to. All of it outlives the driver. */
 struct DriverContext {
   tree::Document* document = nullptr;
@@ -79,6 +89,13 @@ class Driver {
   virtual Outcome bench_updates(std::uint32_t /*count*/, const std::function<void()>& /*draw*/) {
     return std::unexpected("the app has no update function");
   }
+  /**
+   * A --dev run, JS apps: starts the bundle again on `fresh`, an empty document the caller made
+   * (D-61: a full reload into the same window and GPU device). When it returns kReloaded the old
+   * app, its document's contents and everything it armed are gone and `fresh` is the app's
+   * document; the caller then draws it and may free the old one.
+   */
+  virtual ReloadStatus reload(tree::Document& /*fresh*/) { return ReloadStatus::kKept; }
   /** Problems the app caused so far (JS errors, refused batches): a run with any exits 1. */
   virtual std::size_t error_count() const { return 0; }
   /** Entries into JS so far, for the idle checks. */

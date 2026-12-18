@@ -4,7 +4,7 @@
  * the launch globals their JS reads (scxLaunch).
  */
 
-export type AppName = "hello-solid" | "stress-daw" | "paint-lab" | "timer-lab";
+export type AppName = "hello-solid" | "stress-daw" | "paint-lab" | "timer-lab" | "dev";
 
 /** examples/paint-lab/app.tsx indexes this list with scxLaunch.scene; the names are the native --scene names. */
 export const PAINT_LAB_SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "zero", "zero-ref", "clip", "clip-nested", "clip-transform", "transform"] as const;
@@ -33,6 +33,11 @@ export function appConfig(name: AppName): AppConfig {
   // tools/e2e/fixtures/timers/fill-timer.tsx: a box whose fill changes when a 400 ms timer fires (the E2E page only).
   if (name === "timer-lab") {
     return { opWords: 2048, stringBytes: 8192, atlasSide: 512, clear: 0x121314ff, fonts: [SEMIBOLD], width: 320, height: 200 };
+  }
+
+  // `scx dev --web`: whatever script the developer is editing, sized like the native generic host (engine/scx-app).
+  if (name === "dev") {
+    return { opWords: 65536, stringBytes: 262144, atlasSide: 512, clear: 0x121314ff, fonts: [REGULAR, SEMIBOLD], width: 800, height: 600 };
   }
 
   if (name === "paint-lab") {
@@ -108,7 +113,7 @@ export type Launch = {
 export function launchFor(name: AppName, settings: Settings): Launch {
   if (name === "hello-solid") return { on: settings.on ? 1 : 0 };
 
-  if (name === "timer-lab") return {};
+  if (name === "timer-lab" || name === "dev") return {};
 
   if (name === "paint-lab") return { scene: Math.max(0, PAINT_LAB_SCENES.findIndex((scene) => scene === settings.scene)) };
 

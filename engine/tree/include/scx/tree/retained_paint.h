@@ -71,6 +71,10 @@ class RetainedPaint {
   /** The next compare() is against nothing: the window was exposed, resized or lost its picture. */
   void forget();
 
+  /** Like forget(), for a document that is gone: nothing is written to it, and the next paint()
+   * names the one to use. */
+  void detach();
+
   /** What the last paint() did, and whether and how long scene() batched. */
   const PaintStats& stats() const { return stats_; }
 

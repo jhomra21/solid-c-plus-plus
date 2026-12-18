@@ -204,6 +204,13 @@ class FontEngine {
   /** Starts the second try of a frame: a glyph that does not fit is now an error, not a reset. */
   void begin_retry();
 
+  /**
+   * Drops every shaped line and empties the atlas, so a reload (scx dev) leaves none of the old
+   * app's text behind. Call it between frames: every TextRef a node holds stops being valid, and
+   * the next frame shapes what it shows again.
+   */
+  void reset_text();
+
   TextCacheStats cache_stats() const;
   void set_cache_budget(std::size_t bytes);
 

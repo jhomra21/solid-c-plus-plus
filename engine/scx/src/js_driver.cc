@@ -1,12 +1,16 @@
 #include "js_driver.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <format>
 #include <iostream>
+#include <memory>
 #include <string_view>
+#include <vector>
 
 #include "flags.h"
 #include "scx/js_app.h"
+#include "scx/reload_handoff.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/pointer_router.h"
 #include "scx/tree/reason.h"
@@ -19,6 +23,16 @@ namespace {
 /** What the watchdog's limit is when --dev asks for it and no environment says otherwise. */
 constexpr std::size_t kDefaultWatchdogMs = 5000;
 
+/** The hook a reload calls: nothing in Phase 2, or the E2E probe when SCX_DEV_HANDOFF_PROBE=1. */
+std::shared_ptr<ReloadHandoff> handoff_hook() {
+  // SAFETY of getenv: read once per run, on the main thread, before any other thread exists.
+  const char* probe = std::getenv("SCX_DEV_HANDOFF_PROBE");
+
+  if (probe != nullptr && std::string_view(probe) == "1") return make_probe_handoff();
+
+  return make_empty_handoff();
+}
+
 class JsDriver final : public Driver {
  public:
   JsDriver(std::unique_ptr<JsApp> app, const DriverContext& context, std::string update)
@@ -26,7 +40,8 @@ class JsDriver final : public Driver {
         clock_(context.clock),
         virtual_clock_(context.virtual_clock),
         trace_(context.trace),
-        update_(std::move(update)) {}
+        update_(std::move(update)),
+        handoff_(handoff_hook()) {}
 
   void set_viewport(text::FontEngine* font, float width, float height) override {
     font_ = font;
@@ -124,6 +139,33 @@ class JsDriver final : public Driver {
     return {};
   }
 
+  ReloadStatus reload(tree::Document& fresh) override {
+    const auto started = std::chrono::steady_clock::now();
+    // Taken before anything is torn down; a reload that fails drops it unused.
+    const std::vector<HandoffEntry> saved = handoff_->save(app_->document());
+    const JsApp::Reload done = app_->reload(fresh);
+
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    const double load_ms = std::chrono::duration<double, std::milli>(elapsed).count();
+    const char* status = done == JsApp::Reload::kReloaded ? "reloaded" : "kept";
+
+    if (done == JsApp::Reload::kRetry) return ReloadStatus::kRetry;
+
+    trace(std::format(R"({{"type":"reload","t":{},"status":"{}","loadMs":{:.2f}}})", now_ms(),
+                      status, load_ms));
+
+    if (done != JsApp::Reload::kReloaded) return ReloadStatus::kKept;
+
+    // The old app's press, and every record it had, belong to a tree that is gone.
+    router_ = tree::PointerRouter();
+    const std::size_t restored = handoff_->restore(app_->document(), saved);
+
+    trace(std::format(R"({{"type":"handoff","t":{},"saved":{},"restored":{}}})", now_ms(),
+                      saved.size(), restored));
+
+    return ReloadStatus::kReloaded;
+  }
+
   std::size_t error_count() const override { return app_->error_count(); }
   std::uint64_t js_entries() const override { return app_->js_entries(); }
 
@@ -193,6 +235,7 @@ class JsDriver final : public Driver {
   VirtualClock* virtual_clock_;
   TraceWriter* trace_;
   std::string update_;
+  std::shared_ptr<ReloadHandoff> handoff_;
   std::function<void()> invalidate_;
   text::FontEngine* font_ = nullptr;
   float width_ = 0;

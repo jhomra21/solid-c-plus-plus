@@ -86,6 +86,11 @@ struct Flags {
   std::optional<std::filesystem::path> bold_font;
   /** --dev: the developer's run: the JS watchdog is on (D-61). */
   bool dev = false;
+  /** --dev-parent PID: the process (the CLI) whose end ends a --dev window (D-61). */
+  std::optional<std::uint64_t> dev_parent;
+  /** --dev-snaps DIR: a --dev window writes first.png and reload-N.png, the frame each reload first
+   * presented, into DIR (the E2E tests' evidence). */
+  std::optional<std::filesystem::path> dev_snaps;
   bool log_frames = false;
   bool show_early = false;
   bool list_scenes = false;

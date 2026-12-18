@@ -184,3 +184,19 @@ Timers (`scx-runtime`) run on the runner's clock: the virtual one in a headless 
 Input (Win32 clicks and script `tap`/`pointer` steps) is hit-tested, written to the engine event buffer and delivered to JS in one `dispatch` call per frame; `--trace` adds `event` and `dispatch` lines, and, since Phase 2 M4, a `batch` line (status, op counts by name, as the C++ reconciler's) for each batch JS wrote after the mount.
 
 `examples/stress-daw` keeps its own `main` (its stall, rescale and `perf.json` options are not runner flags) and builds on `scx::JsApp`, the class `scx::run` uses underneath.
+
+## `--dev`: reload on save (Phase 2 M6, D-61)
+
+`scx-app --bundle app.js --dev` (what `scx dev` starts) polls the bundle's size and mtime every 100 ms on the main thread, on the loop's deadline, so a run without `--dev` has no timer and its idle CPU stays 0 (D-40). `--dev` also starts the V8 watchdog (JavaScriptCore has none).
+
+On a change, `JsApp::reload(fresh)` stages a new runtime and Session on a new `Document` while the old ones stay whole, as Rune's `HotViewSlot` stages a view before it swaps:
+
+- The bundle is unreadable (it is between the CLI's temp write and rename): nothing happens, and the host retries on its next poll.
+- The new bundle throws at load, loops past the watchdog, or has its first batch refused: one error report, the old app, document and runtime stay, and the new stamp is accepted (a trace `reload` line says `kept`). The next save recovers.
+- It loads: the old Session, then the old runtime, are destroyed (timers, event records and callbacks go with them), the runner swaps the document, `FontEngine::reset_text()` drops the glyph atlas and shaped lines, `FrameRenderer::set_document()` drops the retained scene, the pointer router is reset, and the next frame is a full draw. The window, the surface and the GPU device are kept: no second adapter or device is created. JS state is lost.
+
+**Handoff hook** (`scx/reload_handoff.h`): `ReloadHandoff::save(const Document&)` returns `HandoffEntry{path, kind, bytes}` for the old tree and `restore(Document&, entries)` is called on the new tree, once per reload, between the load and the first frame. A node's path is its keys from the root joined by `/` (an unkeyed child is `#position`; `/`, `%`, `#` in a key are escaped as `%2F`, `%25`, `%23`). Phase 2 uses `make_empty_handoff()` (saves and restores nothing). `SCX_DEV_HANDOFF_PROBE=1` selects `make_probe_handoff()` (one entry per keyed node), which the E2E uses to prove the hook runs. Scroll offsets and animations use it from Phase 4, like Rune's `hot_state`.
+
+Extra flags (windowed, need `--dev`; exit 2 "need --dev" otherwise): `--dev-parent PID` ends the host when that process is gone (checked on the same 100 ms deadline as the poll); `--dev-snaps DIR` writes `first.png`/`first.tree.json` and, for the first presented frame after reload N, `reload-N.png`/`reload-N.tree.json` (the E2E reads the tree to see the new label).
+
+Trace lines (`--trace`): `{"type":"reload","status":"reloaded|kept","loadMs"}`, `{"type":"handoff","saved","restored"}`, and `{"type":"reload_presented","sinceWriteMs"}` (from the bundle's mtime to the presented frame); the frame line's `cause` is `reload`.

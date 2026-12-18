@@ -4,6 +4,7 @@
 | --- | --- |
 | `bun run configure [preset]` | `cmake --preset`, then copies `compile_commands.json` to `build/` for clang-tidy |
 | `bun run build [preset]` | `cmake --build build/<preset>` |
+| `bun run scx -- bundle <entry> [-o out]`, `bun run scx -- dev <entry> [--web]` | the `scx` CLI (`packages/cli/README.md`): bundle a Solid app, or run it in the native host (or the browser) and reload on every save |
 | `bun run smoke [preset]` | runs `build/<preset>/bin/scx-smoke` |
 | `bun run schema` | regenerates `engine/tree/include/scx/tree/schema.h` and `schema/generated/schema.ts` from `schema/*.json` (needs clang-format: `PATH` or `SCX_LLVM_BIN`) |
 | `bun run schema:check` | exits 1 when a generated schema file is stale; CI runs it before the build |

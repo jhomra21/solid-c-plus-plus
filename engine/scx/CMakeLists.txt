@@ -23,7 +23,7 @@ scx_target_defaults(scx-script)
 if(NOT EMSCRIPTEN)
 add_library(scx-runner STATIC src/run.cc src/flags.cc src/headless_run.cc src/windowed_run.cc
   src/cx_core.cc src/trace.cc src/app_runtime.cc src/script_run.cc src/bench.cc src/bench_edit.cc
-  src/js_app.cc src/js_driver.cc src/js_run.cc)
+  src/js_app.cc src/js_driver.cc src/js_run.cc src/dev_watch.cc src/reload_handoff.cc)
 add_library(scx::runner ALIAS scx-runner)
 target_link_libraries(scx-runner PUBLIC scx::script scx::frame scx::core scx::platform scx::native_platform
   scx::gpu scx::text scx::image scx::tree scx::js scx::js_host scx::js_backend scx::runtime)

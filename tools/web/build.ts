@@ -29,7 +29,7 @@ const ENTRIES = {
 
 const FONTS = ["Inter-Regular.ttf", "Inter-SemiBold.ttf"];
 
-function page(app: string): string {
+export function page(app: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>

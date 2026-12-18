@@ -15,6 +15,8 @@ const LISTS: readonly (readonly [string, readonly string[]])[] = [
   [join("packages", "solid", "src", "shadow-tree.ts"), ["solid-writer.test.ts"]],
   // The M3 list is the header of its own test file; the memory-growth row is a case of wasm.test.ts.
   [join("tools", "e2e", "events.test.ts"), ["events.test.ts", "wasm.test.ts"]],
+  // Phase 2 M6: the header of dev.test.ts (22 rows). Cases that cannot run everywhere are test.skipIf(...)(...).
+  [join("tools", "e2e", "dev.test.ts"), ["dev.test.ts"]],
 ];
 
 /** The names in brackets inside the comment lines of a source file. */
@@ -35,7 +37,7 @@ function namesIn(path: string): string[] {
 function testTitles(file: string): string[] {
   const text = readFileSync(join("tools", "e2e", file), "utf8");
 
-  return [...text.matchAll(/\btest\(\s*[`"]\[([a-z0-9-]+)\]/gu)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
+  return [...text.matchAll(/\btest(?:\.skipIf\(.*?\))?\(\s*[`"]\[([a-z0-9-]+)\]/gu)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 }
 
 describe("every listed failure has an E2E case", () => {

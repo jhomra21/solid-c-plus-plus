@@ -513,6 +513,14 @@ void FontEngine::begin_frame(float device_scale) {
   impl.reset_allowed = true;
 }
 
+void FontEngine::reset_text() {
+  Impl& impl = *impl_;
+
+  impl.reset_atlas();
+  impl.lines.clear();
+  impl.frame_epoch = impl.epoch;
+}
+
 bool FontEngine::atlas_reset_since_frame() const { return impl_->epoch != impl_->frame_epoch; }
 
 void FontEngine::begin_retry() {

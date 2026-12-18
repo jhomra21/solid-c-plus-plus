@@ -56,21 +56,7 @@ js::Result<std::pair<js::Object, js::Object>> resolve_path(js::Runtime& runtime,
 std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(JsAppOptions options,
                                                                  tree::Document* document,
                                                                  const Clock* clock) {
-  auto layer = js::open_runtime_layer(SCX_SOLID_RUNTIME_PATH);
-
-  if (!layer) return std::unexpected(options.name + ": " + layer.error().message);
-  auto runtime = js::backend::create_runtime({.watchdog_ms = options.watchdog_ms});
-
-  if (!runtime) {
-    return std::unexpected(std::string(js::backend::name()) + ": " + runtime.error().message);
-  }
-
-  // Before the host installs anything, so the script starts in a bare context.
-  if (auto loaded = js::load_runtime_layer(**runtime, *layer); !loaded) {
-    return std::unexpected(options.name + ": " + loaded.error().message);
-  }
-
-  std::unique_ptr<JsApp> app(new JsApp(std::move(options), std::move(*runtime)));
+  std::unique_ptr<JsApp> app(new JsApp(std::move(options)));
 
   if (document != nullptr) {
     app->document_ = document;
@@ -85,46 +71,71 @@ std::expected<std::unique_ptr<JsApp>, std::string> JsApp::create(JsAppOptions op
     clock = app->owned_clock_.get();
   }
 
-  js_host::BridgeHooks hooks{
-      .sync =
-          [raw = app.get()] {
-            raw->session_->apply_batch();
+  app->clock_ = clock;
 
-            if (raw->layout_sync_) raw->layout_sync_();
-          },
-      .request_frame =
-          [raw = app.get()] {
-            if (raw->frame_requester_) raw->frame_requester_();
-          },
-  };
-
-  const std::string prefix = app->options_.name;
-
-  auto session = js_host::Session::create(
-      *app->runtime_, *app->document_, std::move(hooks),
-      [](std::string_view level, std::string_view text) {
-        std::cerr << js_host::console_json(level, text) << '\n';
-      },
-      *clock);
-
-  if (!session) return std::unexpected(prefix + ": " + session.error().message);
-  app->session_ = std::move(*session);
-
-  if (!app->options_.launch.empty()) {
-    if (auto set = app->session_->set_global_object("scxLaunch", app->options_.launch); !set) {
-      return std::unexpected(prefix + ": " + set.error().message);
-    }
+  if (auto started = app->start(*app->document_); !started) {
+    return std::unexpected(std::move(started.error()));
   }
 
   return app;
 }
 
-JsApp::JsApp(JsAppOptions options, std::unique_ptr<js::Runtime> runtime)
-    : options_(std::move(options)), runtime_(std::move(runtime)) {}
+std::expected<void, std::string> JsApp::start(tree::Document& document) {
+  const std::string prefix = options_.name;
+  auto layer = js::open_runtime_layer(SCX_SOLID_RUNTIME_PATH);
+
+  if (!layer) return std::unexpected(prefix + ": " + layer.error().message);
+  auto runtime = js::backend::create_runtime({.watchdog_ms = options_.watchdog_ms});
+
+  if (!runtime) {
+    return std::unexpected(std::string(js::backend::name()) + ": " + runtime.error().message);
+  }
+
+  // Before the host installs anything, so the script starts in a bare context.
+  if (auto loaded = js::load_runtime_layer(**runtime, *layer); !loaded) {
+    return std::unexpected(prefix + ": " + loaded.error().message);
+  }
+
+  runtime_ = std::move(*runtime);
+  document_ = &document;
+
+  js_host::BridgeHooks hooks{
+      .sync =
+          [this] {
+            session_->apply_batch();
+
+            if (layout_sync_) layout_sync_();
+          },
+      .request_frame =
+          [this] {
+            if (frame_requester_) frame_requester_();
+          },
+  };
+
+  auto session = js_host::Session::create(
+      *runtime_, document, std::move(hooks),
+      [](std::string_view level, std::string_view text) {
+        std::cerr << js_host::console_json(level, text) << '\n';
+      },
+      *clock_);
+
+  if (!session) return std::unexpected(prefix + ": " + session.error().message);
+  session_ = std::move(*session);
+
+  if (!options_.launch.empty()) {
+    if (auto set = session_->set_global_object("scxLaunch", options_.launch); !set) {
+      return std::unexpected(prefix + ": " + set.error().message);
+    }
+  }
+
+  return {};
+}
+
+JsApp::JsApp(JsAppOptions options) : options_(std::move(options)) {}
 
 JsApp::~JsApp() = default;
 
-bool JsApp::load(std::string& error) {
+bool JsApp::run_bundle(std::string& error, bool& clean) {
   auto source = read_file(options_.bundle);
 
   if (!source) {
@@ -134,10 +145,67 @@ bool JsApp::load(std::string& error) {
   }
 
   startup::mark("js_bundle_read");
-  session_->load(*source, options_.bundle.filename().string());
+  clean = session_->load(*source, options_.bundle.filename().string());
+
+  return true;
+}
+
+bool JsApp::load(std::string& error) {
+  bool clean = false;
+
+  if (!run_bundle(error, clean)) return false;
   print_reports();
 
   return true;
+}
+
+JsApp::Reload JsApp::reload(tree::Document& fresh) {
+  // An editor may be replacing the file right now: look before a runtime is made for it.
+  if (!std::ifstream(options_.bundle, std::ios::binary)) return Reload::kRetry;
+
+  // The old parts stay whole until the new ones have run the bundle: the app is replaced, or not.
+  std::unique_ptr<js_host::Session> old_session = std::move(session_);
+  std::unique_ptr<js::Runtime> old_runtime = std::move(runtime_);
+  tree::Document* old_document = document_;
+
+  const auto keep_old = [&] {
+    session_.reset();
+    runtime_.reset();
+    session_ = std::move(old_session);
+    runtime_ = std::move(old_runtime);
+    document_ = old_document;
+  };
+
+  std::string error;
+  bool clean = false;
+
+  if (auto started = start(fresh); !started) {
+    std::cerr << started.error() << '\n';
+    keep_old();
+
+    return Reload::kKept;
+  }
+
+  if (!run_bundle(error, clean)) {
+    keep_old();
+
+    return Reload::kRetry;
+  }
+
+  print_reports();
+
+  if (!clean) {
+    keep_old();
+
+    return Reload::kKept;
+  }
+
+  // The session holds timers and records that point into the runtime: it goes first.
+  old_session.reset();
+  old_runtime.reset();
+  call_errors_ = 0;
+
+  return Reload::kReloaded;
 }
 
 void JsApp::call(std::string_view path) {

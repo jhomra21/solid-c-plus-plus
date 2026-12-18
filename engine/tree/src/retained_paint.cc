@@ -114,4 +114,9 @@ void RetainedPaint::forget() {
   if (document_ != nullptr) document_->clear_paint_marks();
 }
 
+void RetainedPaint::detach() {
+  document_ = nullptr;
+  forget();
+}
+
 }  // namespace scx::tree

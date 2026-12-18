@@ -307,6 +307,25 @@ Applied set_dev(Flags& flags, std::string_view /*value*/) {
   return {};
 }
 
+Applied set_dev_parent(Flags& flags, std::string_view value) {
+  const auto pid = parse_number<std::uint64_t>(value);
+
+  if (!pid || *pid == 0) {
+    return std::unexpected(std::format(
+        "--dev-parent expects a process id, a positive whole number, not \"{}\"", value));
+  }
+
+  flags.dev_parent = pid;
+
+  return {};
+}
+
+Applied set_dev_snaps(Flags& flags, std::string_view value) {
+  flags.dev_snaps = std::filesystem::path(value);
+
+  return {};
+}
+
 Applied set_positive(std::uint32_t& field, std::string_view name, std::string_view value) {
   const auto count = parse_number<std::uint32_t>(value);
 
@@ -451,6 +470,8 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
     {.name = "--atlas-side", .takes_value = true, .windowed_only = false, .apply = set_atlas_side},
     {.name = "--bold-font", .takes_value = true, .windowed_only = false, .apply = set_bold_font},
     {.name = "--dev", .takes_value = false, .windowed_only = false, .apply = set_dev},
+    {.name = "--dev-parent", .takes_value = true, .windowed_only = true, .apply = set_dev_parent},
+    {.name = "--dev-snaps", .takes_value = true, .windowed_only = true, .apply = set_dev_snaps},
 });
 
 const FlagDef* find_flag(std::string_view name) {
@@ -529,6 +550,8 @@ Applied check_js_only(const Flags& flags, const AppConfig& config) {
       {"--update-after-ms", flags.update_after_ms != 0},
       {"--update-after-frames", flags.update_after_frames != 0},
       {"--dev", flags.dev},
+      {"--dev-parent", flags.dev_parent.has_value()},
+      {"--dev-snaps", flags.dev_snaps.has_value()},
   };
 
   for (const auto& [name, given] : js_only) {
@@ -562,6 +585,20 @@ Applied check_js(const Flags& flags, const AppConfig& config) {
   return check_update_flags(flags, config);
 }
 
+Applied check_dev_flags(const Flags& flags) {
+  if ((flags.dev_parent || flags.dev_snaps) && !flags.dev) {
+    return std::unexpected("--dev-parent and --dev-snaps need --dev");
+  }
+
+  return {};
+}
+
+Applied check_bench_and_dev(const Flags& flags) {
+  if (auto bench = check_bench(flags); !bench) return bench;
+
+  return check_dev_flags(flags);
+}
+
 Applied check_conflicts(const Flags& flags) {
   const bool offscreen = flags.headless() || flags.list_scenes;
 
@@ -570,7 +607,7 @@ Applied check_conflicts(const Flags& flags) {
                                        offscreen_flag(flags)));
   }
 
-  if (auto bench = check_bench(flags); !bench) return bench;
+  if (auto checked = check_bench_and_dev(flags); !checked) return checked;
 
   if (flags.scale && !flags.headless() && !flags.list_scenes) {
     return std::unexpected("--scale applies to --snap, --tree and --hit only");

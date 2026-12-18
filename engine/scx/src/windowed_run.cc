@@ -9,6 +9,7 @@
 
 #include "bench.h"
 #include "bench_edit.h"
+#include "dev_watch.h"
 #include "runner.h"
 #include "scx/core/alloc_counter.h"
 #include "scx/core/startup_trace.h"
@@ -17,6 +18,7 @@
 #include "scx/gpu/renderer.h"
 #include "scx/image/png.h"
 #include "scx/platform/run_loop.h"
+#include "scx/tree/dump.h"
 #include "scx/tree/reason.h"
 #include "trace.h"
 
@@ -74,18 +76,24 @@ std::uint32_t damage_mode(const tree::DamageInfo& info) {
 class WindowedApp final : public platform::FrameHandler {
  public:
   WindowedApp(const AppConfig& config, Flags flags, std::unique_ptr<gpu::Renderer> renderer,
-              text::FontEngine font, tree::Document* document, const SystemClock* clock,
-              MadeDriver made, std::unique_ptr<TraceWriter> trace)
+              text::FontEngine font, std::unique_ptr<tree::Document> document,
+              const DocumentSizes& sizes, const SystemClock* clock, MadeDriver made,
+              std::unique_ptr<TraceWriter> trace, std::unique_ptr<DevWatch> dev)
       : config_(config),
         flags_(std::move(flags)),
         renderer_(std::move(renderer)),
         font_(std::move(font)),
-        document_(*document),
+        owned_document_(std::move(document)),
+        document_(owned_document_.get()),
+        sizes_(sizes),
         clock_(*clock),
         made_(std::move(made)),
         trace_(std::move(trace)),
+        dev_(std::move(dev)),
         runtime_(made_.driver.get()),
-        frames_(&document_, &font_, renderer_.get()) {
+        frames_(document_, &font_, renderer_.get()) {
+    if (dev_) dev_next_ = Clock::now() + DevWatch::kPoll;
+
     if (flags_.bench) bench_.emplace(flags_.warmup, flags_.bench_frames);
     edit_ = BenchEdit(edit_mode(flags_), edit_count(flags_));
   }
@@ -102,7 +110,8 @@ class WindowedApp final : public platform::FrameHandler {
       if (!in_frame_) window.invalidate();
     };
 
-    document_.set_change_listener(invalidate);
+    invalidate_ = invalidate;
+    document_->set_change_listener(invalidate);
     runtime_->set_invalidate(invalidate);
 
     const Clock::time_point start = Clock::now();
@@ -187,7 +196,7 @@ class WindowedApp final : public platform::FrameHandler {
     const platform::WindowMetrics metrics = window.metrics();
 
     const AllocationCounter counter = allocation_counter();
-    const std::uint64_t allocs_before = counter != nullptr ? counter() : 0;
+    const std::uint64_t allocs_before = allocated(counter);
     const auto begun = std::chrono::steady_clock::now();
 
     if (!prepare_frame(window)) return;
@@ -197,7 +206,7 @@ class WindowedApp final : public platform::FrameHandler {
         .height = metrics.logical_height,
         .scale = metrics.scale,
         .clear = config_.background,
-        .capture = flags_.window_snap.has_value() && frames_drawn_ == 0,
+        .capture = (flags_.window_snap.has_value() && frames_drawn_ == 0) || dev_snap_due(),
         .cull = flags_.cull,
         .track_damage = true,
         // A run that counts frames, and the bench, want every frame on the screen.
@@ -205,7 +214,7 @@ class WindowedApp final : public platform::FrameHandler {
     });
 
     const auto ended = std::chrono::steady_clock::now();
-    const std::uint64_t allocs = counter != nullptr ? counter() - allocs_before : 0;
+    const std::uint64_t allocs = allocated(counter) - allocs_before;
 
     if (!drawn) {
       stop(window, drawn.error());
@@ -215,6 +224,7 @@ class WindowedApp final : public platform::FrameHandler {
 
     bench_frame(window, std::chrono::nanoseconds(ended - begun).count(), allocs);
     save_window_snap(window, *drawn);
+    save_dev_snap(*drawn);
 
     const FrameDamage& damage = frames_.last_damage();
 
@@ -226,6 +236,8 @@ class WindowedApp final : public platform::FrameHandler {
     // Nothing changed on screen: nothing was rendered and nothing is presented.
     if (!damage.drawn) return;
     ++frames_drawn_;
+
+    trace_reload_presented();
 
     // The window opens only now: its first visible pixels are this finished frame, never a blank.
     startup::mark("show_begin");
@@ -251,12 +263,16 @@ class WindowedApp final : public platform::FrameHandler {
 
     consider(update_at_);
 
+    if (dev_) consider(dev_next_);
+
     if (const auto timer = runtime_->next_timer()) consider(clock_.at(*timer));
 
     return earliest;
   }
 
   void on_deadline(platform::Window& window) override {
+    if (!poll_dev(window)) return;
+
     if (const auto timer = runtime_->next_timer(); timer && *timer <= clock_.now()) {
       if (auto ran = runtime_->deadline_passed(); !ran) {
         stop(window, ran.error());
@@ -280,6 +296,71 @@ class WindowedApp final : public platform::FrameHandler {
   }
 
  private:
+  static std::uint64_t allocated(AllocationCounter counter) {
+    return counter != nullptr ? counter() : 0;
+  }
+
+  /** The first frame presented after a reload ends the reload's clock: save to screen. */
+  void trace_reload_presented() {
+    if (!reload_unpresented_ || !dev_) return;
+    reload_unpresented_ = false;
+    runtime_->trace(std::format(R"({{"type":"reload_presented","t":{},"sinceWriteMs":{:.2f}}})",
+                                runtime_->now_ms(), dev_->accepted_age_ms()));
+  }
+
+  /** Looks at the parent and the bundle when the poll is due. False when the window must close. */
+  bool poll_dev(platform::Window& window) {
+    if (!dev_ || dev_next_ > Clock::now()) return true;
+    dev_next_ = Clock::now() + DevWatch::kPoll;
+
+    return check_dev(window);
+  }
+
+  /**
+   * What --dev looks at on each wake (D-61): the parent process, then the bundle. A new bundle is
+   * a reload into a fresh document. False when the window was asked to close.
+   */
+  bool check_dev(platform::Window& window) {
+    if (dev_->parent_gone()) {
+      window.request_close();
+
+      return false;
+    }
+
+    if (!dev_->bundle_changed()) return true;
+
+    auto fresh = std::make_unique<tree::Document>(sizes_.op_words, sizes_.string_bytes);
+
+    switch (runtime_->reload(*fresh)) {
+      case ReloadStatus::kRetry:
+        // Not accepted: the next wake looks again.
+        break;
+      case ReloadStatus::kKept:
+        dev_->accept();
+        break;
+      case ReloadStatus::kReloaded:
+        dev_->accept();
+        adopt(window, std::move(fresh));
+        break;
+    }
+
+    return true;
+  }
+
+  /** The reloaded app draws on `fresh`: the old document goes, and so does what was made for it. */
+  void adopt(platform::Window& window, std::unique_ptr<tree::Document> fresh) {
+    owned_document_ = std::move(fresh);
+    document_ = owned_document_.get();
+    // The text engine's lines and atlas were made for the old tree's nodes.
+    font_.reset_text();
+    frames_.set_document(document_);
+    document_->set_change_listener(invalidate_);
+    reloaded_ = true;
+    reload_unpresented_ = true;
+    ++reloads_;
+    window.invalidate();
+  }
+
   /** The host calls the app's update function and nothing else; the change listener asks for the
    * frame. */
   void call_update(platform::Window& window) {
@@ -310,16 +391,40 @@ class WindowedApp final : public platform::FrameHandler {
 
     if (!first_traced_) cause = "first";
 
+    if (reloaded_) cause += cause.empty() ? "reload" : "+reload";
+
     if (resized_) cause += cause.empty() ? "resize" : "+resize";
 
     if (exposed_) cause += cause.empty() ? "expose" : "+expose";
 
     if (cause.empty()) cause = "invalidate";
     first_traced_ = true;
+    reloaded_ = false;
     resized_ = false;
     exposed_ = false;
 
     return cause;
+  }
+
+  /** --dev-snaps: the first frame and the first one after each reload are read back. */
+  bool dev_snap_due() const {
+    return flags_.dev_snaps.has_value() && (frames_drawn_ == 0 || reload_unpresented_);
+  }
+
+  void save_dev_snap(const std::optional<gpu::Image>& drawn) {
+    if (!drawn || !dev_snap_due() || !frames_.last_damage().drawn || !flags_.dev_snaps) return;
+    const std::filesystem::path& folder = *flags_.dev_snaps;
+    std::error_code error;
+
+    std::filesystem::create_directories(folder, error);
+    const std::string stem = frames_drawn_ == 0 ? "first" : std::format("reload-{}", reloads_);
+
+    if (auto saved = image::write_png(folder / (stem + ".png"), drawn->size, drawn->rgba); !saved) {
+      std::cerr << config_.name << ": " << one_line(saved.error()) << '\n';
+    }
+
+    std::ofstream(folder / (stem + ".tree.json"), std::ios::trunc)
+        << tree::dump_json(document_->tree());
   }
 
   void save_window_snap(platform::Window& window, const std::optional<gpu::Image>& drawn) {
@@ -349,7 +454,7 @@ class WindowedApp final : public platform::FrameHandler {
   std::string edit_frame() {
     if (edit_.mode() == BenchEditMode::kCold) frames_.forget_damage();
     const auto started = std::chrono::steady_clock::now();
-    std::string refused = edit_.apply(document_);
+    std::string refused = edit_.apply(*document_);
 
     apply_ns_ = nanoseconds_since(started);
 
@@ -409,7 +514,7 @@ class WindowedApp final : public platform::FrameHandler {
         .app = config_.name,
         .adapter = renderer_->adapter().description,
         .backend = renderer_->adapter().backend,
-        .nodes = static_cast<std::uint32_t>(document_.tree().node_count()),
+        .nodes = static_cast<std::uint32_t>(document_->tree().node_count()),
         .pixels = metrics.pixels,
         .scale = metrics.scale,
         .allocations_counted = allocation_counter() != nullptr,
@@ -458,10 +563,13 @@ class WindowedApp final : public platform::FrameHandler {
   Flags flags_;
   std::unique_ptr<gpu::Renderer> renderer_;
   text::FontEngine font_;
-  tree::Document& document_;
+  std::unique_ptr<tree::Document> owned_document_;
+  tree::Document* document_;
+  DocumentSizes sizes_;
   const SystemClock& clock_;
   MadeDriver made_;
   std::unique_ptr<TraceWriter> trace_;
+  std::unique_ptr<DevWatch> dev_;
   Driver* runtime_;
   FrameRenderer frames_;
   std::optional<Bench> bench_;
@@ -470,6 +578,11 @@ class WindowedApp final : public platform::FrameHandler {
   std::optional<Clock::time_point> exit_at_;
   std::optional<Clock::time_point> update_at_;
   bool in_frame_ = false;
+  std::function<void()> invalidate_;
+  Clock::time_point dev_next_;
+  bool reloaded_ = false;
+  bool reload_unpresented_ = false;
+  std::uint32_t reloads_ = 0;
   std::uint32_t frames_drawn_ = 0;
   std::uint32_t resizes_ = 0;
   std::uint32_t exposes_ = 0;
@@ -489,13 +602,21 @@ std::optional<WarmClock> bench_clock(const AppConfig& config, const Flags& flags
   return std::nullopt;
 }
 
+std::unique_ptr<DevWatch> make_dev_watch(const AppConfig& config, const Flags& flags) {
+  if (!flags.dev || !config.js) return nullptr;
+
+  return std::make_unique<DevWatch>(flags.bundle.value_or(config.bundle), flags.dev_parent);
+}
+
 }  // namespace
 
 int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
   // The GPU driver takes about 100 ms to load: start it before anything else, join it before
   // painting (D-42). Only --window-snap reads the window back, so only it asks for a surface that
   // can be copied from (D-54: Metal keeps a framebufferOnly drawable otherwise).
-  gpu::RendererStart gpu_start(gpu::GpuOptions{.capture = flags.window_snap.has_value()});
+  gpu::RendererStart gpu_start(
+      gpu::GpuOptions{.capture = flags.window_snap.has_value() || flags.dev_snaps.has_value()});
+
   auto font = load_fonts(config, plan);
 
   startup::mark("font_loaded");
@@ -505,7 +626,10 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
   // The app is built and mounted while the GPU worker is still setting up the device (D-42): for a
   // JS app that is V8 starting and the bundle running.
   const DocumentSizes sizes = document_sizes(config, flags);
-  tree::Document document(sizes.op_words, sizes.string_bytes);
+  auto document = std::make_unique<tree::Document>(sizes.op_words, sizes.string_bytes);
+  // Before the bundle is read, so a save while the app starts is seen as a change.
+  std::unique_ptr<DevWatch> dev = make_dev_watch(config, flags);
+
   const SystemClock clock;
   std::unique_ptr<TraceWriter> trace;
 
@@ -517,7 +641,7 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
   }
 
   auto made = make_driver(config, {
-                                      .document = &document,
+                                      .document = document.get(),
                                       .clock = &clock,
                                       .trace = trace.get(),
                                       .flags = &flags,
@@ -555,8 +679,8 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
   std::cerr << config.name << ": adapter " << adapter.description << " (" << adapter.kind << ", "
             << adapter.backend << ")\n";
 
-  WindowedApp app(config, flags, std::move(*renderer), std::move(*font), &document, &clock,
-                  std::move(*made), std::move(trace));
+  WindowedApp app(config, flags, std::move(*renderer), std::move(*font), std::move(document), sizes,
+                  &clock, std::move(*made), std::move(trace), std::move(dev));
 
   app.ready(**window);
 

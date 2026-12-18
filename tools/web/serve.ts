@@ -26,21 +26,43 @@ export function resolveRequest(root: string, pathname: string): string | undefin
   return full === root || full.startsWith(root + sep) ? full : undefined;
 }
 
-export function startServer(port: number, root = SITE): ReturnType<typeof Bun.serve> {
+/** Where the dev server's generation counter is read: the page polls it and reloads when it changes. */
+export const GENERATION_PATH = "/__scx/generation";
+
+/** What `scx dev --web` adds: the generation of the script, and files served from memory instead of from the site. */
+export interface DevHooks {
+  readonly generation: () => number;
+  readonly files: ReadonlyMap<string, () => { readonly body: string; readonly type: string }>;
+}
+
+const NO_STORE = { "cache-control": "no-store" };
+
+function devResponse(hooks: DevHooks, pathname: string): Response | undefined {
+  if (pathname === GENERATION_PATH) return new Response(String(hooks.generation()), { headers: { ...NO_STORE, "content-type": "text/plain" } });
+  const file = hooks.files.get(pathname)?.();
+
+  return file === undefined ? undefined : new Response(file.body, { headers: { ...NO_STORE, "content-type": file.type } });
+}
+
+export function startServer(port: number, root = SITE, dev?: DevHooks): ReturnType<typeof Bun.serve> {
   if (!existsSync(root)) throw new Error(`${root} does not exist. Run: bun run web:build`);
 
   return Bun.serve({
     port,
     hostname: "127.0.0.1",
     fetch(request) {
-      const full = resolveRequest(root, new URL(request.url).pathname);
+      const pathname = new URL(request.url).pathname;
+      const served = dev === undefined ? undefined : devResponse(dev, pathname);
+
+      if (served !== undefined) return served;
+      const full = resolveRequest(root, pathname);
 
       if (full === undefined) return new Response("forbidden", { status: 403 });
       const file = Bun.file(full);
 
       return file.size === 0 && !existsSync(full)
         ? new Response("not found", { status: 404 })
-        : new Response(file, { headers: { "content-type": TYPES.get(extname(full)) ?? "application/octet-stream", "cache-control": "no-store" } });
+        : new Response(file, { headers: { "content-type": TYPES.get(extname(full)) ?? "application/octet-stream", ...NO_STORE } });
     },
   });
 }

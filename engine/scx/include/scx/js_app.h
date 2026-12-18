@@ -127,6 +127,19 @@ class JsApp {
    * read. */
   bool load(std::string& error);
 
+  /** What reload() came to. */
+  enum class Reload : std::uint8_t { kReloaded, kKept, kRetry };
+
+  /**
+   * --dev (D-61): runs the bundle again in a new runtime on `fresh`, an empty document that the
+   * caller keeps alive while the app uses it. Only when the new bundle loads without a report does
+   * the app switch to it, and then the old runtime, session, timers and event records are
+   * destroyed; JS state is lost. A bundle that throws, loops past the watchdog or has a refused
+   * first batch prints its report and leaves the old app running (kKept), as Rune's HotViewSlot
+   * keeps the old view table. A bundle that cannot be read changes nothing (kRetry).
+   */
+  Reload reload(tree::Document& fresh);
+
   /** Calls `globalThis.<path>`, a dotted name such as "scxApp.update", then drains and applies. */
   void call(std::string_view path);
 
@@ -169,8 +182,14 @@ class JsApp {
   std::uint64_t js_entries() const { return session_->js_entries() + call_entries_; }
 
  private:
-  JsApp(JsAppOptions options, std::unique_ptr<js::Runtime> runtime);
+  explicit JsApp(JsAppOptions options);
 
+  /** Makes the runtime and the session on `document`; load() or reload() runs the bundle in them.
+   */
+  std::expected<void, std::string> start(tree::Document& document);
+  /** Reads the bundle and runs it. False when it cannot be read; `clean` says it ran without a
+   * report. */
+  bool run_bundle(std::string& error, bool& clean);
   void print_reports();
 
   JsAppOptions options_;
@@ -178,6 +197,7 @@ class JsApp {
   std::unique_ptr<tree::Document> owned_document_;
   tree::Document* document_ = nullptr;
   std::unique_ptr<SystemClock> owned_clock_;
+  const Clock* clock_ = nullptr;
   std::function<void()> frame_requester_;
   std::function<void()> layout_sync_;
   std::unique_ptr<js_host::Session> session_;

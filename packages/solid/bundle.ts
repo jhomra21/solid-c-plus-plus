@@ -1,5 +1,6 @@
 import { transformAsync } from "@babel/core";
 
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { PluginItem } from "@babel/core";
@@ -97,7 +98,14 @@ async function externalRuntimePlugin(): Promise<Bun.BunPlugin> {
  */
 export type BundleTarget = "standalone" | "app";
 
-async function buildScript(entry: string, outFile: string, plugins: readonly Bun.BunPlugin[]): Promise<number> {
+/** A built script and the files it was built from: what `scx dev` writes, and what it watches. */
+export interface BuiltScript {
+  script: Blob;
+  /** Absolute paths of the source files Bun read for it: the entry and everything it imports. */
+  inputs: string[];
+}
+
+async function buildScript(entry: string, plugins: readonly Bun.BunPlugin[]): Promise<BuiltScript> {
   const built = await Bun.build({
     entrypoints: [resolve(entry)],
     target: "browser",
@@ -105,24 +113,39 @@ async function buildScript(entry: string, outFile: string, plugins: readonly Bun
     minify: { whitespace: true, syntax: true, identifiers: false },
     plugins: [...plugins],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    metafile: true,
   });
 
   if (!built.success || built.outputs[0] === undefined) {
     throw new Error(built.logs.map((entryLog) => String(entryLog)).join("\n") || "the bundle failed");
   }
 
-  return Bun.write(resolve(outFile), built.outputs[0]);
+  // Names that are not files (the runtime shim's namespace) are left out: nothing can change them.
+  const inputs = Object.keys(built.metafile?.inputs ?? {})
+    .map((name) => resolve(name))
+    .filter((name) => existsSync(name));
+
+  return { script: built.outputs[0], inputs };
+}
+
+async function writeScript(outFile: string, built: BuiltScript): Promise<number> {
+  return Bun.write(resolve(outFile), built.script);
+}
+
+/** Builds an app script in memory. A failed build throws one Error whose message is Bun's or Babel's report. */
+export async function buildApp(entry: string, target: BundleTarget = "app"): Promise<BuiltScript> {
+  const plugins = target === "app" ? [await externalRuntimePlugin(), await solidPlugin()] : [await solidPlugin()];
+
+  return buildScript(entry, plugins);
 }
 
 export async function bundleApp(entry: string, outFile: string, target: BundleTarget = "standalone"): Promise<number> {
-  const plugins = target === "app" ? [await externalRuntimePlugin(), await solidPlugin()] : [await solidPlugin()];
-
-  return buildScript(entry, outFile, plugins);
+  return writeScript(outFile, await buildApp(entry, target));
 }
 
 /** The shared runtime script: Solid and the renderer, with nothing of an app and no host access. */
 export async function bundleRuntime(outFile: string): Promise<number> {
-  return buildScript(RUNTIME_ENTRY, outFile, [await solidPlugin()]);
+  return writeScript(outFile, await buildScript(RUNTIME_ENTRY, [await solidPlugin()]));
 }
 
 if (import.meta.main) {
