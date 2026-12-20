@@ -12,6 +12,10 @@ const ENUM_VALUES: ReadonlyMap<string, readonly string[]> = new Map(Object.entri
 
 const COLOR_PATTERN = /^#([0-9a-f]{6}|[0-9a-f]{8})$/i;
 const OPAQUE = 0xff;
+
+/** The engine's range for a prop with no min or no max (kNoLimit in engine/tree/include/scx/tree/schema.h): a larger number is refused by its decoder. */
+const NO_LIMIT = 1e30;
+const U32_MAX = 4294967295;
 const BYTE_BITS = 8;
 
 /** A value an element prop or a style entry can hold. */
@@ -70,16 +74,22 @@ function numberOf(info: PropInfo, value: PropValue): number {
   return number;
 }
 
+/** The range a number must be in: the schema's min and max, else the engine's range for no limit (a u32 is 0 to 2^32 - 1). */
+function limitsOf(info: PropInfo): readonly [number, number] {
+  if (info.kind === "u32") return [info.min ?? 0, info.max ?? U32_MAX];
+
+  return [info.min ?? -NO_LIMIT, info.max ?? NO_LIMIT];
+}
+
 function checkRange(info: PropInfo, number: number): void {
   if (!Number.isFinite(number)) throw new RangeError(`${info.name} must be a finite number, got ${String(number)}`);
 
-  if (info.min !== null && number < info.min) {
-    throw new RangeError(`${info.name} must be at least ${info.min}, got ${number}`);
-  }
+  if (info.kind === "u32" && !Number.isInteger(number)) throw new RangeError(`${info.name} must be a whole number, got ${number}`);
+  const [min, max] = limitsOf(info);
 
-  if (info.max !== null && number > info.max) {
-    throw new RangeError(`${info.name} must be at most ${info.max}, got ${number}`);
-  }
+  if (number < min) throw new RangeError(`${info.name} must be at least ${min}, got ${number}`);
+
+  if (number > max) throw new RangeError(`${info.name} must be at most ${max}, got ${number}`);
 }
 
 /** The raw word a prop's value is written as: f32 bits, an enum value, a color or a u32. */
@@ -137,13 +147,25 @@ export function writeStyleBlock(writer: OpWriter, id: number, style: Written): v
   if (entries.length > 0) writer.setStyleBlock(id, entries);
 }
 
-/** A later style: only what changed is written, and what is gone is unset. */
+/**
+ * A later style: only what changed is written, and what is gone is unset. Every new value is checked before the first op is
+ * written, so a value that throws leaves the batch as it was (D-61 Q5): an unset written first would leave the engine's node
+ * without a prop the shadow tree still has.
+ */
 export function writeStyleChanges(writer: OpWriter, id: number, style: Written, previous: Written): void {
+  const changed: (readonly [PropInfo, PropValue])[] = [];
+
+  for (const [name, value] of style) {
+    if (previous.get(name) === value) continue;
+    const info = styleInfo(name);
+
+    bitsOf(info, value);
+    changed.push([info, value]);
+  }
+
   for (const name of previous.keys()) {
     if (!style.has(name)) writer.unset(id, styleInfo(name).id);
   }
 
-  for (const [name, value] of style) {
-    if (previous.get(name) !== value) writeProp(writer, id, styleInfo(name), value);
-  }
+  for (const [info, value] of changed) writeProp(writer, id, info, value);
 }

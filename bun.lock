@@ -5,6 +5,7 @@
     "": {
       "name": "scx",
       "devDependencies": {
+        "@anomaly/tear": "0.4.0",
         "@ast-grep/lang-cpp": "0.0.6",
         "@ast-grep/napi": "0.51.3",
         "@babel/core": "7.29.19",
@@ -49,6 +50,20 @@
     },
   },
   "packages": {
+    "@anomaly/tear": ["@anomaly/tear@0.4.0", "", { "optionalDependencies": { "@anomaly/tear-cli-darwin-arm64": "0.4.0", "@anomaly/tear-cli-darwin-x64": "0.4.0", "@anomaly/tear-cli-linux-arm64": "0.4.0", "@anomaly/tear-cli-linux-x64": "0.4.0", "@anomaly/tear-cli-win32-arm64": "0.4.0", "@anomaly/tear-cli-win32-x64": "0.4.0" }, "peerDependencies": { "@jest/globals": ">=29.0.0", "effect": "^4.0.0", "jest": ">=29.0.0", "jest-environment-node": ">=29.0.0", "jest-runner": ">=29.0.0", "typescript": ">=5.0.0", "vitest": ">=1.0.0" }, "optionalPeers": ["@jest/globals", "effect", "jest", "jest-environment-node", "jest-runner", "typescript", "vitest"], "bin": { "tear": "bin/tear.mjs" } }, "sha512-qn9IZvQZnnf76S7FkC0sp9VvFrze9fDb5KbexRCrid4tB4SDkvkgB5yMZdxY9A6j3rLARLb2cJ0HBzCr3b2Y/w=="],
+
+    "@anomaly/tear-cli-darwin-arm64": ["@anomaly/tear-cli-darwin-arm64@0.4.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-afTnNvhKzwRfjMdGED6o/WlMFkjJWbCUjI2z8Fju3iuMxwHzJ5kUZ/qH3PFoTTx0gP17sviMFfU4YloMh3MtJQ=="],
+
+    "@anomaly/tear-cli-darwin-x64": ["@anomaly/tear-cli-darwin-x64@0.4.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-1ImBNiKexankpSis554/4bqFHM4+TOtZDKgJsilOxNhbVOf4oNUFlpODFcLdJDvTEBAM5VQhcx6vXsoNu4rkJA=="],
+
+    "@anomaly/tear-cli-linux-arm64": ["@anomaly/tear-cli-linux-arm64@0.4.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-VoxLmAoLTRtqoL8J67mP92dgcYrD79axQQ6jNC4xIEcoN25MaJ/NdTlDb3SKLl9mi6SgWUWKYqxknT2hbBLLEQ=="],
+
+    "@anomaly/tear-cli-linux-x64": ["@anomaly/tear-cli-linux-x64@0.4.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-jzBTpsc1masrV6J4p5IB332vko6vZV2qgKeuHoR91gZh939i0VCqMh2EEHF9YRncbYrs4GyJRfkA0qeFC/d+6Q=="],
+
+    "@anomaly/tear-cli-win32-arm64": ["@anomaly/tear-cli-win32-arm64@0.4.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-Kvtai9ag1jGT0w+2JHevfOWOz/VvwU7/CGtF5Z6ZrVDr9XLNNj28VnNQoX/fejJVbvCSiG/liuFg/lzNf2KYSA=="],
+
+    "@anomaly/tear-cli-win32-x64": ["@anomaly/tear-cli-win32-x64@0.4.0", "", { "os": "win32", "cpu": "x64" }, "sha512-ExrnJG9L6pA61yYS+SocnKrBKomrvvsI4KileYFf2sP+K2HwxOA8dLk4bqGfJSfygc0ZKvp8wRWv0xPM5KVoUw=="],
+
     "@ast-grep/lang-cpp": ["@ast-grep/lang-cpp@0.0.6", "", { "dependencies": { "@ast-grep/setup-lang": "0.0.6" }, "peerDependencies": { "tree-sitter-cli": "0.25.8" }, "optionalPeers": ["tree-sitter-cli"], "hasInstallScript": true }, "sha512-VsNr3fzgV969wuWnno7Rb2LexpeO9TwVBiwnCeH9NsDD6/v7Vr529FJF07E2bAsQjB2HPdljY2/a11GbT3xG9A=="],
 
     "@ast-grep/napi": ["@ast-grep/napi@0.51.3", "", { "optionalDependencies": { "@ast-grep/napi-darwin-arm64": "0.51.3", "@ast-grep/napi-darwin-x64": "0.51.3", "@ast-grep/napi-linux-arm64-gnu": "0.51.3", "@ast-grep/napi-linux-arm64-musl": "0.51.3", "@ast-grep/napi-linux-x64-gnu": "0.51.3", "@ast-grep/napi-linux-x64-musl": "0.51.3", "@ast-grep/napi-win32-arm64-msvc": "0.51.3", "@ast-grep/napi-win32-ia32-msvc": "0.51.3", "@ast-grep/napi-win32-x64-msvc": "0.51.3" } }, "sha512-C+AWyTwnOGXnZ1UnRbnLgsdcmKLTUSi2qATC8dUYQ43E0x4QGLevfpw9bwrmSUM31K3PK5bB/nII0AHj772pZA=="],

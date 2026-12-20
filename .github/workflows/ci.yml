@@ -35,16 +35,16 @@ jobs:
           cmake-version: ${{ env.CMAKE_VERSION }}
 
       # The official macOS archive stops at LLVM 23.1.5 (there is no LLVM-23.1.7-macOS-ARM64), so macOS uses Homebrew,
-      # which D-25 names. Homebrew cannot pin, so the step fails unless it installed exactly the pinned version.
-      # The runner image's Homebrew index can lag (it poured 23.1.6), so update it first. When Homebrew moves past the
-      # pin, this check fails on purpose: bump LLVM_VERSION and the Windows SHA-256 together.
+      # which D-25 names. Homebrew cannot pin a patch release, so macOS takes Homebrew's LLVM 23.1.x (D-25, 2026-12-20:
+      # Homebrew moved to 23.1.8 while 23.1.8 has no win64.msi to bump Windows to) and prints the version it got.
+      # The runner image's Homebrew index can lag, so update it first.
       - name: Install LLVM (macOS)
         if: runner.os == 'macOS'
         run: |
           brew update --quiet
           brew install llvm ninja
           prefix="$(brew --prefix llvm)"
-          "$prefix/bin/clang-tidy" --version | grep -F "version $LLVM_VERSION"
+          "$prefix/bin/clang-tidy" --version | tee /dev/stderr | grep -F "version ${LLVM_VERSION%.*}."
           echo "SCX_LLVM_BIN=$prefix/bin" >> "$GITHUB_ENV"
 
       # The official win64.msi, checked against its published SHA-256 and unpacked with an administrative install into
@@ -125,6 +125,42 @@ jobs:
       - run: bun run test:lint-rules
       - run: bun run test:build
 
+      # tear (D-62, D-63, tools/tear/README.md). The property tests run in-process on the WebAssembly module, so this job builds
+      # it last: configuring wasm-release replaces the compile database that clang-tidy (lint, above) reads. emsdk and the
+      # dependency downloads are cached; the key is the hash of deps.lock.json.
+      - name: Cache emsdk and WebAssembly downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/wasm-release/scx-downloads
+            build/emsdk
+          key: tear-wasm-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
+
+      - name: Build the WebAssembly module and site
+        run: |
+          bun run configure wasm-release
+          bun run build wasm-release
+          bun run web:build
+
+      - name: tear (CLI, generator)
+        run: bun run test:tear
+
+      - name: tear (planted bugs, replay)
+        run: bun run test:tear:plant
+
+      - name: tear (property tests)
+        run: bun run test:props
+
+      - name: Upload tear failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tear-${{ runner.os }}
+          path: |
+            .tear-failures
+            artifacts/tear
+          if-no-files-found: ignore
+
   # The sanitizer run (M5, D-57 Q6): the C++-only E2E executables built with AddressSanitizer. Windows uses MSVC's
   # (win-asan, which has no leak check); macOS adds UBSan, and its leak check is LeakSanitizer when the runtime has it, else
   # `leaks --atExit` on the debug build (tools/build/asan.ts says which it used). The JS executables are not built: V8 and
@@ -154,7 +190,7 @@ jobs:
           brew update --quiet
           brew install llvm ninja
           prefix="$(brew --prefix llvm)"
-          "$prefix/bin/clang-tidy" --version | grep -F "version $LLVM_VERSION"
+          "$prefix/bin/clang-tidy" --version | tee /dev/stderr | grep -F "version ${LLVM_VERSION%.*}."
           echo "SCX_LLVM_BIN=$prefix/bin" >> "$GITHUB_ENV"
 
       # The official win64.msi, checked against its published SHA-256 and unpacked with an administrative install into
@@ -267,6 +303,26 @@ jobs:
 
       - name: Fuzz wall time
         run: cat artifacts/e2e/fuzz/wall-time-wasm.json
+
+      # tear on the module web:build made above: the same three scripts as the check job.
+      - name: tear (CLI, generator)
+        run: bun run test:tear
+
+      - name: tear (planted bugs, replay)
+        run: bun run test:tear:plant
+
+      - name: tear (property tests)
+        run: bun run test:props
+
+      - name: Upload tear failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tear-wasm
+          path: |
+            .tear-failures
+            artifacts/tear
+          if-no-files-found: ignore
 
       - name: Upload artifacts
         if: always()

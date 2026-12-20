@@ -14,6 +14,10 @@
     "typecheck": "tsc -p . && tsc -p engine/wasm/web",
     "test:lint-rules": "bun test tools/lint",
     "test:build": "bun test tools/build",
+    "test:tear": "bun tools/tear/run.ts tear",
+    "test:tear:plant": "bun tools/tear/run.ts plant",
+    "test:tear:nightly": "bun tools/tear/run.ts nightly",
+    "test:props": "bun tools/tear/run.ts props",
     "test:e2e": "bun test tools/e2e",
     "test:asan": "bun tools/build/asan.ts",
     "scx": "bun packages/cli/src/main.ts",
@@ -34,6 +38,7 @@
     "schema:check": "bun tools/schema/generate.ts --check"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.4.0",
     "@ast-grep/lang-cpp": "0.0.6",
     "@ast-grep/napi": "0.51.3",
     "@babel/core": "7.29.19",

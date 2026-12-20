@@ -14,5 +14,5 @@
     "jsx": "preserve",
     "jsxImportSource": "@scx/solid"
   },
-  "include": ["tools/lint/**/*.ts", "tools/build/**/*.ts", "tools/e2e/**/*.ts", "tools/schema/**/*.ts", "schema/**/*.ts", "packages/**/*.ts", "packages/**/*.tsx", "examples/**/*.ts", "examples/**/*.tsx", "tools/e2e/**/*.tsx", "tools/web/**/*.ts", "engine/wasm/web/apps.ts", "engine/wasm/web/wasm-host.ts", "engine/wasm/web/scx-module.ts", "engine/wasm/web/stats.ts", "engine/wasm/web/report-types.ts"]
+  "include": ["tools/lint/**/*.ts", "tools/build/**/*.ts", "tools/e2e/**/*.ts", "tools/tear/**/*.ts", "tools/schema/**/*.ts", "schema/**/*.ts", "packages/**/*.ts", "packages/**/*.tsx", "examples/**/*.ts", "examples/**/*.tsx", "tools/e2e/**/*.tsx", "tools/web/**/*.ts", "engine/wasm/web/apps.ts", "engine/wasm/web/wasm-host.ts", "engine/wasm/web/scx-module.ts", "engine/wasm/web/stats.ts", "engine/wasm/web/report-types.ts"]
 }
