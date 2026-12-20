@@ -394,3 +394,15 @@ D-18 is not edited. D-63 notes that for a generated test, D-18's "failure list b
 | The first runs find many real failures at once and block M7. | Each is filed, pinned, and either fixed or marked with tear's `knownBug` and an issue, so runs keep exploring; the owner decides which block M7. |
 | The per-commit suite grows slow. | Time reported at every milestone against the 4 minute target. |
 | The drive mode hides a fault of the real windowed app. | T1 row 6, T4 row 1; windowed tests stay. |
+
+## 12. What Rune does, and what this design takes from it (2026-12-20)
+
+Rune does not use tear. Checked in `anomalyco/rune` (branch `dev`): no tear crate or package anywhere, and on 2026-12-16 it dropped its only property-testing dependency (`proptest`) for a small seeded harness of its own (`changelog/unreleased/2026-12-16-wave2-drop-proptest-ref.md`). Its testing practice is in `research/24-reference-renderer.md` and `research/14-research-determinism-verification.md`:
+
+| Rune practice | Here |
+| --- | --- |
+| One structured generator drives every check; failures are minimized and saved; understood cases move to a `regressions/` folder that is replayed on every run. | The same shape, with tear doing generation, shrinking and replay (sections 3, 3.2; `tools/tear/pins/`). |
+| Metamorphic relations, no oracle: integer translation, wrap in a no-op container, opacity-zero identity, full-viewport clip identity, reorder of disjoint groups, resize monotonicity of text. | Added to T2: `translate-invariant`, `wrap-invariant`, `invisible-changes-nothing`, `disjoint-order-free`. Text resize monotonicity waits for wrapping text. |
+| Pixel comparison never uses an average; a per-channel cap and zero outlier pixels. | Same-process and same-machine comparisons are byte-exact already. Cross-machine comparisons use D-57 (at most 0.5% of pixels off by more than 2 levels): looser than Rune's zero outliers. Open question for the owner. |
+| A CPU reference renderer, written independently of the shaders, compared with the GPU renderer on generated scenes (Vello's `cpu_gpu_differential` shape). It found a glyph sampling bug off by 83 levels. | Not in this design. The rules here prove consistency (two paths of our code agree), not that a picture is right (section 9). Open question for the owner. |
+| Every-frame pixel stability checks for motion; perf by instruction count; app-level record and replay. | Motion arrives in a later phase; perf stays with `bench.test.ts`; replay is the script format and tear tokens. |
