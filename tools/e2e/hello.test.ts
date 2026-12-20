@@ -469,7 +469,7 @@ const FAILURES: readonly Failure[] = [
   { name: "8 --frames with --snap", args: ["--frames", "3", "--snap", OUT("w.png")], message: ["--frames cannot be used with --snap"], absent: [OUT("w.png")] },
   { name: "8 --log-frames with --tree", args: ["--log-frames", "--tree", OUT("w.json")], message: ["--log-frames cannot be used with --tree"], absent: [OUT("w.json")] },
   { name: "8 --window-snap with --list-scenes", args: ["--window-snap", OUT("w2.png"), "--list-scenes"], message: ["--window-snap cannot be used with --list-scenes"], absent: [OUT("w2.png")] },
-  { name: "8 --scale with no --snap or --tree", args: ["--scale", "2"], message: ["--scale applies to --snap, --tree and --hit only"] },
+  { name: "8 --scale with no --snap or --tree", args: ["--scale", "2"], message: ["--scale applies to --snap, --tree, --hit and --drive only"] },
   { name: "8 --hit with --frames", args: ["--hit", "1,1", "--frames", "1"], message: ["--frames cannot be used with --hit"] },
   { name: "11 --hit that is one number", args: ["--hit", "1"], message: ["--hit expects x,y"] },
   { name: "11 --hit that is not finite", args: ["--hit", "nan,1"], message: ["--hit expects x,y"] },

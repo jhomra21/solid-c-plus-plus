@@ -100,6 +100,17 @@ class JsDriver final : public Driver {
   Outcome run_until_idle() override { return advance_to(clock_->now()); }
 
   std::optional<Millis> next_timer() const override { return app_->next_timer(); }
+  std::size_t timer_count() const override { return app_->timer_count(); }
+
+  Outcome call(std::string_view function) override {
+    const std::size_t before = app_->error_count();
+
+    app_->call(function);
+
+    if (app_->error_count() == before) return {};
+
+    return std::unexpected(std::format("{} reported an error (the report is on stderr)", function));
+  }
   Millis now() const override { return clock_->now(); }
 
   void trace(std::string_view json) const override {

@@ -115,7 +115,10 @@ function validColor(): Gen<Json> {
 function invalidColor(): Gen<Json> {
   const badText = ["", "#", "#fff", "#12345", "#1234567", "#123456789", "#gggggg", "red", "rgb(0,0,0)", "ff0000", " #ff0000", "#ff0000 "];
 
-  return pick([...badText, ["#ff0000"], 1.5, -0.5, ...NOT_FINITE, ...WRONG_KINDS.filter((value) => value !== 0)]);
+  // An integer outside 0 to 2^32 - 1 is refused, not wrapped (D-61 Q5; found by T1's review of colorBits).
+  const outOfRange = [-1, U32_MAX + 1, 2 ** 40, -(2 ** 32), 1e30, -1e30, Number.MAX_SAFE_INTEGER];
+
+  return pick([...badText, ...outOfRange, ["#ff0000"], 1.5, -0.5, ...NOT_FINITE, ...WRONG_KINDS.filter((value) => value !== 0)]);
 }
 
 function lengthsOf(info: PropInfo): readonly [number, number] {

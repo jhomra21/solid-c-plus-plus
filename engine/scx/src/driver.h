@@ -69,6 +69,13 @@ class Driver {
   /** Runs the timers that are due now, and the ones they set, until none is. */
   virtual Outcome run_until_idle() = 0;
   virtual std::optional<Millis> next_timer() const = 0;
+  /** Timers that have not run or been cleared: what --drive's state step reports. */
+  virtual std::size_t timer_count() const { return 0; }
+  /** JS apps: calls the global function at a dotted path, then drains and applies (--drive's call
+   * step). */
+  virtual Outcome call(std::string_view /*function*/) {
+    return std::unexpected("the app has no JS functions to call");
+  }
   virtual Millis now() const = 0;
   virtual void trace(std::string_view json) const = 0;
 

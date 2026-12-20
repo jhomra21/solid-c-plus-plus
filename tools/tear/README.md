@@ -20,6 +20,33 @@ step or a CI step that proves the row.
 | 7 | tear exits 2 (nothing ran) or 3 and CI reads a pass. [exit-codes] | `tools/tear/run.ts` fails on every exit code but 0. |
 | 8 | Failure files are committed, or lost on CI. [failure-files] | `.tear-failures/` is in `.gitignore`; CI uploads it and `artifacts/tear` when a step fails. |
 
+## T1: the app generator, the printer, the mount rules
+
+Written before the code (D-18). Rules: `valid-never-fails`, `layout-sane`, `backends-agree`, `replays-exactly` (trees), over generated apps: a flat node list (the spec) built from `schema/generated` and run by the `gen-app` bundle on the native host (`scx-app --drive`) and on the WebAssembly module in Bun. Rows 1 to 10 are the design's table (plans/tear-adoption-design.md, section 8); rows 11 to 20 are what else can fail. The name in brackets is the title of the case, rule or script step that proves the row.
+
+| # | How the setup can go wrong | Check |
+| --- | --- | --- |
+| 1 | Generated apps are mostly trivial (one node, default styles). [coverage-shares] | `gen/app.test.ts` draws 2,000 specs and requires a share of each: depth of 3 or more, a clip, a transform, an absolute node, each text class, each primitive, a keyed node, two nodes with one key. The rules carry the same labels as `.cover(label, pct)`, so a run whose shares fall short fails. |
+| 2 | The generator makes invalid apps, so `valid-never-fails` fails for the wrong reason. [valid-by-construction] | Every spec the generator makes, and every candidate it shrinks to, passes `validateSpec` (parents come before children, only `Text` has text, no text under a `View`) and every style value passes the call-site check of `props.ts`. A failure whose printed app does not type-check is a generator bug: [printed-typechecks] runs `tsc` over each printed plant app. |
+| 3 | A failing app does not shrink to something readable. [plants-shrink-small] | For each plant the shrunk spec has at most 5 nodes; `run.ts plant` fails when it has more, and prints the shrunk `app.tsx` in its output. |
+| 4 | The printer writes source that is not the app that failed. [printed-equals-interpreter] | The printed `app.tsx` is bundled and run on the WebAssembly module and its tree (ids included) must equal the interpreter's. It runs on every printed plant failure and in the nightly runner (50 apps). |
+| 5 | The interpreter app has the bug, not the engine. [interpreter-is-small] | `gen-app` is one typed file of under 150 lines that only maps spec entries to `@scx/primitives`; plants are in engine and package code only; the printed app builds the same tree by the compiled-template path (row 4). The C++ builder path is T2 (`scx-gen`). |
+| 6 | The drive mode is a second interpreter that drifts from `--script`. [drive-equals-script] | It feeds the same `ScriptMachine`; `tap.json` fed line by line gives the same stdout step lines, the same `--trace` file and the same tree as `--script tap.json` (`tools/e2e/drive.test.ts`). |
+| 7 | A reply line is written before the frame work finished. [state-is-quiet] | After every step the `state` reply has `pendingBatch` false and no timer due (`nextTimer` is null or after `clock`); the host checks it on every case. |
+| 8 | A failed case leaves `scx-app` running. [no-strays] | Hosts end their child on close, on a timeout and on an exception; the test run ends strays by process id as `dev-harness.ts` does and a final check lists any `scx-app` still alive. |
+| 9 | Both backends share a bug and agree. [each-side-alone] | `valid-never-fails` and `layout-sane` check each backend alone (batch applied, no report, invariants, sane rects), before `backends-agree` compares them. |
+| 10 | Cross-OS tree hashes differ for a real reason (float order, D-58). [tree-hashes-reported] | `fixtures/tree-hashes.json` holds the hash of the dump of each app of a fixed batch; the check is reported per app (which apps differ, on which OS) and a difference is a finding to investigate, not a tolerance to widen. |
+| 11 | The spec reaches the native process changed (text with a lone surrogate, NUL, U+2028, quotes, a long string). [spec-transport] | The native host puts the spec in front of the bundle as one JSON string literal; a case sends every text class and compares the dump's text with the spec's, and with WebAssembly's. |
+| 12 | The same bundle is not the same on both hosts (a standalone bundle meets the runtime layer on native). [one-bundle] | One standalone bundle built once per run is used by both hosts; `backends-agree` on the empty spec and on a one-node spec runs first and names the host that differs. |
+| 13 | A native host call never returns and the property run hangs. [drive-timeout] | Each step has a limit (10 s); at the limit the host kills the child and the case fails with the step it was on. |
+| 14 | The native binary is missing or has no planted bugs when a plant run needs it. [plant-binary] | `SCX_PLANT_BUG` with a build that has no plants exits 2 (engine/scx/README.md row 33), and the host reports the preset it looked for; a plant that no rule catches fails `test:tear:plant`. |
+| 15 | The fixed seed is not the same on both OSes, so the same 100 cases are not run. [seed-fixed] | Every property is `seed: 1n`; the case count is printed per rule and the plant run replays the token twice (`--twice`) with the same error. |
+| 16 | The spec carries a value the call-site check refuses (a color integer out of range). [color-range] | `packages/solid/src/props.ts` refuses an integer color outside 0 to 2^32 - 1 (D-61 Q5); the T0 generator's invalid class has it and `invalid-stops-at-call-site` covers it. |
+| 17 | A tear step goes over the 4-minute target per OS unnoticed. [step-times] | `run.ts` prints the time of each step; the per-case cost of native and WebAssembly is measured and written to `artifacts/tear/t1/cost.json`; a total over the target is reported, not cut. |
+| 18 | The CI job that has no native build (ubuntu, WebAssembly only) passes the native rules by not running them. [native-reported] | The rule's backend list is printed at the start of each run; a missing native binary is a `.cover("backend:native-missing", 0)`-style note in the output, never a silent skip, and the Windows and macOS jobs fail when it is missing. |
+| 19 | A pinned counterexample (`.example`) of a found bug stops reproducing after a refactor. [pins-run] | Every pin in `tools/tear/pins/` is an `.example` of its rule, so `test:props` runs it on every commit. |
+| 20 | The checks for the plant list run a stale bundle. [fresh-bundle] | The bundle is built in the test process from the sources, with the plant patch applied by a Bun plugin when `SCX_PLANT_BUG` names a TypeScript plant; the native runtime layer is not used for the app's code. |
+
 ## Layout
 
 | Path | What it holds |
@@ -54,7 +81,7 @@ A new prop, shorthand or token is covered by adding it to `schema/*.json` and ru
 2. A prop with no `min` or `max` accepted a number up to the largest float32; the engine's range for no limit is 1e30 (`kNoLimit`), so the decoder refused the batch (`width: 3.4e38` as a valid value; `6.8e38` became infinity).
 3. A u32 prop took a fraction (`clip: 0.5`) and wrote its floor.
 
-Not generated, and open: an integer color outside 0 to 2^32 - 1 is wrapped by `>>> 0` instead of refused. The design does not list it as invalid, so the owner decides.
+An integer color outside 0 to 2^32 - 1 used to be wrapped by `>>> 0`. T1 (row [color-range]) makes `colorBits` refuse it (D-61 Q5), adds such integers to the invalid class of the color generator, and pins two of them as `.example`s of `invalid-stops-at-call-site`.
 
 ## T0 results (Windows 11, Bun 1.4.4, tear 0.4.0, local)
 

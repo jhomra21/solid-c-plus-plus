@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/tree/schema_info.h"
 
 namespace scx::tree {
@@ -117,7 +118,11 @@ void append_node(std::string& out, const Tree& tree, std::uint32_t index, int de
   }
 
   out += R"(, "rect": )";
-  append_rect(out, node.rect);
+  Rect shown = node.rect;
+
+  if (node.type == ElementType::kText && planted::active(planted::kDumpTextWidth))
+    shown.width += 0.5F;
+  append_rect(out, shown);
   out += ",\n" + pad + R"(  "props": {)";
   append_props(out, node.props, pad);
   out += ",\n" + pad + R"(  "children": )";

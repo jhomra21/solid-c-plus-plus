@@ -113,6 +113,8 @@ class Session {
 
   /** The earliest due time of a timer, for the window loop's deadline. */
   std::optional<Millis> next_timer() const { return timers_->next_due(); }
+  /** How many timers are armed (not run, not cleared). */
+  std::size_t pending_timers() const { return timers_->pending(); }
 
   /**
    * Moves a virtual clock to `target`, running the timers on the way in due order, each with its

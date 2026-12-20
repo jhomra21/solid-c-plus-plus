@@ -53,6 +53,7 @@ class Runtime : public Driver {
   Outcome run_until_idle() override;
 
   std::optional<Millis> next_timer() const override { return app_->core.next_due(); }
+  std::size_t timer_count() const override { return app_->core.timers.size(); }
   Millis now() const override { return clock_->now(); }
   std::uint32_t view_calls() const { return views_; }
   const tree::Document& document() const { return *document_; }

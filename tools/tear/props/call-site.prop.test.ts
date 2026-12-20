@@ -126,6 +126,9 @@ propTest(
       ])
       // Found by this rule: a number the float32 of a batch cannot hold (the engine's range for no limit is 1e30) was accepted.
       .example([[{ label: "prop:width:invalid", valid: false, key: "width", element: false, value: 6.805646932770577e38 }]])
+      // Found by review in T1 and now generated: an integer color outside 0 to 2^32 - 1 was wrapped by `>>> 0`.
+      .example([[{ label: "prop:fill:invalid", valid: false, key: "fill", element: false, value: 4294967296 }]])
+      .example([[{ label: "prop:fill:invalid", valid: false, key: "fill", element: false, value: -1 }]])
       // Found by this rule: a u32 prop took a fraction and wrote its floor.
       .example([[{ label: "prop:clip:invalid", valid: false, key: "clip", element: false, value: 0.5 }]]),
   ),

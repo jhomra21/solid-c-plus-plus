@@ -98,6 +98,22 @@ function targetWrite(target: Target): Gen<Write> {
   ]);
 }
 
+/**
+ * One valid style entry, for an app: any prop or shorthand that is not an element prop, or a token under a key that takes it. `only`
+ * limits it to those style keys (the structural ones an app generator forces: clip, absolute, translate).
+ */
+export function styleEntryGen(tables: Tables, only?: readonly string[]): Gen<{ readonly key: string; readonly value: Json }> {
+  const entries = allTargets(tables).flatMap((target) => {
+    const keys = only === undefined ? target.keys : target.keys.filter((key) => only.includes(key));
+
+    if (target.element || keys.length === 0) return [];
+
+    return [gen.constantFrom(...keys).flatMap((key) => target.valid.map((value) => ({ key, value })))];
+  });
+
+  return gen.oneOf(entries);
+}
+
 /** One write to any target of the tables. */
 export function writeGen(tables: Tables): Gen<Write> {
   const targets = allTargets(tables).map(targetWrite);

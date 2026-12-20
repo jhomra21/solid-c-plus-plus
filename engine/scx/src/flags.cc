@@ -301,6 +301,12 @@ Applied set_bold_font(Flags& flags, std::string_view value) {
   return {};
 }
 
+Applied set_drive(Flags& flags, std::string_view /*value*/) {
+  flags.drive = true;
+
+  return {};
+}
+
 Applied set_dev(Flags& flags, std::string_view /*value*/) {
   flags.dev = true;
 
@@ -469,6 +475,7 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
     {.name = "--cull", .takes_value = true, .windowed_only = false, .apply = set_cull},
     {.name = "--atlas-side", .takes_value = true, .windowed_only = false, .apply = set_atlas_side},
     {.name = "--bold-font", .takes_value = true, .windowed_only = false, .apply = set_bold_font},
+    {.name = "--drive", .takes_value = false, .windowed_only = false, .apply = set_drive},
     {.name = "--dev", .takes_value = false, .windowed_only = false, .apply = set_dev},
     {.name = "--dev-parent", .takes_value = true, .windowed_only = true, .apply = set_dev_parent},
     {.name = "--dev-snaps", .takes_value = true, .windowed_only = true, .apply = set_dev_snaps},
@@ -504,7 +511,30 @@ std::string_view offscreen_flag(const Flags& flags) {
 
   if (flags.after_tree) return "--after-tree";
 
-  return flags.bench_updates != 0 ? "--bench-updates" : "--list-scenes";
+  if (flags.bench_updates != 0) return "--bench-updates";
+
+  return flags.drive ? "--drive" : "--list-scenes";
+}
+
+/** --drive reads its steps from stdin, so it takes no script and no output of its own. */
+Applied check_drive(const Flags& flags) {
+  if (!flags.drive) return {};
+
+  const std::pair<std::string_view, bool> others[] = {
+      {"--script", flags.script.has_value()},
+      {"--snap", flags.snap.has_value()},
+      {"--tree", flags.tree.has_value()},
+      {"--hit", flags.hit.has_value()},
+      {"--after-snap", flags.after_snap.has_value()},
+      {"--after-tree", flags.after_tree.has_value()},
+      {"--bench-updates", flags.bench_updates != 0},
+  };
+
+  for (const auto& [name, given] : others) {
+    if (given) return std::unexpected(std::format("--drive cannot be used with {}", name));
+  }
+
+  return {};
 }
 
 /** The bench's edit flags given: touch, move and cold. */
@@ -599,7 +629,21 @@ Applied check_bench_and_dev(const Flags& flags) {
   return check_dev_flags(flags);
 }
 
+Applied check_clock_and_scale(const Flags& flags) {
+  if (flags.scale && !flags.headless() && !flags.list_scenes) {
+    return std::unexpected("--scale applies to --snap, --tree, --hit and --drive only");
+  }
+
+  if (flags.at && !flags.headless()) {
+    return std::unexpected(
+        "--at applies to --snap, --tree, --hit and --script only: a window uses the real clock");
+  }
+
+  return {};
+}
+
 Applied check_conflicts(const Flags& flags) {
+  if (auto drive = check_drive(flags); !drive) return drive;
   const bool offscreen = flags.headless() || flags.list_scenes;
 
   if (offscreen && !flags.windowed_only.empty()) {
@@ -609,16 +653,7 @@ Applied check_conflicts(const Flags& flags) {
 
   if (auto checked = check_bench_and_dev(flags); !checked) return checked;
 
-  if (flags.scale && !flags.headless() && !flags.list_scenes) {
-    return std::unexpected("--scale applies to --snap, --tree and --hit only");
-  }
-
-  if (flags.at && !flags.headless()) {
-    return std::unexpected(
-        "--at applies to --snap, --tree, --hit and --script only: a window uses the real clock");
-  }
-
-  return {};
+  return check_clock_and_scale(flags);
 }
 
 Applied check_device_size(const Flags& flags, LogicalSize size) {

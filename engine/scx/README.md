@@ -158,6 +158,27 @@ The script is run by one state machine, `scx::script::ScriptMachine` (`scx/scrip
 
 The native windowed runner has no `--script` (failure 21 refuses it): a window gets real clicks, so it has no script to share. The same `examples/hello/tap.json` runs through the headless runner and the browser page with no edits.
 
+### Failure list: `--drive` and the planted bugs (tear T1, D-63)
+
+Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[drive-...]`) or a step of `bun run test:tear:plant`.
+
+`--drive` (headless, JS and C++ apps): after the scene is mounted (and `--at` applied) the runner reads one step per line from stdin and writes one JSON line per step to stdout, flushed before the next read. A step is an object of the `--script` format (the same `ScriptMachine` runs it, and `n` counts the lines that were steps), or one of two more: `{"step":"state"}` (tree hash, node, timer and listener counts, clock, next timer, error reports, whether a batch is pending, `check_invariants` in a debug build) and `{"step":"call","fn":"scxApp.name"}` (calls a global JS function, then drains and applies).
+
+| # | Failure | Exit | Message names |
+| --- | --- | --- | --- |
+| 24 | `--drive` with `--script`, `--snap`, `--tree`, `--hit`, `--after-snap`, `--after-tree`, `--bench-updates` or a windowed-only flag [drive-flag-conflicts] | 2 | both flags |
+| 25 | A line that is not JSON, is not an object, has no `step`, an unknown `step` or field, or a wrong type [drive-bad-line] | the run goes on; 1 at the end | an `error` line with the line number and the field |
+| 26 | A step that fails (a key no node has, a tap on a covered node, an assert that differs) [drive-failed-step] | the run goes on; 1 at the end | an `error` line with the step number and the reason; the tree stays as the step left it |
+| 27 | stdin ends: with no input, after the last line, in the middle of a line (no newline), with CRLF line ends, with blank lines [drive-eof] | 0 (1 when a step failed) | no output for no input; a last line without a newline is run; a blank line is skipped |
+| 28 | A reply written after the next line was read, or not flushed [drive-reply-order] | n/a | each reply is flushed before the next read; a host that sends one line and waits gets one reply |
+| 29 | `call` of a function that does not exist, throws, is not a function, or on a C++ app [drive-call] | the run goes on; 1 at the end | an `error` line with the report's message |
+| 30 | `state` hides a pending batch or a due timer [drive-state-honest] | n/a | `pendingBatch`, `nextTimer` and `clock` say what is true: a timer due at the clock is reported, not run |
+| 31 | `--drive` and `--script` differ for the same steps [drive-equals-script] | n/a | `tap.json` fed line by line: same step lines, same `--trace`, same tree |
+| 32 | A very long line (over 16 MiB) or a line of NUL bytes [drive-long-line] | the run goes on; 1 at the end | an `error` line; memory stays bounded |
+| 33 | `SCX_PLANT_BUG` set when the build has no planted bugs (`SCX_PLANTED_BUGS` off), or naming no plant [plant-env-refused] | 2 | `SCX_PLANT_BUG` and the plants there are |
+| 34 | `SCX_PLANTED_BUGS` on in a release preset [plant-never-release] | lint 1; CMake configure fails | the preset; `tools/lint/build-flags.test.ts` has a case with a release preset that defines it |
+| 35 | A plant that no rule catches [plant-caught] | `test:tear:plant` 1 | the plant's name |
+
 ## JS apps: `scx::run(JsAppSpec, argc, argv)` (Phase 2, M2)
 
 `scx/js_app.h` has the entry point of an app whose UI is a Solid bundle run on the engine's JS runtime. It is the same runner: the same flags, GPU-first start (D-42), frame loop, headless path, `--script`, `--trace`, `--at`, `--hit` and `--bench`, with a JS driver where a C++ app has the reconciler. It replaces `engine/js-app`.

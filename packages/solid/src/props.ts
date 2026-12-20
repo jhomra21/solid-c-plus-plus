@@ -33,7 +33,14 @@ export function propInfo(name: string): PropInfo {
 export function colorBits(color: PropValue, name: string): number {
   const text = String(color);
 
-  if (Number.isInteger(color)) return Number(color) >>> 0;
+  if (Number.isInteger(color)) {
+    const bits = Number(color);
+
+    if (bits < 0 || bits > U32_MAX) throw new RangeError(`${name} expects a color number from 0 to ${U32_MAX}, got ${text}`);
+
+    return bits;
+  }
+
   const match = COLOR_PATTERN.exec(text);
 
   if (match === null || match[1] === undefined) {

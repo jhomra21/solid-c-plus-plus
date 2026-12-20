@@ -1,4 +1,4 @@
-add_library(scx-core STATIC src/version.cc src/startup_trace.cc src/stats.cc)
+add_library(scx-core STATIC src/version.cc src/startup_trace.cc src/stats.cc src/planted.cc)
 add_library(scx::core ALIAS scx-core)
 target_include_directories(scx-core PUBLIC include)
 target_compile_features(scx-core PUBLIC cxx_std_23)

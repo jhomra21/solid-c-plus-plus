@@ -84,6 +84,9 @@ struct Flags {
   std::optional<std::uint32_t> atlas_side;
   /** --bold-font FILE: a second face loaded as weight 600 beside the app's fonts. */
   std::optional<std::filesystem::path> bold_font;
+  /** --drive: headless; reads one step per line on stdin and prints one JSON line per step
+   * (engine/scx/README.md). */
+  bool drive = false;
   /** --dev: the developer's run: the JS watchdog is on (D-61). */
   bool dev = false;
   /** --dev-parent PID: the process (the CLI) whose end ends a --dev window (D-61). */
@@ -100,7 +103,7 @@ struct Flags {
   /** --snap, --tree, --hit or --script: run without a window. */
   bool headless() const {
     return snap.has_value() || tree.has_value() || hit.has_value() || script.has_value() ||
-           after_snap.has_value() || after_tree.has_value() || bench_updates != 0;
+           after_snap.has_value() || after_tree.has_value() || bench_updates != 0 || drive;
   }
 };
 

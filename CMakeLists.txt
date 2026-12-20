@@ -63,6 +63,16 @@ endif()
 
 add_subdirectory(third_party)
 
+# Planted bugs (D-63): faults the tear rules are seen to catch, chosen at run time by SCX_PLANT_BUG. Debug and sanitizer
+# presets turn this on; a release build never has them (the preset check in tools/lint/build-flags.ts and this error).
+option(SCX_PLANTED_BUGS "Compile the planted faults tear's rules are tested against (debug and sanitizer presets only)" OFF)
+if(SCX_PLANTED_BUGS)
+  if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+    message(FATAL_ERROR "SCX_PLANTED_BUGS is on in a ${CMAKE_BUILD_TYPE} build. Planted bugs are for debug and sanitizer presets only (D-63).")
+  endif()
+  add_compile_definitions(SCX_PLANTED_BUGS=1)
+endif()
+
 # macOS executables export only main. The V8 executables otherwise export about 47,000 symbols, and dyld spends about 25 ms
 # on that export trie and its weak binds at every launch (D-58). Nothing looks symbols up in the executable by name. Set after
 # third_party so only our own executables take it; CMAKE_EXE_LINKER_FLAGS never reaches libraries.

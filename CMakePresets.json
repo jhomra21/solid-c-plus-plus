@@ -56,6 +56,7 @@
       "inherits": "mac-base",
       "displayName": "macOS arm64 Debug",
       "cacheVariables": {
+        "SCX_PLANTED_BUGS": "ON",
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
@@ -72,6 +73,7 @@
       "inherits": "mac-base",
       "displayName": "macOS arm64 Debug with AddressSanitizer and UBSan",
       "cacheVariables": {
+        "SCX_PLANTED_BUGS": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
       }
@@ -81,6 +83,7 @@
       "inherits": "mac-base",
       "displayName": "macOS arm64 Debug on JavaScriptCore (no V8)",
       "cacheVariables": {
+        "SCX_PLANTED_BUGS": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
         "SCX_JS_BACKEND": "jsc"
       }
@@ -113,6 +116,7 @@
       "inherits": "win-base",
       "displayName": "Windows x64 Debug (MSVC)",
       "cacheVariables": {
+        "SCX_PLANTED_BUGS": "ON",
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
@@ -121,6 +125,7 @@
       "inherits": "win-base",
       "displayName": "Windows x64 Debug with AddressSanitizer (MSVC; it has no leak check)",
       "cacheVariables": {
+        "SCX_PLANTED_BUGS": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_FLAGS": "/DWIN32 /D_WINDOWS /EHsc /fsanitize=address /D_DISABLE_VECTOR_ANNOTATION /D_DISABLE_STRING_ANNOTATION /D_DISABLE_OPTIONAL_ANNOTATION",
         "CMAKE_C_FLAGS": "/DWIN32 /D_WINDOWS /fsanitize=address",

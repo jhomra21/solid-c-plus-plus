@@ -6,6 +6,7 @@
 
 #include "app_runtime.h"
 #include "runner.h"
+#include "scx/core/planted.h"
 #include "scx/core/startup_trace.h"
 
 namespace scx::detail {
@@ -55,10 +56,24 @@ int print_scenes(const AppConfig& config) {
   return 0;
 }
 
-int run_checked(const AppConfig& config, std::span<const char* const> args) {
+/** The flags, and the check that SCX_PLANT_BUG names a plant this build has. */
+std::expected<Flags, std::string> parse_run_flags(std::span<const char* const> args) {
   auto flags = parse_flags(args);
 
+  if (!flags) return flags;
+
+  if (auto planted = planted::check_environment(); !planted) {
+    return std::unexpected(planted.error());
+  }
+
+  return flags;
+}
+
+int run_checked(const AppConfig& config, std::span<const char* const> args) {
+  auto flags = parse_run_flags(args);
+
   if (!flags) return fail(config, flags.error(), kExitUsage);
+
   const RunPlan plan = make_plan(config, *flags);
 
   if (auto valid = validate_flags(*flags, config, plan.size); !valid) {

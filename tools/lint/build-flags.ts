@@ -54,12 +54,68 @@ function codeLines(file: BuildFile): string[] {
   return file.path.endsWith(".json") ? lines : lines.map(withoutComment);
 }
 
+/** SCX_PLANTED_BUGS compiles known bugs into scx-app (D-63); a release preset must never have it (T1 row [plant-never-release]). */
+const PLANTED = /SCX_PLANTED_BUGS/u;
+const RELEASE_NAME = /release|rel-|minsizerel/iu;
+
+type Preset = { readonly name?: string; readonly inherits?: string | readonly string[]; readonly cacheVariables?: Readonly<Record<string, string | boolean>> };
+
+function presetsOf(text: string): readonly Preset[] {
+  // SAFETY: CMakePresets.json has this shape (CMake's presets schema); a field of another type is left out by the checks below.
+  const parsed = JSON.parse(text) as { configurePresets?: Preset[] };
+
+  return parsed.configurePresets ?? [];
+}
+
+function parentsOf(preset: Preset): readonly string[] {
+  return [preset.inherits ?? []].flat();
+}
+
+function definesPlanted(preset: Preset, byName: ReadonlyMap<string, Preset>, seen: ReadonlySet<string> = new Set()): boolean {
+  const own = preset.cacheVariables?.["SCX_PLANTED_BUGS"];
+
+  if (own !== undefined) return /^(ON|TRUE|1)$/iu.test(String(own));
+
+  return parentsOf(preset).some((name) => {
+    const parent = byName.get(name);
+
+    return parent !== undefined && !seen.has(name) && definesPlanted(parent, byName, new Set([...seen, name]));
+  });
+}
+
+function isRelease(preset: Preset, byName: ReadonlyMap<string, Preset>): boolean {
+  const type = preset.cacheVariables?.["CMAKE_BUILD_TYPE"];
+
+  if (type !== undefined) return /^(Release|RelWithDebInfo|MinSizeRel)$/u.test(String(type));
+
+  return (
+    RELEASE_NAME.test(preset.name ?? "") ||
+    parentsOf(preset).some((name) => {
+      const parent = byName.get(name);
+
+      return parent !== undefined && isRelease(parent, byName);
+    })
+  );
+}
+
+/** The release presets of a CMakePresets.json that turn SCX_PLANTED_BUGS on, directly or by inheritance. */
+export function plantedInRelease(file: BuildFile): readonly FlagHit[] {
+  if (!file.path.endsWith("CMakePresets.json") || !PLANTED.test(file.text)) return [];
+  const presets = presetsOf(file.text);
+  const byName = new Map(presets.flatMap((preset) => (preset.name === undefined ? [] : [[preset.name, preset] as const])));
+
+  return presets
+    .filter((preset) => isRelease(preset, byName) && definesPlanted(preset, byName))
+    .map((preset) => ({ path: file.path, line: file.text.split(/\r?\n/u).findIndex((line) => line.includes(`"${preset.name ?? ""}"`)) + 1, flag: `SCX_PLANTED_BUGS in release preset ${preset.name ?? ""}` }));
+}
+
 export function findForbiddenFlags(files: readonly BuildFile[]): FlagHit[] {
-  return files.flatMap((file) =>
-    codeLines(file).flatMap((line, index) =>
+  return files.flatMap((file) => [
+    ...plantedInRelease(file),
+    ...codeLines(file).flatMap((line, index) =>
       FORBIDDEN_FLAGS.flatMap((flag) => (flag.pattern.test(line) ? [{ path: file.path, line: index + 1, flag: flag.name }] : [])),
     ),
-  );
+  ]);
 }
 
 async function trackedBuildPaths(): Promise<string[]> {
@@ -77,7 +133,7 @@ export async function checkBuildFlags(given: readonly string[] = []): Promise<{ 
   const hits = findForbiddenFlags(paths.map((path) => ({ path, text: readFileSync(path, "utf8") })));
 
   if (hits.length === 0) return { ok: true, detail: "passed" };
-  const lines = hits.map((hit) => `${hit.path}:${hit.line}  build-flags: \`${hit.flag}\` is banned (D-58 C). Floating point must give the same result on every build.`);
+  const lines = hits.map((hit) => (hit.flag.startsWith("SCX_PLANTED_BUGS") ? `${hit.path}:${hit.line}  build-flags: ${hit.flag}. A release build has no planted bugs (D-63).` : `${hit.path}:${hit.line}  build-flags: \`${hit.flag}\` is banned (D-58 C). Floating point must give the same result on every build.`));
 
   return { ok: false, detail: lines.join("\n") };
 }

@@ -3,6 +3,7 @@
 #include <iostream>
 #include <optional>
 
+#include "drive.h"
 #include "runner.h"
 #include "script.h"
 #include "scx/frame_renderer.h"
@@ -319,6 +320,28 @@ int finish_run(const AppConfig& config, const Flags& flags, const HeadlessRun& r
   return run.made.driver->error_count() == 0 ? 0 : kExitFailed;
 }
 
+/** --drive: the steps come from stdin; the rest of the run is the same as a script's. */
+int run_drive_steps(const AppConfig& config, const Flags& flags, const RunPlan& plan,
+                    HeadlessRun& run, OffscreenFrames& frames) {
+  const DriveEnv env{
+      .script =
+          {
+              .runtime = run.made.driver.get(),
+              .document = &run.document,
+              .font = run.font.get(),
+              .size = plan.size,
+              .frames = &frames,
+              .out = &std::cout,
+          },
+      .in = &std::cin,
+  };
+
+  const std::size_t failed = run_drive(env);
+  const int code = finish_run(config, flags, run, frames);
+
+  return failed != 0 ? kExitFailed : code;
+}
+
 }  // namespace
 
 int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
@@ -350,6 +373,8 @@ int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& pla
 
     run.document.update_layout(*run.font, plan.size.width, plan.size.height);
   }
+
+  if (flags.drive) return run_drive_steps(config, flags, plan, run, frames);
 
   if (const int code = write_outputs(config, flags.snap, flags.tree, run, frames); code != 0) {
     return code;

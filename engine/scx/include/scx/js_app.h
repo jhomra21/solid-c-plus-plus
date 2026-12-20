@@ -163,6 +163,7 @@ class JsApp {
 
   /** The earliest due time of a timer. */
   std::optional<Millis> next_timer() const { return session_->next_timer(); }
+  std::size_t timer_count() const { return session_->pending_timers(); }
   /** True when JS asked for a frame or the host entered JS since the last pump. */
   bool frame_wanted() const { return session_->frame_wanted(); }
 

@@ -94,3 +94,30 @@ describe("build-flags cli", () => {
     expect(result.exitCode).toBe(0);
   });
 });
+
+describe("build-flags: no planted bugs in a release preset (D-63, T1 row [plant-never-release])", () => {
+  const presets = (configurePresets: object[]) => ({ path: "CMakePresets.json", text: JSON.stringify({ version: 6, configurePresets }) });
+  const found = (configurePresets: object[]) => findForbiddenFlags([presets(configurePresets)]).map((hit) => hit.flag);
+
+  test("passes when only debug presets have them", () => {
+    expect(found([{ name: "win-debug", cacheVariables: { CMAKE_BUILD_TYPE: "Debug", SCX_PLANTED_BUGS: "ON" } }, { name: "win-release", cacheVariables: { CMAKE_BUILD_TYPE: "Release" } }])).toEqual([]);
+  });
+
+  test("fails a release preset that defines it, by build type or by name", () => {
+    expect(found([{ name: "win-release", cacheVariables: { CMAKE_BUILD_TYPE: "Release", SCX_PLANTED_BUGS: "ON" } }])).toEqual(["SCX_PLANTED_BUGS in release preset win-release"]);
+    expect(found([{ name: "mac-release", cacheVariables: { SCX_PLANTED_BUGS: "ON" } }])).toEqual(["SCX_PLANTED_BUGS in release preset mac-release"]);
+  });
+
+  test("fails a release preset that gets it by inheritance, and passes one that turns it off", () => {
+    const base = { name: "base", hidden: true, cacheVariables: { SCX_PLANTED_BUGS: "ON" } };
+
+    expect(found([base, { name: "fast", inherits: ["base"], cacheVariables: { CMAKE_BUILD_TYPE: "RelWithDebInfo" } }])).toEqual(["SCX_PLANTED_BUGS in release preset fast"]);
+    expect(found([base, { name: "fast", inherits: "base", cacheVariables: { CMAKE_BUILD_TYPE: "Release", SCX_PLANTED_BUGS: "OFF" } }])).toEqual([]);
+  });
+
+  test("the repository's presets pass", async () => {
+    const result = await runCli(["CMakePresets.json"]);
+
+    expect(result).toEqual({ output: "", exitCode: 0 });
+  });
+});

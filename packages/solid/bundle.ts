@@ -132,11 +132,14 @@ async function writeScript(outFile: string, built: BuiltScript): Promise<number>
   return Bun.write(resolve(outFile), built.script);
 }
 
-/** Builds an app script in memory. A failed build throws one Error whose message is Bun's or Babel's report. */
-export async function buildApp(entry: string, target: BundleTarget = "app"): Promise<BuiltScript> {
+/**
+ * Builds an app script in memory. A failed build throws one Error whose message is Bun's or Babel's report. `extra` plugins come last:
+ * tools/tear patches one source file this way to plant a bug in a bundle it builds itself.
+ */
+export async function buildApp(entry: string, target: BundleTarget = "app", extra: readonly Bun.BunPlugin[] = []): Promise<BuiltScript> {
   const plugins = target === "app" ? [await externalRuntimePlugin(), await solidPlugin()] : [await solidPlugin()];
 
-  return buildScript(entry, plugins);
+  return buildScript(entry, [...plugins, ...extra]);
 }
 
 export async function bundleApp(entry: string, outFile: string, target: BundleTarget = "standalone"): Promise<number> {

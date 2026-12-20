@@ -52,7 +52,7 @@ async function loadFactory(): Promise<CreateScx> {
 
 let factory: Promise<CreateScx> | undefined;
 
-function sharedFactory(): Promise<CreateScx> {
+export function sharedFactory(): Promise<CreateScx> {
   factory ??= loadFactory();
 
   return factory;
@@ -60,7 +60,7 @@ function sharedFactory(): Promise<CreateScx> {
 
 const fonts = new Map<string, Uint8Array>();
 
-async function fontBytes(site: string, file: string): Promise<Uint8Array> {
+export async function fontBytes(site: string, file: string): Promise<Uint8Array> {
   const known = fonts.get(file);
 
   if (known !== undefined) return known;

@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PLANTS } from "./plants/plants.ts";
+import { sidesAvailable } from "./hosts/observe.ts";
+import { PLANTS, isNative } from "./plants/plants.ts";
 
 import type { Plant } from "./plants/plants.ts";
 
@@ -20,8 +21,11 @@ import type { Plant } from "./plants/plants.ts";
  */
 
 const TEAR_VERSION = "0.4.0";
-const ARTIFACTS = join("artifacts", "tear", "t0");
+const ARTIFACTS = join("artifacts", "tear", "t1");
 const PROPS_DIRECTORY = join("tools", "tear", "props");
+
+/** The shrunk app of a plant may have at most this many nodes (T1 row [plants-shrink-small]). */
+const MAX_SHRUNK_NODES = 5;
 
 const CODE_MEANING: ReadonlyMap<number, string> = new Map([
   [1, "a failure was found"],
@@ -81,11 +85,33 @@ async function tearStep(): Promise<void> {
   const models = modelFiles();
 
   if (models.length > 0) await expectZero(["bunx", "--bun", "tear", "test", ...models, "--runs", "50", "--seed", "1"]);
-  await expectZero([process.execPath, "test", join("tools", "tear", "gen")]);
+  await timed("tear gen tests", () => expectZero([process.execPath, "test", join("tools", "tear", "gen")]));
+}
+
+const stepTimes: Record<string, number> = {};
+
+/** Runs one part of a step and prints and keeps how long it took ([step-times]). */
+async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
+  const started = performance.now();
+  const result = await body();
+  const seconds = (performance.now() - started) / 1000;
+
+  stepTimes[name] = seconds;
+  console.log(`tear step "${name}": ${seconds.toFixed(1)} s`);
+
+  return result;
 }
 
 async function propsStep(env: Readonly<Record<string, string>>): Promise<void> {
-  await expectZero([process.execPath, "test", PROPS_DIRECTORY], env);
+  await timed("rules (bun test tools/tear/props)", () => expectZero([process.execPath, "test", PROPS_DIRECTORY], env));
+  await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
+}
+
+/** The nightly run also prints 50 apps and checks that each builds the tree its interpreter builds ([printed-equals-interpreter]). */
+async function printedStep(seed: string): Promise<void> {
+  await timed("printed apps equal the interpreter", () =>
+    expectZero([process.execPath, join("tools", "tear", "printed-check.ts"), "batch", "50", seed, join(ARTIFACTS, "printed-nightly")]),
+  );
 }
 
 function nightlySeed(): string {
@@ -111,7 +137,8 @@ function plantCommand(plant: Plant): readonly string[] {
 }
 
 function firstError(output: string): string {
-  return /^\s*Error:\s+(.*)$/mu.exec(output)?.[1] ?? "";
+  // An .example that fails says "Explicit example #N failed: " first; the rule's own message follows.
+  return (/^\s*Error:\s+(.*)$/mu.exec(output)?.[1] ?? "").replace(/^Explicit example #\d+ failed: /u, "");
 }
 
 function tokenOf(output: string): string {
@@ -122,7 +149,44 @@ function counterexampleOf(output: string): string {
   return /Minimal counterexample:\n([\s\S]*?)\n\n/u.exec(output)?.[1]?.trim() ?? "";
 }
 
+function shrunkNodes(output: string): number {
+  return Number(/^\s*nodes: (\d+)$/mu.exec(output)?.[1] ?? Number.NaN);
+}
+
+/** The shrunk spec of a mount-rule failure, printed as the app it is, checked to equal the interpreter's tree, and type-checked. */
+async function showShrunkApp(plant: Plant, output: string): Promise<void> {
+  const nodes = shrunkNodes(output);
+  const specJson = /^\s*spec-json: (\{.*\})$/mu.exec(output)?.[1];
+
+  if (specJson === undefined) return;
+
+  if (!(nodes <= MAX_SHRUNK_NODES)) fail(`plant ${plant.name}: the shrunk app has ${nodes} nodes, more than ${MAX_SHRUNK_NODES}\n${output}`);
+  const directory = join(ARTIFACTS, "printed", plant.name);
+
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "spec.json"), specJson);
+  // SAFETY: the line is the JSON of an AppSpec that the rule itself wrote.
+  console.log(`  shrunk app (${nodes} nodes), ${join(directory, "app.tsx")}:`);
+  const checked = await spawnAndRead([process.execPath, join("tools", "tear", "printed-check.ts"), "spec", join(directory, "spec.json"), directory], {});
+
+  if (checked.code !== 0) fail(`plant ${plant.name}: printed-equals-interpreter failed\n${checked.output}`);
+  console.log(readFileSync(join(directory, "app.tsx"), "utf8").trimEnd().replaceAll(/^/gmu, "    "));
+  console.log(`  ${checked.output.trim()}`);
+  writeFileSync(join(directory, "tsconfig.json"), `${JSON.stringify({ extends: "../../../../../tsconfig.json", include: ["app.tsx"] })}\n`);
+  const typed = await spawnAndRead(["bunx", "--bun", "tsc", "-p", directory], {});
+
+  if (typed.code !== 0) fail(`plant ${plant.name}: the printed app does not type-check [printed-typechecks]\n${typed.output}`);
+  console.log("  printed app type-checks");
+}
+
 async function proveOnePlant(plant: Plant): Promise<void> {
+  if (isNative(plant) && sidesAvailable().native.length === 0) {
+    if (process.platform !== "linux") fail(`plant ${plant.name} needs the native build and ${process.platform} has none: ${sidesAvailable().missing.join("; ")}`);
+    console.log(`plant ${plant.name}: SKIPPED on this job, which has no native build (it runs on the Windows and macOS jobs)`);
+
+    return;
+  }
+
   const env = { SCX_PLANT_BUG: plant.name, PBT_FAILURE_DIR: join(ARTIFACTS, "plant-failures") };
   const planted = await spawnAndRead(plantCommand(plant), env);
 
@@ -148,6 +212,7 @@ async function proveOnePlant(plant: Plant): Promise<void> {
   console.log(`plant ${plant.name}: ${plant.rule} failed with "${error}"`);
   console.log(`  shrunk to: ${counterexampleOf(planted.output)}`);
   console.log(`  replay: PBT_REPLAY=${token} (failed the same way; passes without the plant)`);
+  await showShrunkApp(plant, replayed.output);
 }
 
 async function plantStep(): Promise<void> {
@@ -157,7 +222,7 @@ async function plantStep(): Promise<void> {
     if (!PLANTS.some((plant) => plant.rule === title)) fail(`the test "${title}" has no plant in tools/tear/plants/plants.ts`);
   }
 
-  for (const plant of PLANTS) await proveOnePlant(plant);
+  for (const plant of PLANTS) await timed(`plant ${plant.name}`, () => proveOnePlant(plant));
 }
 
 async function main(mode: string | undefined): Promise<void> {
@@ -175,6 +240,7 @@ async function main(mode: string | undefined): Promise<void> {
       break;
     case "nightly":
       await propsStep({ PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() });
+      await printedStep(nightlySeed());
       break;
     case "plant":
       await plantStep();
@@ -183,6 +249,8 @@ async function main(mode: string | undefined): Promise<void> {
       fail(`usage: bun tools/tear/run.ts <tear | props | plant | nightly>, got "${mode}"`);
   }
 
+  mkdirSync(ARTIFACTS, { recursive: true });
+  writeFileSync(join(ARTIFACTS, `times-${mode}.json`), `${JSON.stringify({ platform: process.platform, steps: stepTimes }, null, 2)}\n`);
   console.log(`tear ${mode}: ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }
 

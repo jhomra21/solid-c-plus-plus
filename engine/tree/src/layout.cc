@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/tree/schema_info.h"
 
 namespace scx::tree {
@@ -333,12 +334,19 @@ void Layout::Impl::sync_children(std::uint32_t index) {
 void Layout::Impl::write_back(Tree& target, std::uint32_t index) {
   const YGNodeConstRef node = entry(index).node.get();
 
-  target.set_rect(index, {
-                             .x = YGNodeLayoutGetLeft(node),
-                             .y = YGNodeLayoutGetTop(node),
-                             .width = YGNodeLayoutGetWidth(node),
-                             .height = YGNodeLayoutGetHeight(node),
-                         });
+  Rect rect{
+      .x = YGNodeLayoutGetLeft(node),
+      .y = YGNodeLayoutGetTop(node),
+      .width = YGNodeLayoutGetWidth(node),
+      .height = YGNodeLayoutGetHeight(node),
+  };
+
+  if (planted::active(planted::kLayoutNegativeTextHeight) &&
+      target.node(index)->type == ElementType::kText && rect.height > 0) {
+    rect.height = -rect.height;
+  }
+
+  target.set_rect(index, rect);
 
   if (target.node(index)->type == ElementType::kText) return;
 
