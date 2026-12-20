@@ -621,3 +621,19 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Old tests:** a tear model or property test replaces an existing Bun test wherever it covers the same risk better (stateful, sequence, concurrency and input-heavy areas), and the replaced test is deleted. Pixel and tree parity, performance and startup gates stay as they are. This refines D-24's checks and the E2E-first rule; it does not drop E2E: tear's model tests drive the real binaries and the real WASM build.
 - **Generated, not enumerated:** scx is building blocks for other people's apps, so its edge cases cannot be listed by hand. Tests generate the apps and their use (trees from the primitives and the schema, op and edit streams, events, timers, reloads) and check rules that must hold for every app; hand-written fixtures are kept only as pinned regressions and for the parity and performance gates.
 - **Order:** tear comes before Phase 2 M7, so the Phase 2 report cites the new tests. Fable writes the adoption design first (AGENTS.md); workers build it.
+
+**D-63. Tests generate apps and check rules that hold for every app.** (2026-12-20)
+- **Why:** scx is building blocks for other people's apps; hand-picked fixtures cannot cover what apps will do (the owner's requirement, D-62).
+- **Design:** `plans/tear-adoption-design.md`, accepted with its recommendations: milestones T0 to T5, before Phase 2 M7.
+- **Generators** are built from `schema/*.json`; a schema entry that is never generated fails the suite.
+- **Rules** use the real code as the oracle (a fresh process, another backend, a full repaint, the checking mode), never a second implementation.
+- **Reach (Q3):** TypeScript hosts and properties in Bun drive the real binaries (`--drive`, `scx-gen`), the WASM module and Helium. No C++ host library and no C++ binding to `tear_pbt.h` for now; reopen on the conditions in the design's section 6.
+- **Browser (Q1):** tear's browser host is not used (D-49 stands). A tear host drives Helium through our own CDP client on the page's virtual clock; nothing is gated on it until its replay rate is 100%.
+- **Planted bugs (Q2):** a CMake option `SCX_PLANTED_BUGS`, on in the debug and asan presets only, with a fault chosen by `SCX_PLANT_BUG=<name>`; a lint check fails if a release preset defines it. Every rule is seen to fail on its plant on every commit.
+- **Clock:** one clock per trial, the engine's; time is recorded input. `TEAR_DET` stays unset (Q9).
+- **A failure** shrinks to a small app, printed as `app.tsx` and `script.json`, plus the op list when it is below JS (Q6), and is pinned. If `tear export` output does not pass Oxlint, tokens are kept in a pins file and replayed from one linted test (Q5).
+- **Runners (Q7):** the interpreter app on every commit; printed TSX bundled nightly.
+- **Deleting a test (Q4):** only with a recorded planted-bug failure of the rule that replaces it.
+- **Runs and version (Q8):** fixed seed per commit, dated seed nightly; `@anomaly/tear` pinned exactly (0.4.0).
+- **Not proven by generation,** and kept: pixel and tree parity, goldens, GPU and driver differences, real input, performance, startup, memory.
+- D-18 is not edited: for a generated test, its "failure list before code" is the list of rules and planted bugs.
