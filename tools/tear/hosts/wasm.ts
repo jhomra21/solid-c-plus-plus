@@ -7,6 +7,8 @@ import { WasmEngine } from "../../../engine/wasm/web/wasm-host.ts";
 import { SITE } from "../../web/build.ts";
 import { fontBytes, sharedFactory } from "./scene.ts";
 
+import { resolveSpec } from "../gen/edits.ts";
+
 import type { AppSpec } from "../gen/spec.ts";
 
 /**
@@ -68,8 +70,9 @@ export async function runOnWasm(bundle: string, spec: AppSpec): Promise<Run> {
   engine.create(OP_WORDS, STRING_BYTES, ATLAS_SIDE, CLEAR, false, VIEWPORT.width, VIEWPORT.height);
   engine.setViewport(VIEWPORT.width, VIEWPORT.height, 1);
   // The spec goes through JSON as it does to the native host and into the printed app (-0 becomes 0), so every side runs the same values.
-  // SAFETY: JSON.parse of the spec's own JSON is an AppSpec.
-  const sent = JSON.parse(JSON.stringify(spec)) as AppSpec;
+  const resolved = resolveSpec(spec).resolved;
+  // SAFETY: JSON.parse of the resolved spec's own JSON is a resolved spec.
+  const sent = JSON.parse(JSON.stringify(resolved)) as typeof resolved;
 
   Object.assign(globalThis, { __scx_host: engine.host(), scxLaunch: { spec: sent } });
 
@@ -93,6 +96,15 @@ export async function runOnWasm(bundle: string, spec: AppSpec): Promise<Run> {
     await importScript(bundle);
     await settle();
     await Bun.sleep(0);
+
+    // Each edit is its own batch, as it is on the native host: the engine applies the mount, then each edit.
+    for (let edit = 0; edit < sent.edits.length; edit += 1) {
+      engine.apply();
+      // SAFETY: gen-app.tsx puts scxNextEdit on globalThis when it runs.
+      (globalThis as { scxNextEdit?: () => void }).scxNextEdit?.();
+      await settle();
+      await Bun.sleep(0);
+    }
   } catch (thrown) {
     caught(thrown instanceof Error ? thrown.message : String(thrown));
   } finally {

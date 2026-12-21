@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/tree/reason.h"
 #include "scx/tree/schema_info.h"
 
@@ -121,7 +122,11 @@ class Pass {
 
     if (!mounted.style.empty()) writer_->set_style_block(mounted.id, mounted.style);
 
-    if (mounted.key) writer_->set_str(mounted.id, PropId::kKey, *mounted.key);
+    // A planted bug (tear T2): a text element made by the reconciler has no key.
+    const bool dropped =
+        mounted.type == ElementType::kText && planted::active(planted::kBuilderTextKeyDropped);
+
+    if (mounted.key && !dropped) writer_->set_str(mounted.id, PropId::kKey, *mounted.key);
 
     if (mounted.pressable) writer_->listen(mounted.id, kEventPress);
 
@@ -161,7 +166,9 @@ class Pass {
         return prop_info(n.prop).group == group;
       });
 
-      if (!replaced) writer_->unset(old.id, entry.prop);
+      // A planted bug (tear T2): a reused slot keeps a prop its new element no longer sets.
+      if (!replaced && !planted::active(planted::kReconcileSlotReuse))
+        writer_->unset(old.id, entry.prop);
     }
   }
 

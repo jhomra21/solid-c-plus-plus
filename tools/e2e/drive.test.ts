@@ -29,7 +29,7 @@ const TAP = join("tools", "e2e", "fixtures", "hello-script", "tap.json");
 const TIMEOUT_MS = 60_000;
 
 /** A reply line of --drive or --script: the fields the cases read. */
-type Line = { readonly type?: string; readonly n?: number; readonly message?: string; readonly treeHash?: string };
+type Line = { readonly type?: string; readonly n?: number; readonly message?: string; readonly treeHash?: string; readonly sha256?: string; readonly size?: readonly number[]; readonly damage?: string; readonly kept?: boolean; readonly key?: string | null; readonly id?: number | null; readonly handlers?: number | null };
 
 type Done = { readonly code: number | null; readonly out: string; readonly err: string; readonly lines: readonly Line[] };
 
@@ -216,5 +216,77 @@ describe("--drive", () => {
       expect(code).toBe(2);
       expect(err).toContain("no planted bugs");
     }
+  }, TIMEOUT_MS);
+});
+
+/** The snap and hit steps (tear T2): rows 36 to 49 of engine/scx/README.md that need only the hello app. */
+describe("--drive snap and hit", () => {
+  test("[snap-hash-is-pixels] the hash is the SHA-256 of the raw pixels the same step wrote, and an unchanged tree hashes the same", async () => {
+    const raw = join(DIRECTORY, "snap.raw");
+    const run = await drive(hello, `{"step":"snap","raw":${JSON.stringify(raw)}}\n{"step":"snap"}\n`);
+    const bytes = readFileSync(raw);
+    const [width, height] = run.lines[0]?.size ?? [0, 0];
+
+    expect(run.code).toBe(0);
+    expect(bytes.length).toBe(width! * height! * 4);
+    expect(run.lines[0]?.sha256).toBe(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"));
+    expect(run.lines[1]?.sha256).toBe(run.lines[0]?.sha256);
+  }, TIMEOUT_MS);
+
+  test("[snap-cold-honest] cold forgets the kept frame and a later snap keeps it; cull false gives the same bytes here", async () => {
+    const run = await drive(hello, '{"step":"snap"}\n{"step":"snap"}\n{"step":"snap","cold":true}\n{"step":"snap","cull":false}\n');
+
+    expect(run.code).toBe(0);
+    expect(run.lines.map((line) => [line.damage, line.kept])).toEqual([["whole", false], ["incremental", true], ["whole", false], ["full", true]]);
+    expect(new Set(run.lines.map((line) => line.sha256)).size).toBe(1);
+  }, TIMEOUT_MS);
+
+  test("[snap-bad-field] an unknown field and a non-boolean are error lines, and the run goes on", async () => {
+    const run = await drive(hello, '{"step":"snap","bogus":1}\n{"step":"snap","cold":1}\n{"step":"state"}\n');
+
+    expect(run.code).toBe(1);
+    expect(run.lines.map((line) => line.type)).toEqual(["error", "error", "state"]);
+    expect(String(run.lines[0]?.message)).toContain("bogus");
+    expect(String(run.lines[1]?.message)).toContain("cold");
+  }, TIMEOUT_MS);
+
+  test("[snap-no-adapter] no GPU adapter is an error line and the tree steps still work", async () => {
+    const run = await drive(hello, '{"step":"snap"}\n{"step":"state"}\n', { SCX_GPU_ADAPTER: "none" });
+
+    expect(run.code).toBe(1);
+    expect(run.lines.map((line) => line.type)).toEqual(["error", "state"]);
+    expect(String(run.lines[0]?.message)).toContain("no GPU adapter");
+  }, TIMEOUT_MS);
+
+  test("[snap-one-device] 20 snaps in one process print one adapter line", async () => {
+    const run = await drive([...hello, "--size", "320x200"], '{"step":"snap","cold":true}\n'.repeat(20));
+
+    expect(run.code).toBe(0);
+    expect(run.err.split("\n").filter((line) => line.includes("adapter"))).toHaveLength(1);
+  }, TIMEOUT_MS);
+
+  test("[snap-keeps-state] a snap changes nothing state reads", async () => {
+    const run = await drive(hello, '{"step":"state"}\n{"step":"snap"}\n{"step":"state"}\n');
+    const [before, , after] = run.lines;
+
+    expect(after).toEqual({ ...before, n: 3 });
+  }, TIMEOUT_MS);
+
+  test("[hit-equals-flag] hit gives what --hit gives, and a bad field is an error line", async () => {
+    const run = await drive(hello, '{"step":"hit","x":10,"y":10}\n{"step":"hit","x":5000,"y":5000}\n{"step":"hit","x":"a","y":1}\n{"step":"hit","y":1}\n');
+    const flag = Bun.spawn([binary("scx-app", DEFAULT_BACKEND), ...hello, "--hit", "10,10"], { stdout: "pipe", stderr: "pipe" });
+    // SAFETY: --hit prints one JSON object, the same fields as the hit step.
+    const printed = JSON.parse(await new Response(flag.stdout).text()) as Line;
+
+    expect(run.lines.map((line) => line.type)).toEqual(["hit", "hit", "error", "error"]);
+    expect([run.lines[0]?.key, run.lines[0]?.id]).toEqual([printed.key, printed.id]);
+    expect([run.lines[1]?.key, run.lines[1]?.id]).toEqual([null, null]);
+    expect(String(run.lines[2]?.message)).toContain('"x"');
+  }, TIMEOUT_MS);
+
+  test("[state-handlers] a JS app has no handler table", async () => {
+    const run = await drive(hello, '{"step":"state"}\n');
+
+    expect(run.lines[0]?.handlers).toBeNull();
   }, TIMEOUT_MS);
 });

@@ -76,6 +76,8 @@ class Driver {
   virtual Outcome call(std::string_view /*function*/) {
     return std::unexpected("the app has no JS functions to call");
   }
+  /** C++ apps: the size of the reconciler's handler table; empty for a JS app. */
+  virtual std::optional<std::size_t> handler_count() const { return std::nullopt; }
   virtual Millis now() const = 0;
   virtual void trace(std::string_view json) const = 0;
 

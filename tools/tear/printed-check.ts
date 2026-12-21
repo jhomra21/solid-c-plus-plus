@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { sample } from "@anomaly/tear/pbt";
 
 import { appGen } from "./gen/app.ts";
+import { mounted } from "./gen/edits.ts";
 import { printApp } from "./gen/print-app.ts";
 import { SCHEMA_TABLES } from "./gen/tables.ts";
 import { buildScript, genAppBundle } from "./hosts/bundle.ts";
@@ -27,8 +28,9 @@ async function check(spec: AppSpec, directory: string): Promise<string | undefin
 
   writeFileSync(entry, printApp(spec));
   // The plant, if one is named, is in neither bundle's way here: this check runs without SCX_PLANT_BUG.
-  const printed = await runOnWasm(await buildScript(entry, undefined), spec);
-  const interpreted = await runOnWasm(await genAppBundle(), spec);
+  // The printed app is the mount; its edits are comments.
+  const printed = await runOnWasm(await buildScript(entry, undefined), mounted(spec));
+  const interpreted = await runOnWasm(await genAppBundle(), mounted(spec));
 
   if (printed.tree !== interpreted.tree) return `the printed app's tree differs from the interpreter's (${entry})`;
 

@@ -15,6 +15,19 @@ namespace scx::planted {
 inline constexpr std::string_view kLayoutNegativeTextHeight = "layout-negative-text-height";
 inline constexpr std::string_view kDumpTextWidth = "dump-text-width";
 
+// Tear T2: one per rule of tools/tear/props (edits, pixels, hits, layout).
+inline constexpr std::string_view kReconcileSlotReuse = "reconcile-slot-reuse";
+inline constexpr std::string_view kStalePaintMark = "stale-paint-mark";
+inline constexpr std::string_view kOpacityMovesLayout = "opacity-moves-layout";
+inline constexpr std::string_view kAbsoluteTakesFlow = "absolute-takes-flow";
+inline constexpr std::string_view kClipIgnoredForText = "clip-ignored-for-text";
+inline constexpr std::string_view kHitRightEdgeInclusive = "hit-right-edge-inclusive";
+inline constexpr std::string_view kBuilderTextKeyDropped = "builder-text-key-dropped";
+inline constexpr std::string_view kTranslateHalfPixel = "translate-half-pixel";
+inline constexpr std::string_view kWrapperShiftsChild = "wrapper-shifts-child";
+inline constexpr std::string_view kZeroOpacityPaints = "zero-opacity-paints";
+inline constexpr std::string_view kLaterSiblingsFade = "later-siblings-fade";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

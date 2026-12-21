@@ -1,4 +1,4 @@
-add_library(scx-image STATIC src/png.cc)
+add_library(scx-image STATIC src/png.cc src/sha256.cc)
 add_library(scx::image ALIAS scx-image)
 target_include_directories(scx-image PUBLIC include)
 target_link_libraries(scx-image PUBLIC scx::core PRIVATE scx::stb_image_write)

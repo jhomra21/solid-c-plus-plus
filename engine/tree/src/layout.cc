@@ -199,7 +199,10 @@ void apply_style(YGNodeRef node, const PropStore& props) {
   YGNodeStyleSetAlignItems(node, nth(kAlignItems, props.u32(PropId::kAlignItems)));
   YGNodeStyleSetAlignSelf(node, nth(kAlignSelf, props.u32(PropId::kAlignSelf)));
   YGNodeStyleSetJustifyContent(node, nth(kJustify, props.u32(PropId::kJustifyContent)));
-  YGNodeStyleSetPositionType(node, nth(kPositions, props.u32(PropId::kPositionType)));
+  // A planted bug (tear T2): an absolute node takes its place in the flow.
+  const bool flows = planted::active(planted::kAbsoluteTakesFlow);
+
+  YGNodeStyleSetPositionType(node, nth(kPositions, flows ? 0U : props.u32(PropId::kPositionType)));
 }
 
 /** The cached extent of a text element's content at its font size. */
@@ -346,6 +349,13 @@ void Layout::Impl::write_back(Tree& target, std::uint32_t index) {
     rect.height = -rect.height;
   }
 
+  // A planted bug (tear T2): a node that is not fully opaque is moved by a point.
+  if (planted::active(planted::kOpacityMovesLayout) &&
+      target.node(index)->props.has(PropId::kOpacity) &&
+      target.node(index)->props.f32(PropId::kOpacity) < 1.0F) {
+    rect.x += 1.0F;
+  }
+
   target.set_rect(index, rect);
 
   if (target.node(index)->type == ElementType::kText) return;
@@ -395,7 +405,18 @@ void Layout::compute(Tree& tree, text::FontEngine& font, float width, float heig
   impl.font = &font;
 
   for (const std::uint32_t index : tree.freed()) {
-    if (index < impl.entries.size()) nth(impl.entries, index).reset();
+    if (index >= impl.entries.size()) continue;
+
+    // Freeing a Yoga node takes it out of its owner without marking the owner dirty, so a node that
+    // is destroyed while it is still linked (the reconciler's DESTROY of a child) would leave its
+    // parent with the old size.
+    if (const Impl::Entry* freed = nth(impl.entries, index).get(); freed != nullptr) {
+      if (YGNodeRef owner = YGNodeGetParent(freed->node.get())) {
+        YGNodeRemoveChild(owner, freed->node.get());
+      }
+    }
+
+    nth(impl.entries, index).reset();
   }
 
   const std::vector<std::uint32_t> targets = rebuild_targets(tree);

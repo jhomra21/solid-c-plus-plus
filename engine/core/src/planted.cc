@@ -33,8 +33,21 @@ std::expected<void, std::string> check_environment() {
   if (name.empty()) return {};
 
 #ifdef SCX_PLANTED_BUGS
-  constexpr auto kNames =
-      std::to_array<std::string_view>({kLayoutNegativeTextHeight, kDumpTextWidth});
+  constexpr auto kNames = std::to_array<std::string_view>({
+      kLayoutNegativeTextHeight,
+      kDumpTextWidth,
+      kReconcileSlotReuse,
+      kStalePaintMark,
+      kOpacityMovesLayout,
+      kAbsoluteTakesFlow,
+      kClipIgnoredForText,
+      kHitRightEdgeInclusive,
+      kBuilderTextKeyDropped,
+      kTranslateHalfPixel,
+      kWrapperShiftsChild,
+      kZeroOpacityPaints,
+      kLaterSiblingsFade,
+  });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};
   std::string known;

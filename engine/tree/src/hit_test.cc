@@ -3,6 +3,7 @@
 #include <cmath>
 #include <ranges>
 
+#include "scx/core/planted.h"
 #include "scx/tree/transform.h"
 
 namespace scx::tree {
@@ -41,7 +42,11 @@ class Hitter {
 
  private:
   bool contains(const Rect& box) const {
-    return box.x <= x_ && x_ < box.x + box.width && box.y <= y_ && y_ < box.y + box.height;
+    // A planted bug (tear T2): the right edge belongs to the box.
+    const bool right = planted::active(planted::kHitRightEdgeInclusive) ? x_ <= box.x + box.width
+                                                                        : x_ < box.x + box.width;
+
+    return box.x <= x_ && right && box.y <= y_ && y_ < box.y + box.height;
   }
 
   const Tree* tree_;

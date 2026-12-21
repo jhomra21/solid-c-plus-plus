@@ -14,6 +14,11 @@ export type PlantBase = {
   /** The rule (the propTest title) that must fail with the bug in. */
   readonly rule: string;
   readonly test: string;
+  /**
+   * Proven by the nightly run only: the generator needs many cases to reach this bug (about a minute per proof on a CI runner), and the
+   * per-commit tear steps must stay under 4 minutes. Its rule still runs on every commit.
+   */
+  readonly nightly?: true;
 };
 
 /** A source patch, applied as Bun loads the file (the test process) and as it bundles the generated app. */
@@ -22,6 +27,8 @@ export type SourcePlant = PlantBase & {
   readonly file: string;
   readonly find: string;
   readonly replace: string;
+  /** The rule that catches it reads the native hosts only (a job with no native build skips the plant). */
+  readonly needsNative?: true;
 };
 
 /** A bug compiled into the debug and asan builds of scx-app (SCX_PLANTED_BUGS); the plant run sets SCX_PLANT_BUG for the child. */
@@ -37,6 +44,11 @@ const PROPS = "packages/solid/src/props.ts";
 const CALL_SITE = "tools/tear/props/call-site.prop.test.ts";
 
 const MOUNT = "tools/tear/props/mount.prop.test.ts";
+const EDITS = "tools/tear/props/edits.prop.test.ts";
+const PIXELS = "tools/tear/props/pixels.prop.test.ts";
+const LAYOUT = "tools/tear/props/layout.prop.test.ts";
+const METAMORPHIC = "tools/tear/props/metamorphic.prop.test.ts";
+const HITS = "tools/tear/props/hits.prop.test.ts";
 
 export const PLANTS: readonly Plant[] = [
   {
@@ -73,6 +85,18 @@ export const PLANTS: readonly Plant[] = [
   },
   { name: "layout-negative-text-height", rule: "layout-sane", test: MOUNT, native: true },
   { name: "dump-text-width", rule: "backends-agree", test: MOUNT, native: true },
+  { name: "reconcile-slot-reuse", rule: "edits-equal-fresh", test: EDITS, native: true },
+  { name: "builder-text-key-dropped", rule: "backends-agree-cpp", test: EDITS, native: true },
+  { name: "remove-keeps-node", rule: "nothing-left-behind", test: EDITS, file: "packages/solid/src/renderer.ts", find: "target.removed.push(node);", replace: "", needsNative: true },
+  { name: "stale-paint-mark", rule: "retained-equals-full", test: PIXELS, native: true, nightly: true },
+  { name: "clip-ignored-for-text", rule: "clip-holds", test: PIXELS, native: true },
+  { name: "opacity-moves-layout", rule: "paint-props-move-nothing", test: LAYOUT, native: true },
+  { name: "absolute-takes-flow", rule: "absolute-is-independent", test: LAYOUT, native: true },
+  { name: "hit-right-edge-inclusive", rule: "hit-agrees-with-boxes", test: HITS, native: true },
+  { name: "translate-half-pixel", rule: "translate-invariant", test: METAMORPHIC, native: true },
+  { name: "wrapper-shifts-child", rule: "wrap-invariant", test: METAMORPHIC, native: true },
+  { name: "zero-opacity-paints", rule: "invisible-changes-nothing", test: METAMORPHIC, native: true },
+  { name: "later-siblings-fade", rule: "disjoint-order-free", test: METAMORPHIC, native: true },
 ];
 
 /** The source with the plant's patch applied if `path` is the plant's file; a patch that matches no text, or several places, throws. */

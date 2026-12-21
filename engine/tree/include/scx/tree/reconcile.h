@@ -58,6 +58,9 @@ class Reconciler {
 
   bool mounted() const { return current_ != nullptr; }
 
+  /** How many nodes have a press handler in the table (the tear tests check it empties). */
+  std::size_t handler_count() const { return handlers_.size(); }
+
  private:
   Document* document_;
   std::unique_ptr<detail::Mounted> current_;

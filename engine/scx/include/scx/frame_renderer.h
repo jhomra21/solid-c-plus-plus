@@ -81,6 +81,9 @@ class FrameRenderer {
   /** Whether the damage checking mode is on (it slows every frame; a measured run must not). */
   bool checking() const { return retained_.checking(); }
 
+  /** Whether a frame is kept from before (forget_damage() and set_document() drop it). */
+  bool kept() const { return retained_.kept(); }
+
   /** The next tracked frame reports the whole viewport: the window was resized or exposed. */
   void forget_damage() { retained_.forget(); }
 

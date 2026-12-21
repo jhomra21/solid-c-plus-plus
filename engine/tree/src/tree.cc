@@ -6,6 +6,7 @@
 
 #include "paint_props.h"
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/tree/schema_info.h"
 
 namespace scx::tree {
@@ -360,7 +361,10 @@ void Tree::insert(std::uint32_t parent, std::uint32_t child, std::uint32_t befor
 
 void Tree::remove(std::uint32_t parent, std::uint32_t child) {
   std::erase(edit(parent).children, child);
-  mark_paint(child, PaintMark::kSubtree);
+
+  // A planted bug (tear T2): the pixels of a removed child are not marked, so a kept frame still
+  // shows them.
+  if (!planted::active(planted::kStalePaintMark)) mark_paint(child, PaintMark::kSubtree);
 
   // The text node's own parent link is cleared next, so its element is marked first.
   mark_text_parent(child);

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 
 import { sidesAvailable } from "./hosts/observe.ts";
@@ -23,6 +24,29 @@ import type { Plant } from "./plants/plants.ts";
 const TEAR_VERSION = "0.4.0";
 const ARTIFACTS = join("artifacts", "tear", "t1");
 const PROPS_DIRECTORY = join("tools", "tear", "props");
+
+/**
+ * How many test files or plants run at once. Each case already runs in its own processes (the native hosts) or engine (WASM), and the
+ * files and plants share nothing but the machine, so they run side by side; one core is left for the hosts they start.
+ */
+const PARALLEL = Math.max(1, Math.min(4, availableParallelism() - 1));
+
+/** Runs `work` on every item, at most `limit` at a time. */
+async function inPool<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const item = items[next];
+
+      next += 1;
+
+      if (item !== undefined) await work(item);
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
 
 /** The shrunk app of a plant may have at most this many nodes (T1 row [plants-shrink-small]). */
 const MAX_SHRUNK_NODES = 5;
@@ -102,8 +126,19 @@ async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
   return result;
 }
 
+function propFiles(): readonly string[] {
+  return readdirSync(PROPS_DIRECTORY)
+    .filter((name) => name.endsWith(".prop.test.ts"))
+    .map((name) => `./${join(PROPS_DIRECTORY, name)}`);
+}
+
+/** Each rule file in its own `bun test`, several at once; each file's output is printed whole when it ends. */
 async function propsStep(env: Readonly<Record<string, string>>): Promise<void> {
-  await timed("rules (bun test tools/tear/props)", () => expectZero([process.execPath, "test", PROPS_DIRECTORY], env));
+  await timed(`rules (bun test tools/tear/props, ${PARALLEL} files at a time)`, () =>
+    inPool(propFiles(), PARALLEL, async (file) => {
+      await timed(`rules ${file}`, () => expectZero([process.execPath, "test", file], env));
+    }),
+  );
   await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
 }
 
@@ -154,7 +189,7 @@ function shrunkNodes(output: string): number {
 }
 
 /** The shrunk spec of a mount-rule failure, printed as the app it is, checked to equal the interpreter's tree, and type-checked. */
-async function showShrunkApp(plant: Plant, output: string): Promise<void> {
+async function showShrunkApp(plant: Plant, output: string, log: string[]): Promise<void> {
   const nodes = shrunkNodes(output);
   const specJson = /^\s*spec-json: (\{.*\})$/mu.exec(output)?.[1];
 
@@ -166,26 +201,32 @@ async function showShrunkApp(plant: Plant, output: string): Promise<void> {
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, "spec.json"), specJson);
   // SAFETY: the line is the JSON of an AppSpec that the rule itself wrote.
-  console.log(`  shrunk app (${nodes} nodes), ${join(directory, "app.tsx")}:`);
+  log.push(`  shrunk app (${nodes} nodes), ${join(directory, "app.tsx")}:`);
   const checked = await spawnAndRead([process.execPath, join("tools", "tear", "printed-check.ts"), "spec", join(directory, "spec.json"), directory], {});
 
   if (checked.code !== 0) fail(`plant ${plant.name}: printed-equals-interpreter failed\n${checked.output}`);
-  console.log(readFileSync(join(directory, "app.tsx"), "utf8").trimEnd().replaceAll(/^/gmu, "    "));
-  console.log(`  ${checked.output.trim()}`);
+  log.push(readFileSync(join(directory, "app.tsx"), "utf8").trimEnd().replaceAll(/^/gmu, "    "));
+  log.push(`  ${checked.output.trim()}`);
   writeFileSync(join(directory, "tsconfig.json"), `${JSON.stringify({ extends: "../../../../../tsconfig.json", include: ["app.tsx"] })}\n`);
   const typed = await spawnAndRead(["bunx", "--bun", "tsc", "-p", directory], {});
 
   if (typed.code !== 0) fail(`plant ${plant.name}: the printed app does not type-check [printed-typechecks]\n${typed.output}`);
-  console.log("  printed app type-checks");
+  log.push("  printed app type-checks");
+}
+
+/** A plant whose rule reads the native hosts is skipped on a job with no native build (only ubuntu may have none). */
+function skippedHere(plant: Plant): boolean {
+  if (!(isNative(plant) || plant.needsNative === true) || sidesAvailable().native.length > 0) return false;
+
+  if (process.platform !== "linux") fail(`plant ${plant.name} needs the native build and ${process.platform} has none: ${sidesAvailable().missing.join("; ")}`);
+  console.log(`plant ${plant.name}: SKIPPED on this job, which has no native build (it runs on the Windows and macOS jobs)`);
+
+  return true;
 }
 
 async function proveOnePlant(plant: Plant): Promise<void> {
-  if (isNative(plant) && sidesAvailable().native.length === 0) {
-    if (process.platform !== "linux") fail(`plant ${plant.name} needs the native build and ${process.platform} has none: ${sidesAvailable().missing.join("; ")}`);
-    console.log(`plant ${plant.name}: SKIPPED on this job, which has no native build (it runs on the Windows and macOS jobs)`);
-
-    return;
-  }
+  if (skippedHere(plant)) return;
+  const log: string[] = [];
 
   const env = { SCX_PLANT_BUG: plant.name, PBT_FAILURE_DIR: join(ARTIFACTS, "plant-failures") };
   const planted = await spawnAndRead(plantCommand(plant), env);
@@ -209,20 +250,28 @@ async function proveOnePlant(plant: Plant): Promise<void> {
   writeFileSync(join(ARTIFACTS, `fixed-${plant.name}.txt`), fixed.output);
 
   if (fixed.code !== 0) fail(`plant ${plant.name}: the token fails without the plant (code ${fixed.code})\n${fixed.output}`);
-  console.log(`plant ${plant.name}: ${plant.rule} failed with "${error}"`);
-  console.log(`  shrunk to: ${counterexampleOf(planted.output)}`);
-  console.log(`  replay: PBT_REPLAY=${token} (failed the same way; passes without the plant)`);
-  await showShrunkApp(plant, replayed.output);
+  log.push(`plant ${plant.name}: ${plant.rule} failed with "${error}"`);
+  log.push(`  shrunk to: ${counterexampleOf(planted.output)}`);
+  log.push(`  replay: PBT_REPLAY=${token} (failed the same way; passes without the plant)`);
+  await showShrunkApp(plant, replayed.output, log);
+  // One block per plant: the plants run side by side, so their lines are printed together when each ends.
+  console.log(log.join("\n"));
 }
 
-async function plantStep(): Promise<void> {
+async function plantStep(nightly: boolean): Promise<void> {
   mkdirSync(ARTIFACTS, { recursive: true });
 
   for (const title of ruleTitles()) {
     if (!PLANTS.some((plant) => plant.rule === title)) fail(`the test "${title}" has no plant in tools/tear/plants/plants.ts`);
   }
 
-  for (const plant of PLANTS) await timed(`plant ${plant.name}`, () => proveOnePlant(plant));
+  const due = PLANTS.filter((plant) => nightly || plant.nightly !== true);
+
+  for (const plant of PLANTS.filter((each) => !due.includes(each))) console.log(`plant ${plant.name}: proven by the nightly run only`);
+
+  await inPool(due, PARALLEL, async (plant) => {
+    await timed(`plant ${plant.name}`, () => proveOnePlant(plant));
+  });
 }
 
 async function main(mode: string | undefined): Promise<void> {
@@ -241,9 +290,10 @@ async function main(mode: string | undefined): Promise<void> {
     case "nightly":
       await propsStep({ PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() });
       await printedStep(nightlySeed());
+      await plantStep(true);
       break;
     case "plant":
-      await plantStep();
+      await plantStep(false);
       break;
     default:
       fail(`usage: bun tools/tear/run.ts <tear | props | plant | nightly>, got "${mode}"`);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { binary } from "../../e2e/js.ts";
 import { pidAlive } from "../../e2e/dev-harness.ts";
+import { cppSpec, resolveSpec } from "../gen/edits.ts";
 import { sourcePlantOf } from "../plants/plants.ts";
 import { VIEWPORT } from "./wasm.ts";
 
@@ -20,7 +21,7 @@ import type { AppSpec } from "../gen/spec.ts";
  * than the limit (the child is killed and the error names the step); the child ends early or prints a line that is not JSON.
  */
 
-const STEP_LIMIT_MS = 10_000;
+const STEP_LIMIT_MS = 30_000;
 const CLOSE_LIMIT_MS = 5000;
 
 const children = new Set<number>();
@@ -38,10 +39,37 @@ export type State = {
   readonly pendingBatch: boolean;
   /** The tree's invariant check in a debug build: empty when it holds; null in a release build, which does not run it. */
   readonly invariants: string | null;
+  /** C++ apps: the size of the reconciler's handler table; null for a JS app. */
+  readonly handlers: number | null;
 };
 
+/** What a `snap` step replies with: the hash of the pixels read back, and which path drew them. */
+export type Snap = {
+  readonly type: "snap";
+  readonly sha256: string;
+  readonly size: readonly [number, number];
+  readonly damage: "whole" | "incremental" | "full";
+  readonly batch: "none" | "rebuilt" | "patched" | "reused";
+  readonly kept: boolean;
+};
+
+export type Hit = { readonly type: "hit"; readonly x: number; readonly y: number; readonly key: string | null; readonly id: number | null };
+
 /** A line to send: a step of the script format, or the `state` step. */
-export type DriveStep = { readonly step: string; readonly path?: string; readonly action?: string; readonly key?: string; readonly ms?: number };
+export type DriveStep = {
+  readonly step: string;
+  readonly path?: string;
+  readonly action?: string;
+  readonly key?: string;
+  readonly ms?: number;
+  readonly fn?: string;
+  readonly cold?: boolean;
+  readonly cull?: boolean;
+  readonly png?: string;
+  readonly raw?: string;
+  readonly x?: number;
+  readonly y?: number;
+};
 
 /** A reply line: what every reply has, and the fields of a `state` reply. */
 export type Reply = Partial<Omit<State, "type">> & { readonly type: string; readonly message?: string; readonly ok?: boolean };
@@ -51,6 +79,11 @@ export type NativeHost = {
   /** The tree dump after layout, ids included. */
   tree(): Promise<string>;
   state(): Promise<State>;
+  /** Draws the frame as a capture and reads it back: the hash, and which path drew it. `raw` keeps the pixels in a file. */
+  snap(options?: { readonly cold?: boolean; readonly cull?: boolean; readonly png?: string; readonly raw?: string }): Promise<Snap>;
+  hit(x: number, y: number): Promise<Hit>;
+  /** Where the host keeps its files for the case. */
+  readonly directory: string;
   /** Sends one script step (a line of a script file) and returns the reply. */
   step(line: DriveStep): Promise<Reply>;
   close(): Promise<void>;
@@ -85,8 +118,8 @@ export function killStrays(): number[] {
 }
 
 /** The child's environment: a TypeScript plant is in the bundle, and scx-app refuses a plant name it does not know, so it is left out. */
-function childEnvironment() {
-  const environment = { ...Bun.env };
+function childEnvironment(extra: Readonly<Record<string, string>>) {
+  const environment = { ...Bun.env, ...extra };
 
   if (sourcePlantOf(environment["SCX_PLANT_BUG"]) !== undefined) delete environment["SCX_PLANT_BUG"];
 
@@ -94,25 +127,27 @@ function childEnvironment() {
 }
 
 function launchScript(spec: AppSpec, bundle: string): string {
-  return `globalThis.scxLaunch = { spec: JSON.parse(${JSON.stringify(JSON.stringify(spec))}) };\n${bundle}`;
+  return `globalThis.scxLaunch = { spec: JSON.parse(${JSON.stringify(JSON.stringify(resolveSpec(spec).resolved))}) };\n${bundle}`;
 }
+
+/** How a child is started: the size of the viewport, the scale, and extra environment (the checking modes of the pixel rules). */
+export type Options = { readonly size?: { readonly width: number; readonly height: number }; readonly scale?: number; readonly opWords?: number; readonly env?: Readonly<Record<string, string>> };
 
 class Child implements NativeHost {
   readonly backend: Backend;
+  readonly directory: string;
   private readonly process: Bun.Subprocess<"pipe", "pipe", "pipe">;
-  private readonly directory: string;
   private readonly chunks: AsyncIterator<Uint8Array>;
   private readonly decoder = new TextDecoder();
   private buffered = "";
   private stderr = "";
   private steps = 0;
 
-  constructor(backend: Backend, directory: string, script: string) {
+  constructor(backend: Backend, directory: string, args: readonly string[], env: Readonly<Record<string, string>>) {
     this.backend = backend;
     this.directory = directory;
-    const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${VIEWPORT.width}x${VIEWPORT.height}`, "--scale", "1", "--op-words", "65536"];
 
-    const child = Bun.spawn(args, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnvironment() });
+    const child = Bun.spawn([...args], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnvironment(env) });
 
     this.process = child;
     children.add(child.pid);
@@ -149,7 +184,7 @@ class Child implements NativeHost {
       // SAFETY: --drive prints one JSON object per line (engine/scx/src/drive.cc, the script machine's step lines).
       const parsed = JSON.parse(line) as Reply;
 
-      if (parsed.type === "step" || parsed.type === "state" || parsed.type === "error") return parsed;
+      if (["step", "state", "error", "snap", "hit"].includes(parsed.type)) return parsed;
     }
   }
 
@@ -192,6 +227,16 @@ class Child implements NativeHost {
     return (await this.send({ step: "state" })) as State;
   }
 
+  async snap(options: { readonly cold?: boolean; readonly cull?: boolean; readonly png?: string; readonly raw?: string } = {}): Promise<Snap> {
+    // SAFETY: the snap reply has every field of Snap (engine/scx/src/drive.cc, `snap`).
+    return (await this.send({ step: "snap", ...options })) as Snap;
+  }
+
+  async hit(x: number, y: number): Promise<Hit> {
+    // SAFETY: the hit reply has every field of Hit (engine/scx/src/drive.cc, `hit`).
+    return (await this.send({ step: "hit", x, y })) as Hit;
+  }
+
   step(line: DriveStep): Promise<Reply> {
     return this.send(line);
   }
@@ -214,16 +259,18 @@ class Child implements NativeHost {
   }
 }
 
-/** Starts the child with the spec and the bundle; it has run the app when this resolves (the first step is a state). */
-export async function openNative(backend: Backend, bundle: string, spec: AppSpec): Promise<NativeHost> {
+/** Starts the child with the spec and the bundle; it has run the app when this resolves (the first step is a state). Edits wait for runEdit(). */
+export async function openNative(backend: Backend, bundle: string, spec: AppSpec, options: Options = {}): Promise<NativeHost> {
   const missing = nativeMissing(backend);
 
   if (missing !== undefined) throw new Error(missing);
   const directory = mkdtempSync(join(tmpdir(), "scx-drive-"));
   const script = join(directory, "app.js");
+  const size = options.size ?? VIEWPORT;
 
   writeFileSync(script, launchScript(spec, bundle));
-  const host = new Child(backend, directory, script);
+  const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536)];
+  const host = new Child(backend, directory, args, options.env ?? {});
 
   try {
     await host.state();
@@ -233,4 +280,51 @@ export async function openNative(backend: Backend, bundle: string, spec: AppSpec
   }
 
   return host;
+}
+
+export function genBinary(backend: Backend): string {
+  return binary("scx-gen", backend);
+}
+
+/** The C++ app of the spec (scx-gen): the same tree, built with the builder, Cx and the Reconciler. Edits wait for runGenEdits(). */
+export async function openGen(backend: Backend, spec: AppSpec, options: Options = {}): Promise<NativeHost> {
+  const path = genBinary(backend);
+
+  if (!existsSync(path)) throw new Error(`${path} is not built (preset ${backend.preset}; run \`bun run build\`)`);
+  const directory = mkdtempSync(join(tmpdir(), "scx-gen-"));
+  const file = join(directory, "spec.json");
+  const size = options.size ?? VIEWPORT;
+
+  writeFileSync(file, JSON.stringify(cppSpec(spec)));
+  const args = [path, "--drive", "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536)];
+  const host = new Child(backend, directory, args, { ...options.env, SCX_GEN_SPEC: file });
+
+  try {
+    await host.state();
+  } catch (thrown) {
+    await host.close();
+    throw thrown;
+  }
+
+  return host;
+}
+
+/** Runs the next edit of the app: the call of its `scxNextEdit`. */
+export function nextEdit(host: NativeHost): Promise<Reply> {
+  return host.step({ step: "call", fn: "scxNextEdit" });
+}
+
+/** Runs the next edit on scx-gen: one millisecond of its clock. */
+export function nextGenEdit(host: NativeHost): Promise<Reply> {
+  return host.step({ step: "wait", ms: 1 });
+}
+
+/** Runs every edit of the spec on scx-gen: one millisecond of its clock each, the timer of the next tree. */
+export async function runGenEdits(host: NativeHost, spec: AppSpec): Promise<void> {
+  for (const _edit of resolveSpec(spec).resolved.edits) await host.step({ step: "wait", ms: 1 });
+}
+
+/** Runs every edit of the spec, one call each. */
+export async function runEdits(host: NativeHost, spec: AppSpec): Promise<void> {
+  for (const _edit of resolveSpec(spec).resolved.edits) await host.step({ step: "call", fn: "scxNextEdit" });
 }

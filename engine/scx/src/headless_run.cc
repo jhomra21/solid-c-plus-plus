@@ -9,6 +9,7 @@
 #include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
 #include "scx/image/png.h"
+#include "scx/image/sha256.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/hit_test.h"
 #include "scx/tree/reason.h"
@@ -100,6 +101,38 @@ class OffscreenFrames final : public FrameSink {
     return {};
   }
 
+  std::expected<SnapReply, std::string> pixels(const SnapRequest& request) override {
+    if (auto ready = ensure_renderer(); !ready) return std::unexpected(ready.error());
+
+    if (!frames_) frames_.emplace(document_, font_, renderer_.get());
+
+    if (request.cold) frames_->forget_damage();
+    const bool kept = frames_->kept();
+    FrameSpec frame = spec(true);
+
+    frame.cull = request.cull;
+    auto drawn = frames_->draw(frame);
+
+    if (!drawn) return std::unexpected(one_line(drawn.error()));
+
+    if (const std::string gpu_error = renderer_->first_error(); !gpu_error.empty()) {
+      return std::unexpected(one_line("GPU error: " + gpu_error));
+    }
+
+    if (!drawn->has_value()) return std::unexpected("the frame was not captured");
+    const gpu::Image& image = **drawn;
+
+    if (auto saved = save_pixels(request, image); !saved) return std::unexpected(saved.error());
+
+    return SnapReply{
+        .sha256 = image::sha256_hex(image.rgba),
+        .size = image.size,
+        .damage = std::string(damage_name(frames_->last_damage_info())),
+        .batch = std::string(batch_name(frames_->last_paint().batch_how)),
+        .kept = kept,
+    };
+  }
+
   /** One frame as a window draws it, without a capture (the update benchmark). */
   void draw() {
     if (auto ready = ensure_renderer(); !ready) {
@@ -124,6 +157,49 @@ class OffscreenFrames final : public FrameSink {
         .cull = flags_->cull,
         .track_damage = capture,
     };
+  }
+
+  static std::string_view damage_name(const tree::DamageInfo& info) {
+    if (info.whole) return "whole";
+
+    return info.full ? "full" : "incremental";
+  }
+
+  static std::string_view batch_name(tree::BatchHow how) {
+    switch (how) {
+      case tree::BatchHow::kNone:
+        return "none";
+      case tree::BatchHow::kRebuilt:
+        return "rebuilt";
+      case tree::BatchHow::kPatched:
+        return "patched";
+      case tree::BatchHow::kReused:
+        return "reused";
+    }
+
+    return "none";
+  }
+
+  /** The PNG and the raw bytes a `snap` step was asked to keep (the evidence of a failure). */
+  static Outcome save_pixels(const SnapRequest& request, const gpu::Image& image) {
+    if (request.png) {
+      if (auto saved = image::write_png(*request.png, image.size, image.rgba); !saved) {
+        return std::unexpected(one_line(saved.error()));
+      }
+    }
+
+    if (request.raw) {
+      std::ofstream out(*request.raw, std::ios::binary);
+
+      // SAFETY: a uint8_t buffer is written as chars, which have the same size and alignment.
+      out.write(reinterpret_cast<const char*>(image.rgba.data()),
+                static_cast<std::streamsize>(image.rgba.size()));
+      out.flush();
+
+      if (!out) return std::unexpected("cannot write " + request.raw->string());
+    }
+
+    return {};
   }
 
   Outcome ensure_renderer() {

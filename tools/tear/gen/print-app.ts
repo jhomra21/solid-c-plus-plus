@@ -1,3 +1,4 @@
+import { resolveSpec } from "./edits.ts";
 import { childrenOf } from "./spec.ts";
 import type { AppSpec, NodeSpec } from "./spec.ts";
 
@@ -32,6 +33,20 @@ function element(spec: AppSpec, index: number, depth: number): string {
   return [`${pad}${open}>`, ...children.map((child) => element(spec, child, depth + 1)), `${pad}</${node.kind}>`].join("\n");
 }
 
+/** The edits of a spec as comment lines: what an app does after it mounted, in order, with the usage. */
+function printEdits(spec: AppSpec): readonly string[] {
+  const { edits } = resolveSpec(spec).resolved;
+
+  if (edits.length === 0) return [];
+
+  return [
+    "",
+    `// ${edits.length} edit(s) run after the mount, one at a time, each followed by a frame. Paths are child indices from the root.`,
+    "// Usage: tools/tear/app/gen-app.tsx applies them (scxNextEdit); on the native host: {\"step\":\"call\",\"fn\":\"scxNextEdit\"} per edit.",
+    ...edits.map((edit, index) => `// ${index + 1}. ${JSON.stringify(edit)}`),
+  ];
+}
+
 /** The source of `app.tsx`. */
 export function printApp(spec: AppSpec): string {
   return [
@@ -41,6 +56,7 @@ export function printApp(spec: AppSpec): string {
     "render(() => (",
     element(spec, 0, 1),
     "));",
+    ...printEdits(spec),
     "",
   ].join("\n");
 }

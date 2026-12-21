@@ -1,6 +1,8 @@
 #include "drive.h"
 
+#include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <istream>
 #include <optional>
@@ -10,6 +12,7 @@
 
 #include "json.h"
 #include "scx/tree/dump.h"
+#include "scx/tree/hit_test.h"
 #include "scx/tree/op_buffer.h"
 #include "scx/tree/tree.h"
 
@@ -113,13 +116,127 @@ class Drive {
     const json::Value* name = json::member(*parsed, "step");
     const std::string* known = name != nullptr ? std::get_if<std::string>(&name->data) : nullptr;
 
-    if (known != nullptr && *known == "state") {
-      state(*parsed);
-    } else if (known != nullptr && *known == "call") {
-      call(*parsed);
+    if (known == nullptr || !own_step(*known, *parsed)) script_step(text);
+  }
+
+  /** The steps --drive has on top of the script's: state, call, hit, and snap without a path. */
+  bool own_step(const std::string& name, const json::Value& parsed) {
+    if (name == "state") {
+      state(parsed);
+    } else if (name == "call") {
+      call(parsed);
+    } else if (name == "hit") {
+      hit(parsed);
+    } else if (name == "snap" && json::member(parsed, "path") == nullptr) {
+      snap(parsed);
     } else {
-      script_step(text);
+      return false;
     }
+
+    return true;
+  }
+
+  /** A boolean field that may be missing: its value or `fallback`; false (and an error line) when
+   * it is there and not a boolean. */
+  bool flag_field(const json::Value& value, std::string_view name, bool fallback, bool& out) {
+    const json::Value* field = json::member(value, name);
+
+    out = fallback;
+
+    if (field == nullptr) return true;
+    const bool* given = std::get_if<bool>(&field->data);
+
+    if (given == nullptr) {
+      fail(std::format(R"(--drive line {}: step "snap" field "{}" must be true or false)", line_,
+                       name));
+
+      return false;
+    }
+
+    out = *given;
+
+    return true;
+  }
+
+  bool path_field(const json::Value& value, std::string_view name,
+                  std::optional<std::filesystem::path>& out) {
+    const json::Value* field = json::member(value, name);
+
+    if (field == nullptr) return true;
+    const std::string* text = std::get_if<std::string>(&field->data);
+
+    if (text == nullptr || text->empty()) {
+      fail(std::format(R"(--drive line {}: step "snap" field "{}" must be a path)", line_, name));
+
+      return false;
+    }
+
+    out = std::filesystem::path(*text);
+
+    return true;
+  }
+
+  void snap(const json::Value& value) {
+    if (!only_fields(value, "snap", {"step", "cold", "cull", "png", "raw"})) return;
+    SnapRequest request;
+
+    if (!flag_field(value, "cold", false, request.cold) ||
+        !flag_field(value, "cull", true, request.cull) || !path_field(value, "png", request.png) ||
+        !path_field(value, "raw", request.raw)) {
+      return;
+    }
+
+    auto drawn = env_.script.frames->pixels(request);
+
+    if (!drawn) {
+      fail(std::format("script step {} (snap): {}", step_, drawn.error()));
+
+      return;
+    }
+
+    *out_
+        << std::format(
+               R"({{"type":"snap","n":{},"sha256":"{}","size":[{},{}],"damage":"{}","batch":"{}","kept":{}}})",
+               step_, drawn->sha256, drawn->size.width, drawn->size.height, drawn->damage,
+               drawn->batch, drawn->kept ? "true" : "false")
+        << '\n';
+  }
+
+  /** A finite number field, for `hit`. */
+  std::optional<float> number_field(const json::Value& value, std::string_view name) {
+    const json::Value* field = json::member(value, name);
+    const double* number = field != nullptr ? std::get_if<double>(&field->data) : nullptr;
+
+    if (number == nullptr || !std::isfinite(*number)) {
+      fail(std::format(R"(--drive line {}: step "hit" needs a finite number field "{}")", line_,
+                       name));
+
+      return std::nullopt;
+    }
+
+    return static_cast<float>(*number);
+  }
+
+  void hit(const json::Value& value) {
+    if (!only_fields(value, "hit", {"step", "x", "y"})) return;
+    const std::optional<float> x = number_field(value, "x");
+    const std::optional<float> y = x ? number_field(value, "y") : std::nullopt;
+
+    if (!x || !y) return;
+    const ScriptEnv& script = env_.script;
+
+    script.document->update_layout(*script.font, script.size.width, script.size.height);
+
+    const auto found =
+        tree::hit_test(script.document->tree(), script.document->live_slots(), *x, *y);
+
+    const tree::Node* node = found ? script.document->tree().node(found->index) : nullptr;
+    const std::string* key = node != nullptr ? node->props.str(tree::PropId::kKey) : nullptr;
+
+    *out_ << std::format(R"({{"type":"hit","n":{},"x":{},"y":{},"key":{},"id":{}}})", step_, *x, *y,
+                         key != nullptr ? tree::json_string(*key) : std::string("null"),
+                         found ? std::to_string(found->id) : std::string("null"))
+          << '\n';
   }
 
   /** The two extra steps take exactly the fields they name. */
@@ -199,14 +316,16 @@ class Drive {
                          script.document->buffer().write_cursor() > tree::kHeaderWords;
 
     const std::optional<Millis> next = script.runtime->next_timer();
+    const std::optional<std::size_t> handlers = script.runtime->handler_count();
 
     *out_
         << std::format(
                R"({{"type":"state","n":{},"treeHash":"{:016x}","nodes":{},"timers":{},"listeners":{},"clock":{},)"
-               R"("nextTimer":{},"errors":{},"pendingBatch":{},"invariants":{}}})",
+               R"("nextTimer":{},"errors":{},"pendingBatch":{},"invariants":{},"handlers":{}}})",
                step_, hash, tree.node_count(), script.runtime->timer_count(), listeners(tree),
                script.runtime->now(), next ? std::to_string(*next) : "null",
-               script.runtime->error_count(), pending ? "true" : "false", invariants(tree))
+               script.runtime->error_count(), pending ? "true" : "false", invariants(tree),
+               handlers ? std::to_string(*handlers) : "null")
         << '\n';
   }
 

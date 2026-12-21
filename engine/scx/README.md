@@ -179,6 +179,45 @@ Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[d
 | 34 | `SCX_PLANTED_BUGS` on in a release preset [plant-never-release] | lint 1; CMake configure fails | the preset; `tools/lint/build-flags.test.ts` has a case with a release preset that defines it |
 | 35 | A plant that no rule catches [plant-caught] | `test:tear:plant` 1 | the plant's name |
 
+### Failure list: the `snap` and `hit` drive steps, `handlers`, and `scx-gen` (tear T2, D-63)
+
+Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[snap-...]`, `[hit-...]`) or `tools/e2e/gen.test.ts` (`[gen-...]`), or a rule of `tools/tear/props`.
+
+New steps of `--drive` (headless):
+
+- `{"step":"snap"}` with no `path`: draws the current tree offscreen as `--snap` does and replies `{"type":"snap","n":N,"sha256":"<64 hex>","size":[w,h],"damage":"whole|incremental|full","batch":"none|rebuilt|patched|reused","kept":bool,"drawn":bool}`. Optional fields: `cold` (forget the kept frame first, as `--bench-cold` does), `cull` (default true), `png` (also write a PNG there) and `raw` (also write the raw RGBA bytes there). The hash is of the raw device pixels (RGBA8, row by row). The renderer is made on the first use and kept for the process (one adapter line).
+- `{"step":"hit","x":..,"y":..}`: the topmost node at a point (what `--hit` prints), as `{"type":"hit","n":N,"x":..,"y":..,"key":..|null,"id":N|null}`.
+- `state` gains `"handlers"`: the size of the reconciler's handler table for a C++ app, null for a JS app.
+
+| # | Failure | Exit | Message names |
+| --- | --- | --- | --- |
+| 36 | `snap` with a field it does not know, or a wrong type, or `cold` and `cull` that are not booleans [snap-bad-field] | the run goes on; 1 at the end | an `error` line with the field |
+| 37 | `snap` with no GPU adapter (`SCX_GPU_ADAPTER=none`) [snap-no-adapter] | the run goes on; 1 at the end | an `error` line with the adapter message; the tree steps still work |
+| 38 | The hash is of something other than the pixels (a stale buffer, a padded row, the PNG) [snap-hash-is-pixels] | n/a | a `raw` file written by the same step, hashed by the test with SHA-256 (`Bun.CryptoHasher`), equals the reply; the file has `w*h*4` bytes; two steps with no change in between give the same hash |
+| 39 | The SHA-256 is wrong for some message length (padding) [sha256-vectors] | n/a | the hash of a `raw` file of 0, 1, 55, 56, 63, 64 and 65 bytes (a 1-pixel and 2-pixel viewport through `--size` cannot reach these, so the C++ function is also run by `scx-gen --sha256 FILE` over files of those sizes) equals `Bun.CryptoHasher` |
+| 40 | `cold` does not forget the kept frame, so a full repaint reuses the old scene [snap-cold-honest] | n/a | after one drawn frame and an edit, `cold` replies `"damage":"whole"`, `"kept":false` and, with `SCX_BATCH=on`, `"batch":"rebuilt"`; a non-cold snap after an edit replies `"kept":true` and `"damage"` of incremental or full |
+| 41 | The reply names a path that did not run (it reads the last frame's stats, not this one's) [snap-path-fresh] | n/a | a snap of an unchanged tree replies `"drawn":true` (a capture is always drawn), `"damage"` incremental, and with `SCX_BATCH=on` `"batch":"reused"`; a change of one fill replies `"patched"` |
+| 42 | `cull:false` changes the bytes of a scene with nothing off the window, or does not apply [snap-cull] | n/a | for the hello scene `cull` true and false give the same hash; for a scene with a node far outside the window the `paint` counters differ and the hash is the same |
+| 43 | The damage checking mode fails a frame and the reply says nothing [snap-check-error] | the run goes on; 1 at the end | an `error` line with the checking mode's message (the E2E uses the existing damage test's planted miss) and the kept frame is forgotten |
+| 44 | A snapshot takes seconds because each one starts a device or reads back slowly [snap-cost] | n/a | `tools/tear/cost.ts` measures the first and the following snaps in one process (320x200) and writes them to `artifacts/tear/t2/cost.json`; the per-commit pixel case count is set from them |
+| 45 | `hit` of a point that is not finite, or with a missing or non-number field [hit-bad-field] | the run goes on; 1 at the end | an `error` line with the field |
+| 46 | `hit` and `--hit` disagree, or `hit` runs with the layout stale after an edit [hit-equals-flag] | n/a | the same point gives the same key and id as `--hit` on the same app; a step after an edit lays out first |
+| 47 | Many snaps start many devices [snap-one-device] | n/a | stderr has exactly one adapter line after 20 snaps in one process, and the process keeps one renderer |
+| 48 | A snap changes the state it reads (dirty marks spent, layout changed, a timer run) [snap-keeps-state] | n/a | `state` before and after a snap has the same tree hash, nodes, timers, listeners, clock and next timer |
+| 49 | `state` hides a leftover handler table entry [state-handlers] | n/a | `handlers` is the reconciler's table size for a C++ app and null for a JS app |
+| 50 | `scx-gen` with no spec, a spec that does not exist, is not JSON, has an unknown member, a node whose parent is not an earlier node, a Text with children, a style key no prop or shorthand has, a value of the wrong kind, an edit that names a node that is not there [gen-bad-spec] | 2 | `SCX_GEN_SPEC`, the path and the member or node |
+| 51 | `scx-gen` reads a spec differently from `gen-app` (key order of a style object, a key written twice, a lone surrogate, a number past float32, a color as a number or a string, a shorthand with a flag `false`) [gen-reads-like-js] | n/a | for each, the tree of `scx-gen` equals the tree of `gen-app` on V8, ids stripped; the cases of T1 `[spec-transport]` and the style cases are in `gen.test.ts` |
+| 52 | Every prop and shorthand of the schema has no way into `scx-gen` [gen-covers-schema] | n/a | `gen.test.ts` builds one spec per prop and per shorthand from `schema/generated` and runs it; a schema entry with no dispatch makes the case fail with its name |
+| 53 | The edits of `scx-gen` run through something other than `Cx<State>`, a timer and the reconciler (a second path to the tree) [gen-uses-the-api] | n/a | `scx-gen` has no call of `Document` or `OpWriter`; an edit is a `cx.after` timer that changes the state; the `--trace` of a run has `view` and `batch` lines per edit |
+| 54 | An edit timer fires twice, late, or not at all, so two states are one step [gen-edit-steps] | n/a | a `wait` of 1 ms runs exactly one edit; `state` after N waits shows N views |
+| 55 | `scx-gen` leaves a node, timer or handler after every node is removed [gen-nothing-left] | n/a | `state` after removing all children has `nodes` 1... the root and the window's, `timers` 0 and `handlers` 0 |
+| 56 | `scx-gen` under ASan or UBSan reports (a use after free when the reconciler drops a node) [gen-asan] | the test fails | `bun run test:asan` builds `scx-gen` and runs `gen.test.ts` |
+| 57 | A planted C++ bug is not in the debug build, or is in a release build [plant-t2-built] | lint 1 | the plant names listed in `planted.h`; `SCX_PLANT_BUG` naming each one is accepted by `scx-app` and `scx-gen` in a debug build, refused in release (row 33), and `tools/lint/build-flags.test.ts` still holds |
+| 58 | The sixty-fourth bit of a color or a u32 above 2^31 is read as negative in `scx-gen` [gen-u32] | n/a | the colors 0xffffffff and 0x80000000 and a u32 prop of 4294967295 give the same dump as `gen-app` |
+| 59 | A text that is not valid UTF-8 after the host's JSON writer (a lone surrogate) makes `scx-gen` fail or differ [gen-text] | n/a | the host sends U+FFFD where JavaScript's own encoder would (rows 51 and 21 of tools/tear/README.md) |
+| 60 | A spec of 30 nodes with 100 edits is slow in `scx-gen` [gen-cost] | n/a | `cost.ts` measures one `scx-gen` case (process, mount, edits, tree) and writes it with the others |
+
+
 ## JS apps: `scx::run(JsAppSpec, argc, argv)` (Phase 2, M2)
 
 `scx/js_app.h` has the entry point of an app whose UI is a Solid bundle run on the engine's JS runtime. It is the same runner: the same flags, GPU-first start (D-42), frame loop, headless path, `--script`, `--trace`, `--at`, `--hit` and `--bench`, with a JS driver where a C++ app has the reconciler. It replaces `engine/js-app`.

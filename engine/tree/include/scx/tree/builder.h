@@ -51,6 +51,13 @@ class Element {
   // The shorthands of schema/shorthands.json (size, absolute, center, font, ...), generated.
 #include "scx/tree/shorthands.inc"
 
+  /** A prop by its schema id and raw word (an f32's bits, an enum's value, a packed color): for
+   * code that holds a prop as data, such as a test app built from a spec. The typed methods are for
+   * apps. */
+  Element prop_bits(PropId prop, std::uint32_t bits) && {
+    return std::move(*this).with_bits(prop, bits);
+  }
+
   Element child(Element value) &&;
   /** For text elements: the font size in logical points, and the text color. */
   Element font_size(float value) &&;

@@ -14,7 +14,7 @@ import { styleEntryGen } from "./writes.ts";
  * the generator, so a shrunk list (a node dropped, an entry dropped) is always a valid spec ([valid-by-construction]).
  */
 
-const KEY_NAMES: readonly string[] = ["a", "b", "c", "d", "e", "f"];
+export const KEY_NAMES: readonly string[] = ["a", "b", "c", "d", "e", "f"];
 
 export const MAX_NODES = 30;
 export const MAX_BACK = 5;
@@ -78,6 +78,11 @@ function tame(value: Json): Json {
   if (value !== null && value !== undefined && Object(value) === value) return Object.fromEntries(Object.entries(value).map(([name, member]) => [name, tame(member)]));
 
   return value;
+}
+
+/** One valid style entry with its numbers brought to what an app could mean. */
+export function tamedEntryGen(tables: Tables): Gen<StyleEntry> {
+  return styleEntryGen(tables).map((entry) => ({ key: entry.key, value: tame(entry.value) }));
 }
 
 function styleGen(tables: Tables): Gen<readonly StyleEntry[]> {

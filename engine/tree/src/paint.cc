@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/tree/transform.h"
 
 namespace scx::tree {
@@ -194,7 +195,13 @@ class Painter {
 
     // A container with nothing of its own to draw has no use for the view's scaling and box.
     if (node.type != ElementType::kText && !node.clips && !has_box_paint(node)) {
-      if (!clip.empty) walk_children(index, node, child_frame(parent, node, own), opacity, clip);
+      if (!clip.empty) {
+        Frame inner = child_frame(parent, node, own);
+
+        // A planted bug (tear T2): a view with nothing to draw moves what is inside it by a pixel.
+        if (planted::active(planted::kWrapperShiftsChild)) inner.tx += 1.0F;
+        walk_children(index, node, inner, opacity, clip);
+      }
 
       return;
     }
@@ -211,6 +218,9 @@ class Painter {
   float own_opacity(const Node& node) const {
     const float raw = value(node, PropId::kOpacity);
 
+    // A planted bug (tear T2): an opacity of 0 is read as 1.
+    if (planted::active(planted::kZeroOpacityPaints) && raw == 0.0F) return 1.0F;
+
     return std::clamp(std::isfinite(raw) ? raw : 1.0F, 0.0F, 1.0F);
   }
 
@@ -224,7 +234,13 @@ class Painter {
     // are.
     if (node.clips) draw.clip = narrowed(outer, node, draw.view);
 
-    if (!draw.clip.empty && is_text) drawn = merge(drawn, paint_text(node, draw));
+    if (!draw.clip.empty && is_text) {
+      Draw lettered = draw;
+
+      // A planted bug (tear T2): a text is not cut by the clip it sits in.
+      if (planted::active(planted::kClipIgnoredForText)) lettered.clip = Clip{};
+      drawn = merge(drawn, paint_text(node, lettered));
+    }
 
     NodeSpan& span = nth(*spans_, index);
 
@@ -253,7 +269,12 @@ class Painter {
   void walk_children(std::uint32_t index, const Node& node, const Frame& frame, float opacity,
                      const Clip& clip) {
     if (!cull_) {
-      for (const std::uint32_t child : node.children) paint_node(child, frame, opacity, clip);
+      bool later = false;
+
+      for (const std::uint32_t child : node.children) {
+        paint_node(child, frame, faded(opacity, later), clip);
+        later = true;
+      }
 
       return;
     }
@@ -268,9 +289,12 @@ class Painter {
       return;
     }
 
+    bool later = false;
+
     for (const KidReach& kid : kids) {
       if (!kid.walk && kid_outside(kid, frame, clip)) continue;
-      paint_node(kid.index, frame, opacity, clip);
+      paint_node(kid.index, frame, faded(opacity, later), clip);
+      later = true;
     }
   }
 
@@ -283,6 +307,8 @@ class Painter {
     const auto width = static_cast<float>(viewport_.width);
     const auto height = static_cast<float>(viewport_.height);
 
+    bool later = false;
+
     for (const KidReach& kid : kids) {
       if (!kid.walk &&
           (kid.empty || x + kid.right + kCullSlack <= 0.0F || y + kid.bottom + kCullSlack <= 0.0F ||
@@ -292,8 +318,14 @@ class Painter {
         continue;
       }
 
-      paint_node(kid.index, frame, opacity, clip);
+      paint_node(kid.index, frame, faded(opacity, later), clip);
+      later = true;
     }
+  }
+
+  /** A planted bug (tear T2): every child after the first of its parent draws a tenth fainter. */
+  static float faded(float opacity, bool later) {
+    return later && planted::active(planted::kLaterSiblingsFade) ? opacity * 0.9F : opacity;
   }
 
   void skip(const KidReach& kid) {
@@ -306,6 +338,10 @@ class Painter {
     View view;
 
     view.frame = child_frame(parent, node, own);
+
+    // A planted bug (tear T2): a translate in y lands half a pixel off.
+    if (planted::active(planted::kTranslateHalfPixel) && own.translate_y != 0.0F)
+      view.frame.ty += 0.5F;
     view.box = frame_rect(view.frame, {.width = node.rect.width, .height = node.rect.height});
 
     // Lengths that cannot stretch on one axis take the smaller factor.

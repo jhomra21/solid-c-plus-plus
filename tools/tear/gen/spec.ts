@@ -1,3 +1,4 @@
+import type { RawEdit } from "./edits.ts";
 import type { Json } from "./values.ts";
 
 /**
@@ -22,9 +23,13 @@ export type NodeSpec = {
   readonly style: readonly StyleEntry[];
   /** The text of a Text node. Only a Text has it. */
   readonly text?: string;
+  /** Pressable only: whether it has an onPress, and whether it is disabled. Neither changes the tree. */
+  readonly handler?: boolean;
+  readonly disabled?: boolean;
 };
 
-export type AppSpec = { readonly nodes: readonly NodeSpec[] };
+/** The nodes as mounted, and the raw edits that run after (tools/tear/gen/edits.ts); none for a T1 app. */
+export type AppSpec = { readonly nodes: readonly NodeSpec[]; readonly edits?: readonly RawEdit[] };
 
 function parentProblem(spec: AppSpec, node: NodeSpec, index: number): string | undefined {
   if (index === 0) return node.parent === -1 && node.kind !== "Text" ? undefined : "the first node must be a root View or Pressable with parent -1";
@@ -55,7 +60,7 @@ export function validateSpec(spec: AppSpec): string | undefined {
 }
 
 /** The indices of the children of one node, in order. */
-export function childrenOf(spec: AppSpec, index: number): readonly number[] {
+export function childrenOf(spec: { readonly nodes: readonly NodeSpec[] }, index: number): readonly number[] {
   return spec.nodes.flatMap((node, at) => (node.parent === index ? [at] : []));
 }
 

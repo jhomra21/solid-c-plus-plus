@@ -30,7 +30,7 @@ Written before the code (D-18). Rules: `valid-never-fails`, `layout-sane`, `back
 | 2 | The generator makes invalid apps, so `valid-never-fails` fails for the wrong reason. [valid-by-construction] | Every spec the generator makes, and every candidate it shrinks to, passes `validateSpec` (parents come before children, only `Text` has text, no text under a `View`) and every style value passes the call-site check of `props.ts`. A failure whose printed app does not type-check is a generator bug: [printed-typechecks] runs `tsc` over each printed plant app. |
 | 3 | A failing app does not shrink to something readable. [plants-shrink-small] | For each plant the shrunk spec has at most 5 nodes; `run.ts plant` fails when it has more, and prints the shrunk `app.tsx` in its output. |
 | 4 | The printer writes source that is not the app that failed. [printed-equals-interpreter] | The printed `app.tsx` is bundled and run on the WebAssembly module and its tree (ids included) must equal the interpreter's. It runs on every printed plant failure and in the nightly runner (50 apps). |
-| 5 | The interpreter app has the bug, not the engine. [interpreter-is-small] | `gen-app` is one typed file of under 150 lines that only maps spec entries to `@scx/primitives`; plants are in engine and package code only; the printed app builds the same tree by the compiled-template path (row 4). The C++ builder path is T2 (`scx-gen`). |
+| 5 | The interpreter app has the bug, not the engine. [interpreter-is-small] | `gen-app` is one typed file of under 150 lines that only maps spec entries to `@scx/primitives` (T2: the signals an edit writes are in `app/edit-store.ts`, which has no tree logic); plants are in engine and package code only; the printed app builds the same tree by the compiled-template path (row 4). The C++ builder path is T2 (`scx-gen`). |
 | 6 | The drive mode is a second interpreter that drifts from `--script`. [drive-equals-script] | It feeds the same `ScriptMachine`; `tap.json` fed line by line gives the same stdout step lines, the same `--trace` file and the same tree as `--script tap.json` (`tools/e2e/drive.test.ts`). |
 | 7 | A reply line is written before the frame work finished. [state-is-quiet] | After every step the `state` reply has `pendingBatch` false and no timer due (`nextTimer` is null or after `clock`); the host checks it on every case. |
 | 8 | A failed case leaves `scx-app` running. [no-strays] | Hosts end their child on close, on a timeout and on an exception; the test run ends strays by process id as `dev-harness.ts` does and a final check lists any `scx-app` still alive. |
@@ -47,6 +47,98 @@ Written before the code (D-18). Rules: `valid-never-fails`, `layout-sane`, `back
 | 19 | A pinned counterexample (`.example`) of a found bug stops reproducing after a refactor. [pins-run] | Every pin in `tools/tear/pins/` is an `.example` of its rule, so `test:props` runs it on every commit. |
 | 20 | The checks for the plant list run a stale bundle. [fresh-bundle] | The bundle is built in the test process from the sources, with the plant patch applied by a Bun plugin when `SCX_PLANT_BUG` names a TypeScript plant; the native runtime layer is not used for the app's code. |
 
+## T2: edits, pixels and hits on generated apps
+
+Written before the code (D-18). Rules: `edits-equal-fresh`, `retained-equals-full`, `paint-props-move-nothing`, `absolute-is-independent`, `clip-holds`, `hit-agrees-with-boxes`, `nothing-left-behind`, and `backends-agree` extended to the C++ runner (`scx-gen`). Rows 1 to 7 are the design's table (plans/tear-adoption-design.md, section 8, T2); rows 8 to 24 are what else can fail. The new C++ (the `snap` and `hit` drive steps, `scx-gen`, `handlers` in `state`) has its own list in engine/scx/README.md, rows 36 to 60. The name in brackets is the title of the case, rule or script step that proves the row.
+
+| # | How the setup can go wrong | Check |
+| --- | --- | --- |
+| 1 | Pixel cases start a GPU each and take minutes. [one-device] | One `scx-app --drive` (or `scx-gen --drive`) process per case keeps its device across every `snap` of that case; `cost.ts` measures one snapshot inside such a process (first and following) and the per-commit pixel case count is set from it and printed; `tools/e2e/drive.test.ts [snap-one-device]` shows one adapter line for many snaps. |
+| 2 | The "full repaint" snapshot reuses the kept frame after all. [path-honest] | The `snap` reply says which path ran (`damage`: whole, incremental or full; `batch`: rebuilt, patched, reused or none), read from the renderer after the draw. A `cold` snap must say whole damage and, with batching on, a rebuilt batch, or the rule fails. |
+| 3 | The flat-colour hit check passes because every node has one colour. [flat-colours] | The flat mode gives every node a distinct opaque fill, no text, shadow, border, gradient or opacity; a case with two equal fills is discarded (and counted), and the rule requires that colours differ across the nodes of each case it checks. |
+| 4 | Edits never make a keyed move, a slot reuse or a reparent. [edit-coverage] | Coverage labels `edit:move-keyed`, `edit:slot-reuse` (a node removed and another inserted under the same parent, so the engine can reuse the slot), `edit:reparent`, `edit:reorder`, `edit:swap`, `edit:style-unset`, `edit:text`, `edit:toggle`, each with a stated share of the cases, on every rule that draws edits. |
+| 5 | The "fresh" engine shares state with the one under test. [fresh-is-fresh] | A new process (native) or a new WebAssembly engine and a new module instance of the bundle (wasm) per comparison; the fresh side is never the one the edits ran on. |
+| 6 | `scx-gen` and `gen-app` read the spec differently. [one-schema] | One spec type (`gen/spec.ts`: `nodes` and `edits`) written once as JSON; both runners read that file's schema, `scx-gen` refuses an unknown member, and `backends-agree` compares all sides, ids stripped (the C++ builder creates a parent after its children, Solid before: ids differ by design). |
+| 7 | A pixel difference is driver noise, not a bug. [same-process-exact] | Every pixel comparison is between two snapshots of one process on one adapter, so it is byte-exact by construction; nothing here compares across machines or adapters. |
+| 8 | The edit generator makes an edit that names a node that is not there, or shrinks to one. [edits-valid-by-construction] | An edit is drawn as raw selectors (numbers); `resolveEdits` turns them into concrete edits (paths) against the model as it is after the edits before it, so every drawn list and every shrunk list resolves; `gen/edits.test.ts` applies 2,000 lists and requires that each concrete edit applies and the result passes `validateSpec`. An edit that cannot apply (a remove with only the root left) resolves to no edit and is counted. |
+| 9 | The three implementations of an edit (the pure model, the Solid store in `gen-app`, the C++ state in `scx-gen`) differ, and the rule blames the engine. [edit-models-agree] | The failure message of `edits-equal-fresh` first says whether the sides with edits agree with each other; `gen/edits.test.ts` compares the pure model's final spec, printed and mounted fresh, with every runner; a disagreement among runners that all differ from the model is the model's bug. |
+| 10 | The retained snapshot has no kept frame, so both snapshots are whole and equal trivially. [retained-not-trivial] | The rule takes a snapshot before the edits (the kept frame), then edits, then the retained snapshot; the reply must say `kept` and a damage of incremental or full, with a coverage label `snap:retained-incremental` (and `snap:batch-patched` or `snap:batch-reused`) that a stated share of cases show. |
+| 11 | Small scenes never batch (the batcher needs 256 draw runs), so the reuse and patch paths are never run. [batch-forced] | Native children of pixel rules run with `SCX_BATCH=on`, which forces batching for every frame; the labels above prove the paths ran. |
+| 12 | Generated pictures are blank, so any two are equal. [non-blank-pictures] | Coverage labels `pixels:non-clear` (a snapshot with a pixel that is not the clear colour, from the `colors` samples and the raw file) and `pixels:changed-by-edit` (retained snapshot differs from the one before the edits), each with a stated share. |
+| 13 | Culling on and off give the same bytes because nothing is off the window. [culling-matters] | Coverage label `paint:offscreen-node` (a node whose window box is outside the viewport) with a stated share; the `cull:false` snapshot is compared in every pixel case. |
+| 14 | The damage checking mode is off in a pixel case. [checking-mode-on] | Every native child of `pixels` and `hits` runs with `SCX_DAMAGE_CHECK=1`; the reply of a `snap` that the mode failed is an `error` line with its message, which fails the rule with the message. |
+| 15 | Hit points never touch a box edge, so half-open boundaries are never tried. [hit-edges] | The hit generator draws centres, each edge, one float step inside and outside each edge, the corners and random points; coverage label `hit:edge`. |
+| 16 | The hit rule's window boxes are a second implementation of the transform maths, and are wrong the same way as the engine. [box-formula-checked] | The rule reads rects and transform props from the dump and applies the documented formula of engine/tree/include/scx/tree/transform.h (about 15 lines); the flat-colour pixel check is independent of it, so a wrong formula shows as a disagreement between the boxes and the pixels on a tree the engine draws correctly, and `hits.prop.test.ts` has a case that checks the formula on a fixed scaled and translated tree against `--script` `assert` with `window: true`. |
+| 17 | `paint-props-move-nothing` compares nothing because the changed prop is a layout prop. [paint-props-from-schema] | The prop list is the rows of `props.json` whose `layout` is false (read from `schema/generated`), minus the props that change what is drawn but are not paint props of a node (`key`); a coverage label per prop (`paint-prop:<name>`) fails the run when one never appeared, and a plant that makes a paint prop move a rect must be caught. |
+| 18 | `absolute-is-independent` moves a node it is not allowed to move because the generator put the absolute node in a row with a `gap` or `justify`. [absolute-out-of-flow] | An absolute sibling is out of flow by definition (D-61 shorthand `absolute`); the rule adds, removes and reorders absolute siblings under one parent and requires every non-absolute node of the whole tree, and the parent, to keep its rect (window box), and `--scale` and the op buffer size (`--op-words`) to change no rect. |
+| 19 | The clip rule compares pictures that differ for a reason other than the child (layout moved, an anti-aliased edge). [clip-fixed-box] | The clipping node has a fixed size and an in-flow place that the removal of its subtree does not change; the child is removed by an edit, the compared region is the outside of the clip's window box grown by 2 px, and the rule checks that the box did not move between the two snapshots. |
+| 20 | `nothing-left-behind` counts nothing because the app still holds a node. [left-behind-counts] | After the edits, one edit removes every child of the root (the root is the window's own node); the `state` counts (`nodes`, `timers`, `listeners`) must equal those of the empty app (the spec's root alone), which the rule reads from a fresh process of the root alone. |
+| 21 | Spec text reaches `scx-gen` changed. [text-transport-cpp] | The host writes the spec for `scx-gen` with every string made well formed (a lone surrogate becomes U+FFFD, which is what the JavaScript writer sends the engine, utf8.ts); NUL stays. A case sends every text class to `scx-gen` and compares the dump's text with the spec's. |
+| 22 | A tear step goes over the 4-minute target per OS. [step-times] | `run.ts` prints every step's time; `cost.ts` writes per-case costs for each side and for a snapshot to `artifacts/tear/t2/cost.json`; the pixel case count is set from it; a total over target is reported with a proposal, not cut. |
+| 23 | A plant is caught by the wrong rule, or by none, or does not shrink small. [plants-t2] | Each rule has a plant (TypeScript through `SCX_PLANT_BUG` and the plugin, or C++ through `SCX_PLANTED_BUGS`); `test:tear:plant` requires the rule's own name, a replaying token and a shrunk app of at most 5 nodes plus the usage, and prints both. |
+| 24 | The sanitizer job cannot run the JavaScript apps, so the C++ edit path is never run under ASan. [asan-gen] | `scx-gen` is a target of `tools/build/asan.ts` and `tools/e2e/gen.test.ts` runs fixed specs with edits, snapshots and hits under it. |
+
+### Planted bugs of T2 (before the code)
+
+| Rule | Plant | Where |
+| --- | --- | --- |
+| `edits-equal-fresh` | `reconcile-slot-reuse`: when a keyed child is removed and another is inserted in one update, the reconciler matches the new one to the dead one's slot and keeps its old props (the real fault class of a reconciler that reuses a slot) | C++ (`engine/tree/src/reconcile.cc`) |
+| `retained-equals-full` | `stale-paint-mark`: a change of a prop writes no paint mark, so incremental damage and batch patching miss it (the M6 class: damage not forgotten or marks not written) | C++ (`engine/tree`) |
+| `paint-props-move-nothing` | `opacity-moves-layout`: a node with opacity under 1 gets a margin of 1 point | C++ (`engine/tree/src/layout.cc`) |
+| `absolute-is-independent` | `absolute-takes-flow`: an absolute child adds its width to its parent's content in a row | C++ (layout) |
+| `clip-holds` | `clip-ignored-for-text`: a text under a clip is drawn without the clip | C++ (`engine/tree/src/paint.cc`) |
+| `hit-agrees-with-boxes` | `hit-right-edge-inclusive`: the hit test takes the right and bottom edges | C++ (`engine/tree/src/hit_test.cc`) |
+| `nothing-left-behind` | `remove-keeps-node`: the renderer's remove does not send the destroy op | TypeScript (`packages/solid/src`) |
+| `backends-agree` (C++ runner) | `builder-text-key-dropped`: the builder drops a text element's key | C++ (`engine/tree/src/builder.cc`) |
+
+The list is the plan; the results section below says which plant each rule really uses if one had to change.
+
+### T2, metamorphic rules (added scope, D-63; Rune's renderer tests, research/24 and 14)
+
+Four rules that need no oracle: the engine is compared with itself after a change that must change nothing, or must move everything by a known amount. Written before the code, as for the rules above. Every comparison reports the largest channel difference and the count of pixels that differ, never an average, and needs byte equality: all the pictures of one case come from one `scx-app` process (one device, one glyph atlas).
+
+| # | What could go wrong in the rule (so it proves nothing, or fails for a reason that is not the engine) | The guard |
+|---|---|---|
+| M1 | The two pictures come from two processes, and a driver's noise reads as an engine bug. | [one-process] The pictures of a case are the mount and the edits of one app, snapped in turn. |
+| M2 | The picture is compared with an average, or with a tolerance, and a one-level difference passes. | [no-average] `compare()` reports the max channel delta and the count; both must be 0. |
+| M3 | Pictures are drawn on the retained path in one and the whole path in the other, and the difference is the retained path's. | [cold-both] Every picture is a cold snapshot. |
+| M4 | The pictures are blank, so any engine passes. | [pictures-have-content] Every box has a fill and a size; the share of cases whose first picture has a pixel that is not the corner colour is counted and must be at least 80%. |
+| M5 | translate-invariant: the scene is a random tree, where nobody knows the footprint of the subtree or what it overlaps. | [scene-known] The scene is built here from generated numbers, not drawn from the app generator: a clipped box of known size (so its footprint is its box), kept in the left 190 px, and an optional static box in the right part. |
+| M6 | translate-invariant: the strip that moved in from off the viewport is compared with something, and it is new content. | [shifted-region-only] Only pixels whose source and destination are both in the viewport are compared. |
+| M7 | translate-invariant: the translate moves a layout box (a translate is not layout). | [translate-not-layout] The boxes after the edit equal the boxes before. |
+| M8 | translate-invariant: a whole-pixel move of fractional geometry is not exact in float, and an honest engine fails. | [float-exact] If an honest engine fails, the report says so and the rule is not loosened; the shift is a whole number of logical pixels at scale 1. |
+| M9 | wrap-invariant: the wrapper changes layout, and it reads as an engine bug. | [wrap-flows-nothing] The wrapped box is absolute, so it is out of the flow; the wrapper is the first child of the root, with no style, and has no size. |
+| M10 | wrap-invariant: the wrapper's own box is in the boxes after and the rule says a box was added. | [wrapper-box-excluded] The wrapper is the second box of the dump (ids are new after a move); that box is left out. |
+| M11 | wrap-invariant: opacity 1 is set on a node that has an opacity. | [opacity-one-is-noop] The box has no opacity entry. |
+| M12 | invisible-changes-nothing: the invisible node is in the flow and moves its neighbours. | [invisible-is-absolute] The added nodes are absolute. |
+| M13 | invisible-changes-nothing: the viewport clip is smaller than the viewport and cuts something. | [stage-is-viewport] The boxes sit in a stage of exactly the viewport's size (320 x 200), and the clip is set on the stage. |
+| M14 | disjoint-order-free: the children's boxes overlap, so their order is the picture. | [disjoint-by-clip] Each child is a clipped box in a cell of its own of a 4 x 3 grid; what is inside cannot leave it. |
+| M15 | disjoint-order-free: the reorder leaves the order as it was (two children rotated, then reversed, is the start again). | [order-moves] At least three children; a rotation, then a reversal. |
+| M16 | A rule's planted bug is not caught because the generator seldom builds the scene it needs. | [plant-seen] Each rule has a plant seen failing, shrunk and replayed (the plant table below). |
+| M17 | The four rules push the commit's tear time past the budget. | [budget] 12 cases a rule; the step times are reported below and the proposal for the nightly profile follows them. |
+
+Planted bugs: `translate-half-pixel` (translate-invariant), `wrapper-shifts-child` (wrap-invariant), `zero-opacity-paints` (invisible-changes-nothing), `later-siblings-fade` (disjoint-order-free).
+
+### T2 results
+
+Measured on Windows (debug build, NVIDIA RTX 5070 Ti, D3D11) unless a column says CI. Every number is from a command run on this tree; the CI numbers are in the pull request.
+
+**Deviations from the table above** (each is a row whose check is weaker or different than written; none was cut silently):
+
+- Row 1: one `scx-app --drive` child per pixel case, with one device for all its snapshots; not one process across cases. A case starts a child (about 0.3 s); the snapshots inside it cost 150 ms each.
+- Row 3 (flat colours) is not implemented. `hit-agrees-with-boxes` compares the engine's hit with a model over the dumped rects (document order reversed, a clip cuts what is outside its box, a Text has nothing below it), not with pixels. Apps with a transform entry are skipped, so the transform maths is not covered by this rule (row 16 is therefore also not implemented as written). The hit points are the integer pixels at and next to each edge of each box, with the points next to a non-integer edge left out.
+- Rows 10, 12, 13: no `snap:*` or `pixels:*` coverage labels. The rule counts cases itself (`tools/tear/props/pixels.prop.test.ts`) and fails the run below 50% non-blank pictures and 30% of cases with a kept incremental frame; culling on and off is compared on every case, but there is no label for a node outside the window.
+- Row 17: the paint props are four fixed ones (opacity, fill, radius, borderColor), not every paint prop of the schema.
+- Row 18: one absolute node is added as the first child of the root; adding, removing and reordering absolute siblings is not done. `--scale 2` and `--op-words 1024` are compared.
+- Row 19: the clip rule compares two specs with the same fixed box and a Text that hangs out of its right side, with 1 to 8 more letters past the edge. It does not remove a subtree by an edit.
+- Row 20: the rule inserts one to four nodes and then removes them again (an `undo` edit), and compares the `nodes`, `timers`, `listeners` and `handlers` counts and the tree with the start; it does not remove every child.
+- Rows 4, 8, 9: the labels are `edit:keyed-move`, `edit:reparent`, `edit:slot-reuse` and one per operation; `gen/edits.test.ts` checks their shares, that every drawn list resolves to valid states, and that `scx-gen` gets one tree per resolved edit.
+- The edits reach `scx-gen` as timers, one millisecond apart, each showing the next full tree; the reconciler works out the operations from the two trees. They do not reach it as edit operations. The JS apps get concrete edits through `scxNextEdit()`.
+- The empty-text node: the C++ builder makes a `text_node` for `""`, the Solid app does not. `normalized()` removes empty text nodes and ids before trees are compared; the real trees differ there.
+- Rows of engine/scx/README.md (36 to 60) with a test: 36 to 40, 42 (same hash with `cull` false; not the far-off node case), 45 to 50 (a missing, a malformed, a unknown-member and a bad-parent spec), 54, 55, 56 (`scx-gen` and `gen.test.ts` are in `test:asan`) and 39 (a file of each padding length through `scx-gen --sha256`). Not tested as written: 41 (a one-fill change replying `patched`; no case has shown `patched`, only whole, incremental, full and rebuilt, reused), 43 (a failed damage check is seen only through the plant `stale-paint-mark`), 44 and 60 (the snapshot cost comes from the pixel rule, `artifacts/tear/t2/cost.json`; there is no `scx-gen` cost case), 51 to 53, 57 to 59.
+- The apps of the edit rules have a key on at most one node, because the C++ reconciler refuses two siblings with one key.
+
+
 ## Layout
 
 | Path | What it holds |
@@ -54,7 +146,7 @@ Written before the code (D-18). Rules: `valid-never-fails`, `layout-sane`, `back
 | `gen/` | The generators. `tables.ts` gathers the tables they read (`schema/generated`, `@scx/tokens`); `values.ts` makes valid and invalid values for a prop from its row; `shorthands.ts` makes arguments for a shorthand from its row; `writes.ts` makes the writes a rule uses and names every label a run must show (`coverageLabels`). `coverage.test.ts` is the check of the generators. |
 | `hosts/scene.ts` | One engine and one element in this process: the WebAssembly module as `tools/web/node-run.ts` loads it (needs `bun run web:build`) with the real `@scx/solid` writer in front. |
 | `props/*.prop.test.ts` | Property tests, under `bun test` with `@anomaly/tear/pbt/bun`. A test's title is its rule's name. |
-| `models/`, `pins/` | Model tests (`*.tear.ts`, from T3) and pinned failures. Empty in T0. |
+| `models/`, `pins/` | Model tests (`*.tear.ts`, from T3) and pinned failures (`pins/destroyed-child-keeps-size.ts`, an `.example` of `edits-equal-fresh`). |
 | `plants/` | Planted bugs for the TypeScript side: a source patch applied by `plants/preload.ts` when `SCX_PLANT_BUG=<name>` names it. The shipped code has no hook. |
 | `run.ts` | The one entry for the scripts below. It fails on every exit code but 0. |
 
@@ -95,3 +187,22 @@ An integer color outside 0 to 2^32 - 1 used to be wrapped by `>>> 0`. T1 (row [c
 | 6 [coverage-names-all] | pass: 63 props, 18 shorthands and 14 tokens give 176 labels (each prop and shorthand valid and invalid, each token), each seen by `.cover(label, 0)` in the rules and by `coverage.test.ts` in 6,000 draws; a copy of the schema with four added props generates them within their bounds; a label that never appears fails the run. |
 | 7 [exit-codes] | pass: `run.ts` ends the script on every code but 0 and names what tear's 1, 2 and 3 mean. |
 | 8 [failure-files] | pass: `.tear-failures/` is in `.gitignore`; CI uploads it and `artifacts/tear` when a step fails. |
+
+### T2 numbers (CI run 50710675845, commit a680675, all jobs green)
+
+| | Windows | macOS | ubuntu (no native build) |
+|---|---|---|---|
+| tear steps summed (gen tests, plants, rules, cost) | 360 s | 333 s | skips the native rules and plants |
+| rules step `bun test tools/tear/props` | 198.6 s | 203.3 s | |
+| `stale-paint-mark` plant (the slowest) | 71.5 s | 46.1 s | skipped |
+| one snapshot (320x200, with the damage check) | 205 ms | 123 ms | |
+| pixel cases per commit | 21 cases, 109 snapshots, 15 not blank, 12 with a kept incremental frame | same | |
+
+The T1 totals were Windows 147 s, macOS 177 s. T2 takes the tear total to 360 s and 333 s, **over the 240 s budget**. The pixel rules are not the main cost (about 36 s on macOS, 45 s on Windows for the 21 cases); the T1 rules `valid-never-fails` and `replays-exactly` are about 120 s of it, and the 13 plants about 150 s. Proposal, for the user to decide: run the two slow T1 rules and the `stale-paint-mark` plant in the nightly profile, which brings both OSes under 240 s without touching the T2 rules. The pixel case count stays at 20.
+
+### T2 metamorphic rules: results (CI run 50719685253, commit b2943e0, all jobs green)
+
+- Rules: translate-invariant, wrap-invariant, invisible-changes-nothing and disjoint-order-free pass on the honest engine, byte for byte (max channel delta 0, 0 pixels differ) on Windows and macOS CI and locally; 48 of 48 cases drew something. No engine support was missing: a whole-pixel translate and a position offset both give exact pixels, with the fractional text heights the layout makes.
+- Plants, each seen failing, shrunk to at most 3 nodes, printed, and replayed with the same failure: `translate-half-pixel` (a translate in y lands half a pixel off: max channel delta 95, 24 pixels differ), `wrapper-shifts-child` (190, 40 pixels), `zero-opacity-paints` (237, 8000 pixels), `later-siblings-fade` (19, 960 pixels).
+- Deviation: the scenes are built from generated numbers (a clipped box with an optional nested box and Text, an optional static box, a stage, 3 to 8 cells), not drawn from the T1 app generator, because the rules need to know the footprints. The wrap rule wraps an absolute box, so the wrapper cannot change layout; the rule does not wrap flow nodes. The "pixels outside both footprints" check is made in translate-invariant (the footprint is the box's rectangle before and after).
+- Time: the rules step is 213.4 s on Windows and 215.4 s on macOS (199 s and 203 s before); the four plants cost 28 s. The tear steps sum to 394 s (Windows) and 385 s (macOS), over the 240 s budget, as before; the proposal above (the two slow T1 rules and `stale-paint-mark` to the nightly profile) takes about 250 s off, and the metamorphic rules stay in the commit's run.
