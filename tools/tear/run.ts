@@ -415,6 +415,22 @@ async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void>
   });
 }
 
+/**
+ * The nightly run is four stages, each in a process of its own: a failure of one (a rule found a counterexample) must not hide the others,
+ * so every stage runs and the run fails at the end naming each stage that failed. Each stage prints its replay tokens as it fails.
+ */
+async function nightlyStages(): Promise<void> {
+  const failed: string[] = [];
+
+  for (const stage of ["nightly-rules", "nightly-models", "nightly-printed", "nightly-plants"]) {
+    const finished = await run([process.execPath, join("tools", "tear", "run.ts"), stage], {});
+
+    if (finished.code !== 0) failed.push(`${stage} (code ${String(finished.code)})`);
+  }
+
+  if (failed.length > 0) fail(`the nightly run failed in: ${failed.join(", ")}`);
+}
+
 async function main(mode: string | undefined): Promise<void> {
   const planted = Bun.env["SCX_PLANT_BUG"];
 
@@ -432,11 +448,20 @@ async function main(mode: string | undefined): Promise<void> {
       await propsStep({});
       break;
     case "nightly":
+      await nightlyStages();
+      break;
+    case "nightly-rules":
       await propsStep({ PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() });
+      break;
+    case "nightly-models":
       await inPool(modelFiles().filter((file) => !file.endsWith("reload.tear.ts") || sidesAvailable().native.length > 0), PARALLEL, async (model) => {
         await timed(`nightly model ${model}`, () => expectZero(["bunx", "--bun", "tear", "test", model, "--runs", "2000", "--seed", nightlySeed()]));
       });
+      break;
+    case "nightly-printed":
       await printedStep(nightlySeed());
+      break;
+    case "nightly-plants":
       await plantStep(true);
       break;
     case "plant":
@@ -449,7 +474,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | plant | plant-core | plant-reload | nightly>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | plant | plant-core | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });
