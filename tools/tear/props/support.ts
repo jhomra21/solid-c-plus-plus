@@ -16,7 +16,12 @@ import type { Gen } from "@anomaly/tear/pbt";
  */
 
 export const SEED = 1n;
-export const TIMEOUT_MS = 900_000;
+/**
+ * The time one rule may take. The nightly profile runs 1,000 cases a rule, and the pixel rule takes about 235 ms a snapshot on the
+ * software adapter of a hosted Windows runner (the first nightly run stopped at 900 s with "scx-app ended (code null)": the kill of
+ * this limit, not a crash), so it gets an hour; a commit's run is far below 900 s.
+ */
+export const TIMEOUT_MS = Bun.env["PBT_PROFILE"] === "nightly" ? 3_600_000 : 900_000;
 
 /** Whether this machine has a native build: the rules of layout, hits and pixels read the native hosts only, and a job with none (ubuntu) skips them, as the plant run skips their plants. */
 export const NATIVE_HERE = sidesAvailable().native.length > 0;
