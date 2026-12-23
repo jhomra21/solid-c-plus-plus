@@ -35,6 +35,17 @@ export async function buildScript(entry: string, plantName: string | undefined):
 
 let genApp: Promise<string> | undefined;
 
+export const INPUT_APP = join("tools", "tear", "app", "input-app.tsx");
+
+let inputApp: Promise<string> | undefined;
+
+/** The bundle of the input and timer models (T3), built the same way. */
+export function inputAppBundle(): Promise<string> {
+  inputApp ??= buildScript(INPUT_APP, Bun.env["SCX_PLANT_BUG"]);
+
+  return inputApp;
+}
+
 /** The interpreter bundle for this process (and its SCX_PLANT_BUG, if any). */
 export function genAppBundle(): Promise<string> {
   genApp ??= buildScript(GEN_APP, Bun.env["SCX_PLANT_BUG"]);

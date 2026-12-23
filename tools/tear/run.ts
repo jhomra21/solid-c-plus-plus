@@ -3,7 +3,10 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 
 import { sidesAvailable } from "./hosts/observe.ts";
-import { PLANTS, isNative } from "./plants/plants.ts";
+import { printInputApp } from "./gen/input-spec.ts";
+import { MODEL_RULES, PLANTS, isNative } from "./plants/plants.ts";
+
+import type { InputSpec } from "./gen/input-spec.ts";
 
 import type { Plant } from "./plants/plants.ts";
 
@@ -108,11 +111,26 @@ async function tearStep(): Promise<void> {
   if (!version.output.includes(TEAR_VERSION)) fail(`bunx --bun tear is not ${TEAR_VERSION}: ${version.output.trim()}`);
   const models = modelFiles();
 
-  if (models.length > 0) await expectZero(["bunx", "--bun", "tear", "test", ...models, "--runs", "50", "--seed", "1"]);
+  const strayBefore = strayApps();
+
+  // One `tear test` per model, so each one's time is printed ([budget-t3]); the models run side by side.
+  await inPool(models, PARALLEL, async (model) => {
+    await timed(`model ${model}`, () => expectZero(["bunx", "--bun", "tear", "test", model, "--runs", "50", "--seed", "1"]));
+  });
+  const strayAfter = strayApps();
+
+  if (strayAfter > strayBefore) fail(`the models left ${strayAfter - strayBefore} scx-app process(es) running [no-strays-model]`);
   await timed("tear gen tests", () => expectZero([process.execPath, "test", join("tools", "tear", "gen")]));
 }
 
 const stepTimes: Record<string, number> = {};
+
+/** How many scx-app processes run now. */
+function strayApps(): number {
+  const listing = process.platform === "win32" ? Bun.spawnSync(["tasklist", "/FI", "IMAGENAME eq scx-app.exe", "/FO", "CSV", "/NH"]) : Bun.spawnSync(["pgrep", "-x", "scx-app"]);
+
+  return listing.stdout.toString().split("\n").filter((line) => line.includes("scx-app") || /^\d+$/u.test(line.trim())).length;
+}
 
 /** Runs one part of a step and prints and keeps how long it took ([step-times]). */
 async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
@@ -164,7 +182,101 @@ function ruleTitles(): readonly string[] {
     }
   }
 
+  const modelSource = readFileSync(join("tools", "tear", "gen", "input-checks.ts"), "utf8");
+
+  for (const name of MODEL_RULES) {
+    if (!modelSource.includes(`"${name}"`)) fail(`MODEL_RULES names "${name}", which the model does not assert`);
+    titles.push(name);
+  }
+
   return titles;
+}
+
+function isModel(plant: Plant): boolean {
+  return plant.test.endsWith(".tear.ts");
+}
+
+function modelCommand(plant: Plant, extra: readonly string[]): readonly string[] {
+  return ["bunx", "--bun", "tear", "test", plant.test, "--json", ...extra];
+}
+
+type ModelReport = {
+  readonly failure?: {
+    readonly kind: { readonly kind: string; readonly name?: string; readonly message?: string };
+    readonly replayToken: string;
+    readonly steps: readonly { readonly step: { readonly op: string }; readonly state?: { readonly spec?: InputSpec }; readonly events?: readonly { readonly name: string; readonly data: unknown }[] }[];
+  };
+  readonly testId: string;
+};
+
+function reportOf(plant: Plant, output: string): ModelReport {
+  const start = output.indexOf("{");
+
+  if (start < 0) fail(`plant ${plant.name}: tear printed no JSON report\n${output}`);
+
+  // SAFETY: `tear test --json` prints its report as one JSON object (tear 0.4.0).
+  return JSON.parse(output.slice(start)) as ModelReport;
+}
+
+type Found = NonNullable<ModelReport["failure"]>;
+
+/** The token fails the same way (same assertion, same message) and passes without the plant. */
+async function proveReplay(plant: Plant, report: ModelReport, found: Found): Promise<Found> {
+  const env = { SCX_PLANT_BUG: plant.name };
+  const replayArgs = ["--test", report.testId, "--replay", found.replayToken];
+  const replayed = await spawnAndRead(modelCommand(plant, replayArgs), env);
+  const again = reportOf(plant, replayed.output).failure;
+
+  if (replayed.code !== 1 || again?.kind.name !== plant.rule || again.kind.message !== found.kind.message) fail(`plant ${plant.name}: the token did not fail the same way (code ${replayed.code}): ${again?.kind.message}`);
+  const fixed = await spawnAndRead(modelCommand(plant, replayArgs), {});
+
+  if (fixed.code !== 0) fail(`plant ${plant.name}: the token fails without the plant (code ${fixed.code})\n${fixed.output.slice(0, 2000)}`);
+
+  return again;
+}
+
+/** The shrunk app as source, its script.json and a tsconfig, type-checked; returns the lines to print. */
+async function printShrunk(plant: Plant, found: Found): Promise<readonly string[]> {
+  const directory = join(ARTIFACTS, "printed", plant.name);
+  const steps = found.steps;
+  const spec = steps.find((each) => each.state?.spec !== undefined)?.state?.spec;
+  const actions = steps.map((each) => each.step);
+  const script = steps.flatMap((each) => each.events?.filter((event) => event.name === "script").map((event) => event.data) ?? []);
+  const log: string[] = [`plant ${plant.name}: ${plant.rule} failed with "${found.kind.message?.split("\n")[0] ?? ""}"`, `  shrunk to ${steps.length} steps: ${JSON.stringify(actions)}`];
+
+  if (spec === undefined) return log;
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "app.tsx"), printInputApp(spec));
+  writeFileSync(join(directory, "script.json"), `${JSON.stringify({ actions, steps: script }, null, 2)}\n`);
+  writeFileSync(join(directory, "tsconfig.json"), `${JSON.stringify({ extends: "../../../../../tsconfig.json", include: ["app.tsx"] })}\n`);
+  const typed = await spawnAndRead(["bunx", "--bun", "tsc", "-p", directory], {});
+
+  if (typed.code !== 0) fail(`plant ${plant.name}: the printed app does not type-check\n${typed.output}`);
+
+  return [
+    ...log,
+    `  printed app (${spec.nodes.length} nodes, type-checks), ${join(directory, "app.tsx")}:`,
+    readFileSync(join(directory, "app.tsx"), "utf8").trimEnd().replaceAll(/^/gmu, "    "),
+    `  host script steps: ${JSON.stringify(script)}`,
+  ];
+}
+
+/** A plant of a model test: the assertion fails by its name, the token fails the same way, and passes without the plant; the shrunk app and actions are printed. */
+async function proveModelPlant(plant: Plant): Promise<void> {
+  const env = { SCX_PLANT_BUG: plant.name };
+  const run = await spawnAndRead(modelCommand(plant, ["--runs", "50", "--seed", "1", "--out", join(ARTIFACTS, `model-${plant.name}.json`)]), env);
+  const report = reportOf(plant, run.output);
+  const found = report.failure;
+
+  if (run.code !== 1 || found === undefined) fail(`plant ${plant.name}: the run ended with code ${run.code}, not 1 (a failure found)\n${run.output.slice(0, 3000)}`);
+
+  if (found.kind.name !== plant.rule) fail(`plant ${plant.name}: the failure is ${found.kind.name}, not the assertion ${plant.rule}: ${found.kind.message}`);
+
+  if (!found.replayToken.startsWith("tpbt1_")) fail(`plant ${plant.name}: no tpbt1_ replay token: ${found.replayToken}`);
+  const again = await proveReplay(plant, report, found);
+  const lines = await printShrunk(plant, again);
+
+  console.log([...lines, `  replay: tear test ${plant.test} --test ${report.testId} --replay ${found.replayToken} (failed the same way; passes without the plant)`].join("\n"));
 }
 
 function plantCommand(plant: Plant): readonly string[] {
@@ -226,6 +338,13 @@ function skippedHere(plant: Plant): boolean {
 
 async function proveOnePlant(plant: Plant): Promise<void> {
   if (skippedHere(plant)) return;
+
+  if (isModel(plant)) {
+    await proveModelPlant(plant);
+
+    return;
+  }
+
   const log: string[] = [];
 
   const env = { SCX_PLANT_BUG: plant.name, PBT_FAILURE_DIR: join(ARTIFACTS, "plant-failures") };
@@ -289,6 +408,9 @@ async function main(mode: string | undefined): Promise<void> {
       break;
     case "nightly":
       await propsStep({ PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() });
+      await inPool(modelFiles(), PARALLEL, async (model) => {
+        await timed(`nightly model ${model}`, () => expectZero(["bunx", "--bun", "tear", "test", model, "--runs", "2000", "--seed", nightlySeed()]));
+      });
       await printedStep(nightlySeed());
       await plantStep(true);
       break;

@@ -36,7 +36,9 @@ export class WasmEngine {
   private frameWanted = false;
   private firstRefusal: ApplyOutcome | undefined;
   private dispatchCallback: (() => void) | undefined;
-  private firstDispatchError: string | undefined;
+  private dispatchProblemCount = 0;
+  private firstDispatchProblem: string | undefined;
+  private dispatchProblemSinceMark: string | undefined;
 
   constructor(module: ScxModule) {
     this.module = module;
@@ -121,14 +123,14 @@ export class WasmEngine {
 
   /**
    * One dispatch for the records waiting, at the start of a frame (frame order of plan section 4): a header JS broke is
-   * remembered and the buffer reset; otherwise the app's function runs once, and a throw is remembered. Returns whether
-   * JS was entered.
+   * counted and the buffer reset; otherwise the app's function runs once, and a throw is counted. Returns whether JS was
+   * entered.
    */
   dispatchEvents(): boolean {
     this.requireCreated("dispatchEvents()");
 
     if (this.module._scx_events_check() !== 0) {
-      this.firstDispatchError ??= `events: ${this.text(this.module._scx_events_problem())}`;
+      this.recordDispatchProblem(`events: ${this.text(this.module._scx_events_problem())}`);
       this.module._scx_events_clear();
 
       return false;
@@ -143,11 +145,11 @@ export class WasmEngine {
     try {
       this.dispatchCallback();
     } catch (failure) {
-      this.firstDispatchError ??= `dispatch: ${failure instanceof Error ? failure.message : String(failure)}`;
+      this.recordDispatchProblem(`dispatch: ${failure instanceof Error ? failure.message : String(failure)}`);
     }
 
     if (this.module._scx_events_check() !== 0) {
-      this.firstDispatchError ??= `events: ${this.text(this.module._scx_events_problem())}`;
+      this.recordDispatchProblem(`events: ${this.text(this.module._scx_events_problem())}`);
     }
 
     this.module._scx_events_clear();
@@ -215,9 +217,30 @@ export class WasmEngine {
     return trees;
   }
 
-  /** The first problem a dispatch had (a handler threw, or the event header was broken), or undefined. */
+  private recordDispatchProblem(message: string): void {
+    this.dispatchProblemCount += 1;
+    this.firstDispatchProblem ??= message;
+    this.dispatchProblemSinceMark ??= message;
+  }
+
+  /** The first dispatch problem ever (a handler threw, or the event header was broken), or undefined. */
   dispatchError(): string | undefined {
-    return this.firstDispatchError;
+    return this.firstDispatchProblem;
+  }
+
+  /** How many dispatch problems there have been: one per dispatch that threw and one per broken header. */
+  dispatchErrorCount(): number {
+    return this.dispatchProblemCount;
+  }
+
+  /** Starts the window that dispatchErrorSinceMark() reads. */
+  markDispatchErrors(): void {
+    this.dispatchProblemSinceMark = undefined;
+  }
+
+  /** The first dispatch problem since the last markDispatchErrors(), or undefined. */
+  dispatchErrorSinceMark(): string | undefined {
+    return this.dispatchProblemSinceMark;
   }
 
   /** How many records the last dispatch skipped because their node was gone (JS writes it into scratch). */

@@ -57,15 +57,24 @@ async function pump(hooks: ScriptHooks): Promise<void> {
   hooks.engine.apply();
 }
 
-/** What the app reported while a step ran: a throw in a handler or a timer, or a batch the engine refused. */
-function problems(hooks: ScriptHooks, before: string): string | undefined {
-  const now = hooks.engine.dispatchError() ?? hooks.clock?.errors[0] ?? hooks.engine.refusal()?.detail;
+/** What the page had reported before a step: how many timer throws, and whether a batch was refused. */
+type Seen = { readonly timerErrors: number; readonly refused: boolean };
 
-  return now === undefined || now === before ? undefined : now;
+function seen(hooks: ScriptHooks): Seen {
+  return { timerErrors: hooks.clock?.errors.length ?? 0, refused: hooks.engine.refusal() !== undefined };
 }
 
-function firstProblem(hooks: ScriptHooks): string {
-  return hooks.engine.dispatchError() ?? hooks.clock?.errors[0] ?? hooks.engine.refusal()?.detail ?? "";
+/** What the app reported while a step ran: the first new throw in a handler, then in a timer, then a batch the engine newly refused. */
+function problems(hooks: ScriptHooks, before: Seen): string | undefined {
+  const dispatch = hooks.engine.dispatchErrorSinceMark();
+
+  if (dispatch !== undefined) return dispatch;
+
+  const timer = hooks.clock?.errors[before.timerErrors];
+
+  if (timer !== undefined) return timer;
+
+  return before.refused ? undefined : hooks.engine.refusal()?.detail;
 }
 
 async function takePicture(hooks: ScriptHooks, snaps: Record<string, ScriptPicture>): Promise<string | undefined> {
@@ -77,7 +86,7 @@ async function takePicture(hooks: ScriptHooks, snaps: Record<string, ScriptPictu
   return undefined;
 }
 
-async function moveClock(hooks: ScriptHooks, code: number, before: string): Promise<string | undefined> {
+async function moveClock(hooks: ScriptHooks, code: number, before: Seen): Promise<string | undefined> {
   const { engine, clock } = hooks;
 
   if (clock === undefined) return "a wait step needs the virtual clock: load the page with ?clock=virtual";
@@ -89,7 +98,8 @@ async function moveClock(hooks: ScriptHooks, code: number, before: string): Prom
 }
 
 async function perform(hooks: ScriptHooks, code: number, snaps: Record<string, ScriptPicture>): Promise<string | undefined> {
-  const before = firstProblem(hooks);
+  hooks.engine.markDispatchErrors();
+  const before = seen(hooks);
 
   if (code === PENDING_SNAP) return takePicture(hooks, snaps);
 

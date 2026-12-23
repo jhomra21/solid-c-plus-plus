@@ -28,6 +28,14 @@ inline constexpr std::string_view kWrapperShiftsChild = "wrapper-shifts-child";
 inline constexpr std::string_view kZeroOpacityPaints = "zero-opacity-paints";
 inline constexpr std::string_view kLaterSiblingsFade = "later-siblings-fade";
 
+// Tear T3: one per timer rule of tools/tear/models/timers.tear.ts.
+inline constexpr std::string_view kTimerTieReversed = "timer-tie-reversed";
+inline constexpr std::string_view kTimerEarly = "timer-early";
+inline constexpr std::string_view kClearIntervalIgnored = "clear-interval-ignored";
+inline constexpr std::string_view kOverdueAtNow = "overdue-at-now";
+inline constexpr std::string_view kNowOffByOne = "now-off-by-one";
+inline constexpr std::string_view kIdleEntersJs = "idle-enters-js";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

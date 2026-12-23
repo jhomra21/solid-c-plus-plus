@@ -47,6 +47,12 @@ std::expected<void, std::string> check_environment() {
       kWrapperShiftsChild,
       kZeroOpacityPaints,
       kLaterSiblingsFade,
+      kTimerTieReversed,
+      kTimerEarly,
+      kClearIntervalIgnored,
+      kOverdueAtNow,
+      kNowOffByOne,
+      kIdleEntersJs,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

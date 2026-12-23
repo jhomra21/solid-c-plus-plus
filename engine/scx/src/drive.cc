@@ -321,11 +321,12 @@ class Drive {
     *out_
         << std::format(
                R"({{"type":"state","n":{},"treeHash":"{:016x}","nodes":{},"timers":{},"listeners":{},"clock":{},)"
-               R"("nextTimer":{},"errors":{},"pendingBatch":{},"invariants":{},"handlers":{}}})",
+               R"("nextTimer":{},"errors":{},"pendingBatch":{},"invariants":{},"handlers":{},"jsEntries":{}}})",
                step_, hash, tree.node_count(), script.runtime->timer_count(), listeners(tree),
                script.runtime->now(), next ? std::to_string(*next) : "null",
                script.runtime->error_count(), pending ? "true" : "false", invariants(tree),
-               handlers ? std::to_string(*handlers) : "null")
+               handlers ? std::to_string(*handlers) : "null",
+               handlers ? std::string("null") : std::to_string(script.runtime->js_entries()))
         << '\n';
   }
 

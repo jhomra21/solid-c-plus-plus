@@ -4,6 +4,7 @@
 #include <format>
 #include <optional>
 
+#include "scx/core/planted.h"
 #include "scx/core/startup_trace.h"
 #include "scx/tree/reason.h"
 
@@ -240,17 +241,20 @@ Result<void> Session::set_global_object(std::string_view name,
 
 Result<std::size_t> Session::advance_virtual(VirtualClock& clock, Millis target) {
   std::size_t total = 0;
+  const bool leaves_overdue = planted::active(planted::kOverdueAtNow);
 
   for (int round = 0; round < kMaxTimerRuns; ++round) {
     const std::optional<Millis> due = timers_->next_due();
 
-    if (!due || *due > target) break;
+    if (!due || *due > target || (leaves_overdue && *due == target)) break;
     clock.advance_to(*due);
     total += run_timers(clock.now());
     pump();
   }
 
-  if (const auto due = timers_->next_due(); due && *due <= target) {
+  if (planted::active(planted::kIdleEntersJs)) pump();
+
+  if (const auto due = timers_->next_due(); due && *due <= target && !leaves_overdue) {
     return std::unexpected(Error{
         .message = std::format("{} timer passes ran and more are due: the timers do not settle",
                                kMaxTimerRuns),

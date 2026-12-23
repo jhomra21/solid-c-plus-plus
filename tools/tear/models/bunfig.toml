@@ -1,0 +1,2 @@
+# tear starts a model file in this folder: the plants of the run (SCX_PLANT_BUG) are applied as Bun loads the sources ([plant-reaches-model]).
+preload = ["../plants/preload.ts"]

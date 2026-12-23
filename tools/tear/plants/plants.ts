@@ -49,6 +49,28 @@ const PIXELS = "tools/tear/props/pixels.prop.test.ts";
 const LAYOUT = "tools/tear/props/layout.prop.test.ts";
 const METAMORPHIC = "tools/tear/props/metamorphic.prop.test.ts";
 const HITS = "tools/tear/props/hits.prop.test.ts";
+const TIMERS = "tools/tear/models/timers.tear.ts";
+const INPUT = "tools/tear/models/input.tear.ts";
+const EVENTS = "packages/solid/src/events.ts";
+const SESSION = "tools/tear/hosts/session.ts";
+
+/** The assertions of the T3 models (tools/tear/gen/input-model.ts): each needs a plant, as each rule of the property tests does. */
+export const MODEL_RULES: readonly string[] = [
+  "timer-order",
+  "never-early",
+  "cleared-never-fires",
+  "nothing-overdue",
+  "clock-is-driven",
+  "idle-no-js",
+  "pending-count",
+  "press-is-the-hit",
+  "removed-never-runs",
+  "throw-once",
+  "tree-matches-log",
+  "log-total",
+  "command-ran",
+  "backends-agree",
+];
 
 export const PLANTS: readonly Plant[] = [
   {
@@ -97,6 +119,37 @@ export const PLANTS: readonly Plant[] = [
   { name: "wrapper-shifts-child", rule: "wrap-invariant", test: METAMORPHIC, native: true },
   { name: "zero-opacity-paints", rule: "invisible-changes-nothing", test: METAMORPHIC, native: true },
   { name: "later-siblings-fade", rule: "disjoint-order-free", test: METAMORPHIC, native: true },
+  // T3: the model tests. `rule` is the name of the assertion that must fail.
+  { name: "timer-tie-reversed", rule: "timer-order", test: TIMERS, native: true },
+  { name: "timer-early", rule: "never-early", test: TIMERS, native: true },
+  { name: "clear-interval-ignored", rule: "cleared-never-fires", test: TIMERS, native: true },
+  { name: "overdue-at-now", rule: "nothing-overdue", test: TIMERS, native: true },
+  { name: "now-off-by-one", rule: "clock-is-driven", test: TIMERS, native: true },
+  { name: "idle-enters-js", rule: "idle-no-js", test: TIMERS, native: true },
+  {
+    name: "wasm-no-nesting-clamp",
+    rule: "backends-agree",
+    test: TIMERS,
+    file: "engine/wasm/web/virtual-clock.ts",
+    find: "return level > NESTING_CLAMP_LEVEL ? Math.max(delay, NESTED_MIN_DELAY_MS) : delay;",
+    replace: "return delay;",
+    needsNative: true,
+  },
+  {
+    name: "press-to-parent",
+    rule: "press-is-the-hit",
+    test: INPUT,
+    file: EVENTS,
+    find: "    entry.handler();",
+    replace: "    (entry.node.parent === undefined ? entry : (binding.table.get(entry.node.parent.id) ?? entry)).handler();",
+  },
+  { name: "removed-handler-runs", rule: "removed-never-runs", test: INPUT, file: EVENTS, find: "if (entry === undefined || !entry.node.alive || !attached(entry.node)) return false;", replace: "if (entry === undefined) return false;" },
+  { name: "insert-under-n0-lost", rule: "tree-matches-log", test: INPUT, file: "packages/solid/src/renderer.ts", find: "target.writer.insert(parent.id, node.id, before === undefined ? 0 : before.id);", replace: "if (parent.id !== 2) target.writer.insert(parent.id, node.id, before === undefined ? 0 : before.id);" },
+  // The three below are bugs of the test host (tools/tear/hosts/session.ts): the rule must see a host that loses lines, drops a command or lies about its timers.
+  { name: "host-loses-lines", rule: "log-total", test: TIMERS, file: SESSION, find: "else log.push(parsed);", replace: "else if (parsed.n % 5 !== 4) log.push(parsed);" },
+  { name: "host-drops-command", rule: "command-ran", test: TIMERS, file: SESSION, find: "          try {\n            found?.();", replace: "          try {\n            void found;" },
+  { name: "host-hides-timers", rule: "pending-count", test: TIMERS, file: SESSION, find: "nextTimer: this.clock.nextDue() ?? null", replace: "nextTimer: null" },
+  { name: "throw-reported-twice", rule: "throw-once", test: INPUT, file: EVENTS, find: "for (const extra of failures.slice(1))", replace: "for (const extra of failures)" },
 ];
 
 /** The source with the plant's patch applied if `path` is the plant's file; a patch that matches no text, or several places, throws. */

@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "scx/core/planted.h"
+
 namespace scx::runtime {
 
 using js::Error;
@@ -90,7 +92,7 @@ struct Timers::State {
     Timer timer{
         .id = next_id++,
         .seq = next_seq++,
-        .due = clock->now() + delay,
+        .due = clock->now() + delay - (delay > 0 && planted::active(planted::kTimerEarly) ? 1 : 0),
         .interval = repeat ? std::optional<Millis>(delay) : std::nullopt,
         .nesting = level,
         .callback = callback,
@@ -110,10 +112,21 @@ struct Timers::State {
     if (number && std::isfinite(*number)) {
       const auto id = static_cast<std::int64_t>(std::trunc(*number));
 
-      std::erase_if(timers, [id](const Timer& timer) { return timer.id == id; });
+      const bool keeps_intervals = planted::active(planted::kClearIntervalIgnored);
+
+      std::erase_if(timers, [id, keeps_intervals](const Timer& timer) {
+        return timer.id == id && !(keeps_intervals && timer.interval);
+      });
     }
 
     return Value();
+  }
+
+  /** Due order, then creation order (reversed under the planted tie bug). */
+  static bool runs_first(const Timer& a, const Timer& b) {
+    if (a.due != b.due) return a.due < b.due;
+
+    return planted::active(planted::kTimerTieReversed) ? a.seq > b.seq : a.seq < b.seq;
   }
 
   /** The earliest timer that is due and older than `limit`, or the end. */
@@ -123,9 +136,7 @@ struct Timers::State {
     for (auto it = timers.begin(); it != timers.end(); ++it) {
       if (it->seq >= limit || it->due > now) continue;
 
-      if (best == timers.end() || std::tie(it->due, it->seq) < std::tie(best->due, best->seq)) {
-        best = it;
-      }
+      if (best == timers.end() || runs_first(*it, *best)) best = it;
     }
 
     return best;
@@ -183,7 +194,8 @@ Result<void> Timers::install() {
                        [state](std::span<const Value> /*args*/) -> Result<Value> {
                          if (state->disposed) return Value::number(0);
 
-                         return Value::number(state->clock->now_precise());
+                         return Value::number(state->clock->now_precise() +
+                                              (planted::active(planted::kNowOffByOne) ? 1 : 0));
                        });
       !done) {
     return done;

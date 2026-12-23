@@ -14,6 +14,8 @@ import { afterAll, expect } from "bun:test";
 
 import { BACKENDS } from "../../e2e/js.ts";
 import { appGen } from "../gen/app.ts";
+import { boxesOf, modelHit } from "../gen/boxes.ts";
+import type { Box, Dumped } from "../gen/boxes.ts";
 import { SCHEMA_TABLES } from "../gen/tables.ts";
 import { genAppBundle } from "../hosts/bundle.ts";
 import { killStrays, openNative } from "../hosts/native.ts";
@@ -23,78 +25,8 @@ import type { AppSpec, NodeSpec } from "../gen/spec.ts";
 
 registerProfile("hits", { maxRuns: 25, totalGenerationTimeoutMs: TIMEOUT_MS }, "pr");
 
-type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-
-type Dumped = {
-  readonly id?: number;
-  readonly type: string;
-  readonly rect?: Rect;
-  readonly props?: { readonly clip?: number | boolean };
-  readonly children?: readonly Dumped[];
-};
-
-type Box = { readonly id: number; readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
-
-type Point = { readonly x: number; readonly y: number };
-
-function contains(rect: Rect, origin: Point, point: Point): boolean {
-  const left = origin.x + rect.x;
-  const above = origin.y + rect.y;
-
-  return left <= point.x && point.x < left + rect.width && above <= point.y && point.y < above + rect.height;
-}
-
-function clips(node: Dumped): boolean {
-  const clip = node.props?.clip;
-
-  return clip !== undefined && clip !== 0 && clip !== false;
-}
-
-/** The id at a point, from the boxes alone: the last child first, a clipping box cuts what is outside it, a Text has no hit below it. */
-function visitHit(node: Dumped, origin: Point, point: Point, isRoot: boolean): number | undefined {
-  const rect = node.rect;
-
-  if (rect === undefined || node.type === "text_node") return undefined;
-  const inside = contains(rect, origin, point);
-
-  if (clips(node) && !inside) return undefined;
-
-  return below(node, { x: origin.x + rect.x, y: origin.y + rect.y }, point) ?? (inside && !isRoot ? node.id : undefined);
-}
-
-/** The topmost child hit: the last child first, and none under a Text. */
-function below(node: Dumped, here: Point, point: Point): number | undefined {
-  for (const child of node.type === "text" ? [] : [...(node.children ?? [])].reverse()) {
-    const found = visitHit(child, here, point, false);
-
-    if (found !== undefined) return found;
-  }
-
-  return undefined;
-}
-
-function modelHit(root: Dumped, x: number, y: number): number | undefined {
-  return visitHit(root, { x: 0, y: 0 }, { x, y }, true);
-}
-
-function boxesOf(root: Dumped): readonly Box[] {
-  const out: Box[] = [];
-
-  const visit = (node: Dumped, ox: number, oy: number): void => {
-    const rect = node.rect;
-
-    if (rect === undefined || node.id === undefined) return;
-    const left = ox + rect.x;
-    const above = oy + rect.y;
-
-    out.push({ id: node.id, left, top: above, right: left + rect.width, bottom: above + rect.height });
-
-    for (const child of node.children ?? []) visit(child, left, above);
-  };
-
-  visit(root, 0, 0);
-
-  return out;
+function modelId(root: Dumped, x: number, y: number): number | undefined {
+  return modelHit(root, x, y);
 }
 
 /** The pixels to try: the whole pixel at each edge of every box and the one inside it, the ones a box's edge puts a hit on one side of. A point next to an edge that is not a whole number is left out: the sums differ in the last bit. */
@@ -150,7 +82,7 @@ propTest(
 
       for (const [x, y] of pointsOf(boxesOf(root))) {
         const hit = await host.hit(x, y);
-        const want = modelHit(root, x, y) ?? null;
+        const want = modelId(root, x, y) ?? null;
 
         if (hit.id !== want) throw failure("hit-agrees-with-boxes", spec, "at (" + String(x) + ", " + String(y) + ") the engine hit node " + String(hit.id) + " and the boxes say " + String(want));
       }

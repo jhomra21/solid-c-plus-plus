@@ -29,7 +29,7 @@ const TAP = join("tools", "e2e", "fixtures", "hello-script", "tap.json");
 const TIMEOUT_MS = 60_000;
 
 /** A reply line of --drive or --script: the fields the cases read. */
-type Line = { readonly type?: string; readonly n?: number; readonly message?: string; readonly treeHash?: string; readonly sha256?: string; readonly size?: readonly number[]; readonly damage?: string; readonly kept?: boolean; readonly key?: string | null; readonly id?: number | null; readonly handlers?: number | null };
+type Line = { readonly type?: string; readonly n?: number; readonly message?: string; readonly treeHash?: string; readonly sha256?: string; readonly size?: readonly number[]; readonly damage?: string; readonly kept?: boolean; readonly key?: string | null; readonly id?: number | null; readonly handlers?: number | null; readonly jsEntries?: number | null };
 
 type Done = { readonly code: number | null; readonly out: string; readonly err: string; readonly lines: readonly Line[] };
 
@@ -282,6 +282,26 @@ describe("--drive snap and hit", () => {
     expect([run.lines[0]?.key, run.lines[0]?.id]).toEqual([printed.key, printed.id]);
     expect([run.lines[1]?.key, run.lines[1]?.id]).toEqual([null, null]);
     expect(String(run.lines[2]?.message)).toContain('"x"');
+  }, TIMEOUT_MS);
+
+  test("[drive-js-entries] a wait with nothing due enters JS zero times, and a wait that runs a timer enters it", async () => {
+    const run = await drive(["--bundle", TIMER], '{"step":"state"}\n{"step":"wait","ms":399}\n{"step":"state"}\n{"step":"wait","ms":1}\n{"step":"state"}\n');
+    const entries = run.lines.filter((line) => line.type === "state").map((line) => line.jsEntries ?? -1);
+
+    expect(run.code).toBe(0);
+    expect(entries[1]).toBe(entries[0]);
+    expect(entries[2]).toBeGreaterThan(entries[1] ?? 0);
+  }, TIMEOUT_MS);
+
+  test("[drive-js-entries-cpp] a C++ app reports no count", async () => {
+    const child = Bun.spawn([binary("scx-hello", DEFAULT_BACKEND), "--drive"], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+
+    void child.stdin.write('{"step":"state"}\n');
+    void child.stdin.end();
+    const out = await child.stdout.text();
+
+    await child.exited;
+    expect(parse(out)[0]?.jsEntries).toBeNull();
   }, TIMEOUT_MS);
 
   test("[state-handlers] a JS app has no handler table", async () => {

@@ -26,6 +26,9 @@ const CLOSE_LIMIT_MS = 5000;
 
 const children = new Set<number>();
 
+/** One console line of the app. */
+export type ConsoleLine = { readonly level: string; readonly text: string };
+
 /** What a state step replies with (engine/scx/src/drive.cc). */
 export type State = {
   readonly type: "state";
@@ -41,6 +44,8 @@ export type State = {
   readonly invariants: string | null;
   /** C++ apps: the size of the reconciler's handler table; null for a JS app. */
   readonly handlers: number | null;
+  /** JS apps: how many times the engine entered JS (a timer, a dispatch, a pump); null for a C++ app. */
+  readonly jsEntries: number | null;
 };
 
 /** What a `snap` step replies with: the hash of the pixels read back, and which path drew them. */
@@ -69,10 +74,11 @@ export type DriveStep = {
   readonly raw?: string;
   readonly x?: number;
   readonly y?: number;
+  readonly burst?: number;
 };
 
 /** A reply line: what every reply has, and the fields of a `state` reply. */
-export type Reply = Partial<Omit<State, "type">> & { readonly type: string; readonly message?: string; readonly ok?: boolean };
+export type Reply = Partial<Omit<State, "type">> & { readonly type: string; readonly message?: string; readonly ok?: boolean; readonly text?: string; readonly level?: string };
 
 export type NativeHost = {
   readonly backend: Backend;
@@ -86,6 +92,10 @@ export type NativeHost = {
   readonly directory: string;
   /** Sends one script step (a line of a script file) and returns the reply. */
   step(line: DriveStep): Promise<Reply>;
+  /** Like step, but an `error` reply is returned (a handler that threw is one), not thrown. */
+  attempt(line: DriveStep): Promise<Reply>;
+  /** The console lines the app wrote since the last call. */
+  takeConsole(): ConsoleLine[];
   close(): Promise<void>;
 };
 
@@ -126,8 +136,8 @@ function childEnvironment(extra: Readonly<Record<string, string>>) {
   return environment;
 }
 
-function launchScript(spec: AppSpec, bundle: string): string {
-  return `globalThis.scxLaunch = { spec: JSON.parse(${JSON.stringify(JSON.stringify(resolveSpec(spec).resolved))}) };\n${bundle}`;
+function launchScript(specJson: string, bundle: string): string {
+  return `globalThis.scxLaunch = { spec: JSON.parse(${JSON.stringify(specJson)}) };\n${bundle}`;
 }
 
 /** How a child is started: the size of the viewport, the scale, and extra environment (the checking modes of the pixel rules). */
@@ -141,6 +151,8 @@ class Child implements NativeHost {
   private readonly decoder = new TextDecoder();
   private buffered = "";
   private stderr = "";
+  /** The lines the app wrote with console.log since they were last taken (the drive loop prints them as `console` replies). */
+  private readonly console: ConsoleLine[] = [];
   private steps = 0;
 
   constructor(backend: Backend, directory: string, args: readonly string[], env: Readonly<Record<string, string>>) {
@@ -152,8 +164,26 @@ class Child implements NativeHost {
     this.process = child;
     children.add(child.pid);
     this.chunks = child.stdout[Symbol.asyncIterator]();
+    // The app's console.log goes to stderr as {"type":"console",...} lines (engine/scx/src/js_app.cc); the rest is kept for messages.
     void (async () => {
-      for await (const chunk of child.stderr) this.stderr += this.decoder.decode(chunk, { stream: true });
+      let pending = "";
+
+      for await (const chunk of child.stderr) {
+        pending += this.decoder.decode(chunk, { stream: true });
+
+        for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
+          const line = pending.slice(0, end);
+
+          pending = pending.slice(end + 1);
+
+          if (line.startsWith('{"type":"console"')) {
+            // SAFETY: console_json (engine/js-host/src/session.cc) writes exactly these fields.
+            const parsed = JSON.parse(line) as ConsoleLine;
+
+            this.console.push({ level: parsed.level, text: parsed.text });
+          } else this.stderr += `${line}\n`;
+        }
+      }
     })();
   }
 
@@ -185,10 +215,12 @@ class Child implements NativeHost {
       const parsed = JSON.parse(line) as Reply;
 
       if (["step", "state", "error", "snap", "hit"].includes(parsed.type)) return parsed;
+
+
     }
   }
 
-  private async send(line: DriveStep): Promise<Reply> {
+  private async send(line: DriveStep, tolerant = false): Promise<Reply> {
     this.steps += 1;
     const at = `step ${this.steps} ${JSON.stringify(line).slice(0, 120)}`;
 
@@ -206,7 +238,7 @@ class Child implements NativeHost {
       void this.process.stdin.flush();
       const reply = await Promise.race([this.reply(), limit]);
 
-      if (reply.type === "error") throw new Error(`scx-app --drive refused ${at}: ${reply.message ?? ""}`);
+      if (reply.type === "error" && !tolerant) throw new Error(`scx-app --drive refused ${at}: ${reply.message ?? ""}`);
 
       return reply;
     } finally {
@@ -241,6 +273,14 @@ class Child implements NativeHost {
     return this.send(line);
   }
 
+  attempt(line: DriveStep): Promise<Reply> {
+    return this.send(line, true);
+  }
+
+  takeConsole(): ConsoleLine[] {
+    return this.console.splice(0);
+  }
+
   async close(): Promise<void> {
     const { pid } = this.process;
 
@@ -260,7 +300,12 @@ class Child implements NativeHost {
 }
 
 /** Starts the child with the spec and the bundle; it has run the app when this resolves (the first step is a state). Edits wait for runEdit(). */
-export async function openNative(backend: Backend, bundle: string, spec: AppSpec, options: Options = {}): Promise<NativeHost> {
+export function openNative(backend: Backend, bundle: string, spec: AppSpec, options: Options = {}): Promise<NativeHost> {
+  return openNativeJson(backend, bundle, JSON.stringify(resolveSpec(spec).resolved), options);
+}
+
+/** The same for an app that reads its own spec (the input and timer models): `specJson` is the JSON of what `scxLaunch.spec` holds. */
+export async function openNativeJson(backend: Backend, bundle: string, specJson: string, options: Options = {}): Promise<NativeHost> {
   const missing = nativeMissing(backend);
 
   if (missing !== undefined) throw new Error(missing);
@@ -268,7 +313,7 @@ export async function openNative(backend: Backend, bundle: string, spec: AppSpec
   const script = join(directory, "app.js");
   const size = options.size ?? VIEWPORT;
 
-  writeFileSync(script, launchScript(spec, bundle));
+  writeFileSync(script, launchScript(specJson, bundle));
   const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536)];
   const host = new Child(backend, directory, args, options.env ?? {});
 

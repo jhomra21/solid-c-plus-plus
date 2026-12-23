@@ -216,6 +216,9 @@ New steps of `--drive` (headless):
 | 58 | The sixty-fourth bit of a color or a u32 above 2^31 is read as negative in `scx-gen` [gen-u32] | n/a | the colors 0xffffffff and 0x80000000 and a u32 prop of 4294967295 give the same dump as `gen-app` |
 | 59 | A text that is not valid UTF-8 after the host's JSON writer (a lone surrogate) makes `scx-gen` fail or differ [gen-text] | n/a | the host sends U+FFFD where JavaScript's own encoder would (rows 51 and 21 of tools/tear/README.md) |
 | 60 | A spec of 30 nodes with 100 edits is slow in `scx-gen` [gen-cost] | n/a | `cost.ts` measures one `scx-gen` case (process, mount, edits, tree) and writes it with the others |
+| 61 | `state` reports the JS entry count before the step's own work was counted, so an idle step looks like it entered JS (or the reverse) [drive-js-entries] | n/a | the `state` reply has `jsEntries`, read when the line is written, after the step's reply; `tools/e2e/drive.test.ts [drive-js-entries]` runs a wait with nothing due (delta 0) and a wait that runs one timer (delta at least 1). A tap on nothing is not asserted: the router makes pointer records for it and JS is entered to route them (two entries per tap, measured) |
+| 62 | A C++ app (no JS) reports a made-up count [drive-js-entries-cpp] | n/a | `jsEntries` is `null` for a C++ app, as `handlers` is for a JS app |
+| 63 | A planted bug that makes an idle wait enter JS is not seen [plant-idle-js] | n/a | the plant `idle-enters-js` (tools/tear/README.md, T3) makes the `idle-no-js` rule of `models/timers.tear.ts` fail |
 
 
 ## JS apps: `scx::run(JsAppSpec, argc, argv)` (Phase 2, M2)
