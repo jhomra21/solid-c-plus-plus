@@ -52,7 +52,10 @@ Millis delay_of(const Value* value) {
 
   if (!number || std::isnan(*number) || *number <= 0) return 0;
 
-  if (*number >= static_cast<double>(kMaxTimerDelayMs)) return kMaxTimerDelayMs;
+  if (*number >= static_cast<double>(kMaxTimerDelayMs) &&
+      !planted::active(planted::kTimerHugeDelayUnclamped)) {
+    return kMaxTimerDelayMs;
+  }
 
   return static_cast<Millis>(std::trunc(*number));
 }
@@ -220,7 +223,10 @@ void Timers::clear() { state_->timers.clear(); }
 
 std::size_t Timers::run_due(Millis now, const Invoke& invoke) {
   State& state = *state_;
-  const std::uint64_t limit = state.next_seq;
+
+  const std::uint64_t limit =
+      planted::active(planted::kTimerStarvesFrame) ? UINT64_MAX : state.next_seq;
+
   std::size_t ran = 0;
 
   while (!state.disposed) {

@@ -303,6 +303,29 @@ To see a failure without `run.ts`: `PBT_REPLAY=<token> bun test -t '<rule>` (wit
 
 A new prop, shorthand or token is covered by adding it to `schema/*.json` and running `bun run schema`: the generators read the generated tables and the coverage requirement names the new label. A new rule gets a plant in `plants/plants.ts` before it is committed.
 
+## Pinning a failure
+
+A failure a generated test finds is fixed at its cause, and the fixing commit adds its pin; a failure that is only noted is a failure that comes back. The steps:
+
+1. Take the shrunk counterexample from the failing run: the printed `app.tsx` and `script.json` (`artifacts/tear/.../printed`, or the `spec-json:` line of a property failure) and its replay token (`PBT_REPLAY=tpbt2_...` for a property, `tpbt1_...` for a model).
+2. A property failure: put the shrunk spec in `tools/tear/pins/<what-it-was>.ts` as an exported constant (the shape of `pins/destroyed-child-keeps-size.ts`: a comment saying what broke and where it was fixed), import it in the rule's file and pass it as an example (`over(..., [PIN])` in `props/support.ts`, which calls `.example([pin])`), as `props/edits.prop.test.ts` does. A call-site value that failed goes in as an inline `.example(...)` of `call-site.prop.test.ts`.
+3. A model failure: keep the token in the commit message and the printed pair in the pin file's comment; replay it once with `bunx --bun tear test <model> --test <id> --replay <token>` before the fix (it must fail) and after it (it must pass).
+4. Fix the cause, then run the rule: it must pass with the pin in, and fail with the fix reverted.
+
+Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which import the pins, in the `rules` part of the CI `tear` job (Windows and macOS) and in the ubuntu `wasm` job. `gen/pins.test.ts` fails when a pin file is not imported by any rule, so a pin cannot sit unused.
+
+## The nightly run
+
+`.github/workflows/tear-nightly.yml` runs `bun run test:tear:nightly` every night (03:23 UTC) and by hand (`workflow_dispatch`), on `windows-latest` (native debug build and WebAssembly) and `ubuntu-latest` (WebAssembly only; the native rules and plants are reported as skipped). It runs every rule at 1,000 cases and every model at 2,000 runs with the date (YYYYMMDD, UTC) as the seed, the printed apps, and every plant including the nightly-only ones. A failure fails the job, prints the replay token and the shrunk app in the log, and uploads `.tear-failures` and `artifacts/tear` as `tear-nightly-<OS>`. A nightly failure becomes a pin by the steps above, with the seed of its date.
+
+The Mac nightly is a local run, because hosted macOS runners were unavailable more than once (D-61 M3, M4). On the Mac, with the native debug build, the JavaScriptCore build and the WebAssembly module built (`bun run configure && bun run build`, `bun run configure mac-debug-jsc && bun run build mac-debug-jsc`, `bun run configure wasm-release && bun run build wasm-release && bun run web:build`):
+
+```
+bun run test:tear:nightly
+```
+
+It prints the dated seed and every replay token; `artifacts/tear/` and `.tear-failures/` hold the files. Run it when a change touches the engine, the reload path or JavaScriptCore, and at least weekly.
+
 ## What the first rule found
 
 `invalid-stops-at-call-site` failed on the unmodified code three times before the first commit of the rule; each is fixed in `packages/solid/src/props.ts` and pinned as an `.example` of the rule (the output of the first is `artifacts/tear/t0/found-before-fix.txt`):

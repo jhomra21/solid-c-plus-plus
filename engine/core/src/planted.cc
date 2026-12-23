@@ -59,6 +59,21 @@ std::expected<void, std::string> check_environment() {
       kFailedReloadDropsTree,
       kReloadKeepsRouter,
       kReloadRunsOldBundle,
+      kReconcileTextNotUpdated,
+      kReconcileKeyedRecreates,
+      kReconcileTypeChangeKept,
+      kOpacityParentUnmarked,
+      kRadiusClipUnmarked,
+      kLayoutShiftUnmarked,
+      kInsertUnmarked,
+      kTextNodeSwapUnmarked,
+      kMarkCapDropsMarks,
+      kBoundsNotInvalidated,
+      kEventOverflowUncounted,
+      kTimerStarvesFrame,
+      kTimerHugeDelayUnclamped,
+      kStampIgnoresMtime,
+      kMissingBundleReloads,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

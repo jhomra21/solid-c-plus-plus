@@ -184,6 +184,10 @@ export function plantNamed(name: string): Plant {
 /** The source plant a run names, or undefined when it names a native one or none. */
 export function sourcePlantOf(name: string | undefined): SourcePlant | undefined {
   if (name === undefined || name === "") return undefined;
+
+  // A deletion proof (tools/tear/replaced) names a native bug that only the old tests and the proof run know, not a plant of a commit's run.
+  if (Bun.env["SCX_PLANT_PROOF"] === "1" && !PLANTS.some((candidate) => candidate.name === name)) return undefined;
+
   const plant = plantNamed(name);
 
   return isNative(plant) ? undefined : plant;
