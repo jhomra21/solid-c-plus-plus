@@ -163,7 +163,7 @@ class JsApp {
 
   /** The earliest due time of a timer. */
   std::optional<Millis> next_timer() const { return session_->next_timer(); }
-  std::size_t timer_count() const { return session_->pending_timers(); }
+  std::size_t timer_count() const { return session_->pending_timers() + carried_timers_; }
   /** True when JS asked for a frame or the host entered JS since the last pump. */
   bool frame_wanted() const { return session_->frame_wanted(); }
 
@@ -202,6 +202,12 @@ class JsApp {
   std::function<void()> frame_requester_;
   std::function<void()> layout_sync_;
   std::unique_ptr<js_host::Session> session_;
+  /** Planted bugs of the reload only (tear T4): the old app kept alive, its timer count carried,
+   * and the first bundle text run again. Always empty or zero in a build without them. */
+  std::unique_ptr<js::Runtime> zombie_runtime_;
+  std::unique_ptr<js_host::Session> zombie_session_;
+  std::size_t carried_timers_ = 0;
+  std::string first_source_;
   std::size_t call_errors_ = 0;
   std::chrono::nanoseconds call_time_{0};
   std::uint64_t call_entries_ = 0;

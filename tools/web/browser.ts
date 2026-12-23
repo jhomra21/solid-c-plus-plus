@@ -138,19 +138,23 @@ export class Cdp {
   }
 
   /** Waits for the page script to publish scxReady (the page loads after the DevTools connection opens): "ok" or the failure message. */
-  async ready(): Promise<string> {
-    const deadline = Date.now() + 60_000;
+  async ready(limitMs = 60_000): Promise<string> {
+    const expired = Promise.withResolvers<never>();
+    // A reply can stay out for ever (a page that never gets ready, a call lost in a navigation), so the limit ends the wait itself.
+    const timer = setTimeout(() => expired.reject(new Error(`the page did not publish scxReady within ${limitMs} ms`)), limitMs);
 
-    while (Date.now() < deadline) {
-      try {
-        return await this.json<string>(WAIT_FOR_READY);
-      } catch (error) {
-        // The first navigation destroys the execution context the call started in; ask again in the new one.
-        if (!String(error).includes("Execution context was destroyed")) throw error;
+    try {
+      for (;;) {
+        try {
+          return await Promise.race([this.json<string>(WAIT_FOR_READY), expired.promise]);
+        } catch (error) {
+          // The first navigation destroys the execution context the call started in; ask again in the new one.
+          if (!String(error).includes("Execution context was destroyed")) throw error;
+        }
       }
+    } finally {
+      clearTimeout(timer);
     }
-
-    throw new Error("the page did not publish scxReady within 60 s");
   }
 
   close(): void {

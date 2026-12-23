@@ -127,6 +127,8 @@ class Drive {
       call(parsed);
     } else if (name == "hit") {
       hit(parsed);
+    } else if (name == "reload-check") {
+      reload_check(parsed);
     } else if (name == "snap" && json::member(parsed, "path") == nullptr) {
       snap(parsed);
     } else {
@@ -301,6 +303,43 @@ class Drive {
 
     *out_ << std::format(R"({{"type":"step","n":{},"step":{},"ok":true}})", step_,
                          tree::json_string("call " + *name))
+          << '\n';
+  }
+
+  static const char* poll_name(DevPoll poll) {
+    switch (poll) {
+      case DevPoll::kUnchanged:
+        return "unchanged";
+      case DevPoll::kRetry:
+        return "retry";
+      case DevPoll::kKept:
+        return "kept";
+      case DevPoll::kReloaded:
+        break;
+    }
+
+    return "reloaded";
+  }
+
+  /** The window's --dev deadline, now: the same dev_poll, and the run adopts the new document. */
+  void reload_check(const json::Value& value) {
+    if (!only_fields(value, "reload-check", {"step"})) return;
+
+    if (!env_.reload) {
+      fail(std::format(R"(--drive line {}: step "reload-check" needs --dev and a JS app)", line_));
+
+      return;
+    }
+
+    const ReloadReply reply = env_.reload();
+
+    if (reply.document != nullptr) env_.script.document = reply.document;
+
+    *out_ << std::format(
+                 R"({{"type":"reload","n":{},"status":"{}","bundleBytes":{},"paint":"{}"}})", step_,
+                 poll_name(reply.poll), reply.bundle_bytes,
+                 env_.script.frames != nullptr ? env_.script.frames->paint_state()
+                                               : std::string("none"))
           << '\n';
   }
 

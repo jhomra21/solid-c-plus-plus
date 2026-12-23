@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "flags.h"
+#include "scx/core/planted.h"
 #include "scx/js_app.h"
 #include "scx/reload_handoff.h"
 #include "scx/tree/dump.h"
@@ -168,7 +169,7 @@ class JsDriver final : public Driver {
     if (done != JsApp::Reload::kReloaded) return ReloadStatus::kKept;
 
     // The old app's press, and every record it had, belong to a tree that is gone.
-    router_ = tree::PointerRouter();
+    if (!planted::active(planted::kReloadKeepsRouter)) router_ = tree::PointerRouter();
     const std::size_t restored = handoff_->restore(app_->document(), saved);
 
     trace(std::format(R"({{"type":"handoff","t":{},"saved":{},"restored":{}}})", now_ms(),

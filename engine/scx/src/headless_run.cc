@@ -3,6 +3,8 @@
 #include <iostream>
 #include <optional>
 
+#include "dev_reload.h"
+#include "dev_watch.h"
 #include "drive.h"
 #include "runner.h"
 #include "script.h"
@@ -58,6 +60,22 @@ class OffscreenFrames final : public FrameSink {
         font_(font),
         document_(document),
         runtime_(runtime) {}
+
+  /** The run reloaded: the frame renderer, once there is one, draws this document from now on. */
+  void set_document(tree::Document* document) {
+    document_ = document;
+
+    if (frames_) frames_->set_document(document);
+  }
+
+  std::string paint_state() const override {
+    if (!frames_) return "none";
+    const tree::Document* painted = frames_->painted_document();
+
+    if (painted == nullptr) return "detached";
+
+    return painted == document_ ? "current" : "stale";
+  }
 
   /** A request the machine cannot honor (no GPU adapter) rather than a failure of the run. */
   bool no_adapter() const { return no_adapter_; }
@@ -252,14 +270,27 @@ void print_hit(const tree::Document& document, Point at) {
 /** Everything a headless run holds: fonts, trace, the document and the driver on a virtual clock.
  */
 struct HeadlessRun {
-  explicit HeadlessRun(const DocumentSizes& sizes) : document(sizes.op_words, sizes.string_bytes) {}
+  explicit HeadlessRun(const DocumentSizes& run_sizes)
+      : sizes(run_sizes),
+        document(std::make_unique<tree::Document>(run_sizes.op_words, run_sizes.string_bytes)) {}
 
+  DocumentSizes sizes;
   std::unique_ptr<text::FontEngine> font;
   std::unique_ptr<TraceWriter> trace;
-  tree::Document document;
+  /** The app's document; a --dev --drive reload replaces it. */
+  std::unique_ptr<tree::Document> document;
+  /** Only for --drive with --dev: what a `reload-check` step looks at. */
+  std::unique_ptr<DevWatch> dev;
   VirtualClock clock;
   MadeDriver made;
 };
+
+/** Before the bundle is read, so a write while the app starts is seen as a change. */
+std::unique_ptr<DevWatch> make_dev_watch(const AppConfig& config, const Flags& flags) {
+  if (!flags.drive || !flags.dev || !config.js) return nullptr;
+
+  return std::make_unique<DevWatch>(flags.bundle.value_or(config.bundle), flags.dev_parent);
+}
 
 std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& config,
                                                            const Flags& flags,
@@ -272,6 +303,8 @@ std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& conf
 
   run->font = std::make_unique<text::FontEngine>(std::move(*font));
 
+  run->dev = make_dev_watch(config, flags);
+
   if (flags.trace) {
     auto opened = TraceWriter::open(*flags.trace);
 
@@ -280,7 +313,7 @@ std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& conf
   }
 
   const DriverContext context{
-      .document = &run->document,
+      .document = run->document.get(),
       .clock = &run->clock,
       .virtual_clock = &run->clock,
       .trace = run->trace.get(),
@@ -313,10 +346,10 @@ std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& conf
 }
 
 int run_script_file(const AppConfig& config, const RunPlan& plan, const ParsedScript& script,
-                    HeadlessRun& run, OffscreenFrames& frames) {
+                    const HeadlessRun& run, OffscreenFrames& frames) {
   const ScriptEnv env{
       .runtime = run.made.driver.get(),
-      .document = &run.document,
+      .document = run.document.get(),
       .font = run.font.get(),
       .size = plan.size,
       .frames = &frames,
@@ -346,7 +379,7 @@ int write_outputs(const AppConfig& config, const std::optional<std::filesystem::
   if (tree_path) {
     std::filesystem::create_directories(tree_path->parent_path());
 
-    if (auto written = write_tree(*tree_path, run.document); !written) {
+    if (auto written = write_tree(*tree_path, *run.document); !written) {
       return fail(config, one_line(written.error()), kExitFailed);
     }
   }
@@ -379,7 +412,7 @@ int run_bench_updates(const AppConfig& config, const Flags& flags, const Headles
 /** What follows the plain outputs: the hit report, the update, the bench, and the verdict. */
 int finish_run(const AppConfig& config, const Flags& flags, const HeadlessRun& run,
                OffscreenFrames& frames) {
-  if (flags.hit) print_hit(run.document, *flags.hit);
+  if (flags.hit) print_hit(*run.document, *flags.hit);
 
   if (flags.after_snap || flags.after_tree) {
     if (const int code = run_update(config, flags, run, frames); code != 0) return code;
@@ -396,6 +429,29 @@ int finish_run(const AppConfig& config, const Flags& flags, const HeadlessRun& r
   return run.made.driver->error_count() == 0 ? 0 : kExitFailed;
 }
 
+/** What a `reload-check` step does: the window's --dev deadline (dev_poll), then the run draws and
+ * reads the new document. */
+std::function<ReloadReply()> reload_check(HeadlessRun& run, OffscreenFrames& frames) {
+  return [&run, &frames] -> ReloadReply {
+    DevCheck checked = dev_poll(*run.dev, *run.made.driver, run.sizes);
+    const std::uint64_t bytes = run.dev->seen_bytes();
+
+    if (checked.poll != DevPoll::kReloaded) {
+      return {.poll = checked.poll, .document = nullptr, .bundle_bytes = bytes};
+    }
+
+    std::unique_ptr<tree::Document> old = std::move(run.document);
+
+    run.document = std::move(checked.fresh);
+    // The text engine's lines and atlas were made for the old tree's nodes.
+    run.font->reset_text();
+    frames.set_document(run.document.get());
+    retire_document(std::move(old));
+
+    return {.poll = checked.poll, .document = run.document.get(), .bundle_bytes = bytes};
+  };
+}
+
 /** --drive: the steps come from stdin; the rest of the run is the same as a script's. */
 int run_drive_steps(const AppConfig& config, const Flags& flags, const RunPlan& plan,
                     HeadlessRun& run, OffscreenFrames& frames) {
@@ -403,13 +459,14 @@ int run_drive_steps(const AppConfig& config, const Flags& flags, const RunPlan& 
       .script =
           {
               .runtime = run.made.driver.get(),
-              .document = &run.document,
+              .document = run.document.get(),
               .font = run.font.get(),
               .size = plan.size,
               .frames = &frames,
               .out = &std::cout,
           },
       .in = &std::cin,
+      .reload = run.dev ? reload_check(run, frames) : std::function<ReloadReply()>(),
   };
 
   const std::size_t failed = run_drive(env);
@@ -437,9 +494,9 @@ int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& pla
 
   // A tree-only run lays out here. With --snap the frame renderer lays out itself, at the same
   // size, so both paths give the same rects.
-  run.document.update_layout(*run.font, plan.size.width, plan.size.height);
+  run.document->update_layout(*run.font, plan.size.width, plan.size.height);
 
-  OffscreenFrames frames(&config, &plan, &flags, &run.document, run.font.get(),
+  OffscreenFrames frames(&config, &plan, &flags, run.document.get(), run.font.get(),
                          run.made.driver.get());
 
   if (script) {
@@ -447,7 +504,7 @@ int run_headless(const AppConfig& config, const Flags& flags, const RunPlan& pla
       return code;
     }
 
-    run.document.update_layout(*run.font, plan.size.width, plan.size.height);
+    run.document->update_layout(*run.font, plan.size.width, plan.size.height);
   }
 
   if (flags.drive) return run_drive_steps(config, flags, plan, run, frames);

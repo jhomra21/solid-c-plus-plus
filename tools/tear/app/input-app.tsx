@@ -41,7 +41,7 @@ type Item = {
 type Slot = { readonly id: number; readonly mode: "t" | "i" };
 
 // SAFETY: scxLaunch is the global the host sets before the bundle (tools/tear/hosts/native.ts, session.ts); its spec is an InputSpec.
-const launch = (globalThis as { scxLaunch?: { spec?: InputSpec } }).scxLaunch;
+const launch = (globalThis as { scxLaunch?: { spec?: InputSpec; app?: string } }).scxLaunch;
 const spec = launch?.spec;
 
 if (spec === undefined) throw new Error("input-app: scxLaunch.spec is missing");
@@ -52,7 +52,9 @@ function log(line: Omit<AppLine, "n" | "t">): number {
   const n = lines;
 
   lines += 1;
-  console.log(JSON.stringify({ n, t: performance.now(), ...line }));
+  const app = launch?.app;
+
+  console.log(JSON.stringify(app === undefined ? { n, t: performance.now(), ...line } : { n, t: performance.now(), app, ...line }));
 
   return n;
 }

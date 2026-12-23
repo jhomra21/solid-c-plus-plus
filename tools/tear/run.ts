@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | props | plant | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | plant | plant-core | plant-reload | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -109,7 +109,12 @@ async function tearStep(): Promise<void> {
   const version = await expectZero(["bunx", "--bun", "tear", "--version"]);
 
   if (!version.output.includes(TEAR_VERSION)) fail(`bunx --bun tear is not ${TEAR_VERSION}: ${version.output.trim()}`);
-  const models = modelFiles();
+  await timed("tear gen tests", () => expectZero([process.execPath, "test", join("tools", "tear", "gen")]));
+}
+
+/** The model tests, one `tear test` each (the CI's `models` part); the reload model needs a native build and is left out of a job that has none. */
+async function modelsStep(): Promise<void> {
+  const models = modelFiles().filter((file) => !file.endsWith("reload.tear.ts") || sidesAvailable().native.length > 0);
 
   const strayBefore = strayApps();
 
@@ -120,7 +125,6 @@ async function tearStep(): Promise<void> {
   const strayAfter = strayApps();
 
   if (strayAfter > strayBefore) fail(`the models left ${strayAfter - strayBefore} scx-app process(es) running [no-strays-model]`);
-  await timed("tear gen tests", () => expectZero([process.execPath, "test", join("tools", "tear", "gen")]));
 }
 
 const stepTimes: Record<string, number> = {};
@@ -182,7 +186,7 @@ function ruleTitles(): readonly string[] {
     }
   }
 
-  const modelSource = readFileSync(join("tools", "tear", "gen", "input-checks.ts"), "utf8");
+  const modelSource = ["input-checks.ts", "reload-checks.ts"].map((file) => readFileSync(join("tools", "tear", "gen", file), "utf8")).join("\n");
 
   for (const name of MODEL_RULES) {
     if (!modelSource.includes(`"${name}"`)) fail(`MODEL_RULES names "${name}", which the model does not assert`);
@@ -204,7 +208,7 @@ type ModelReport = {
   readonly failure?: {
     readonly kind: { readonly kind: string; readonly name?: string; readonly message?: string };
     readonly replayToken: string;
-    readonly steps: readonly { readonly step: { readonly op: string }; readonly state?: { readonly spec?: InputSpec }; readonly events?: readonly { readonly name: string; readonly data: unknown }[] }[];
+    readonly steps: readonly { readonly step: { readonly op: string }; readonly state?: { readonly spec?: InputSpec; readonly b?: InputSpec | null }; readonly events?: readonly { readonly name: string; readonly data: unknown }[] }[];
   };
   readonly testId: string;
 };
@@ -235,28 +239,37 @@ async function proveReplay(plant: Plant, report: ModelReport, found: Found): Pro
   return again;
 }
 
+/** The shrunk app (and the app it was reloaded into) as source with a tsconfig, type-checked; returns the lines to print. */
+async function writePrinted(plant: Plant, directory: string, spec: InputSpec, second: InputSpec | undefined): Promise<readonly string[]> {
+  const files: readonly (readonly [string, InputSpec])[] = second === undefined ? [["app.tsx", spec]] : [["app.tsx", spec], ["app-b.tsx", second]];
+
+  for (const [name, each] of files) writeFileSync(join(directory, name), printInputApp(each));
+  writeFileSync(join(directory, "tsconfig.json"), `${JSON.stringify({ extends: "../../../../../tsconfig.json", include: files.map(([name]) => name) })}\n`);
+  const typed = await spawnAndRead(["bunx", "--bun", "tsc", "-p", directory], {});
+
+  if (typed.code !== 0) fail(`plant ${plant.name}: the printed app does not type-check\n${typed.output}`);
+
+  return files.flatMap(([name, each]) => [`  printed app ${name} (${each.nodes.length} nodes, type-checks), ${join(directory, name)}:`, readFileSync(join(directory, name), "utf8").trimEnd().replaceAll(/^/gmu, "    ")]);
+}
+
 /** The shrunk app as source, its script.json and a tsconfig, type-checked; returns the lines to print. */
 async function printShrunk(plant: Plant, found: Found): Promise<readonly string[]> {
   const directory = join(ARTIFACTS, "printed", plant.name);
   const steps = found.steps;
   const spec = steps.find((each) => each.state?.spec !== undefined)?.state?.spec;
+  const second = steps.find((each) => each.state?.b != null)?.state?.b ?? undefined;
   const actions = steps.map((each) => each.step);
   const script = steps.flatMap((each) => each.events?.filter((event) => event.name === "script").map((event) => event.data) ?? []);
   const log: string[] = [`plant ${plant.name}: ${plant.rule} failed with "${found.kind.message?.split("\n")[0] ?? ""}"`, `  shrunk to ${steps.length} steps: ${JSON.stringify(actions)}`];
 
   if (spec === undefined) return log;
   mkdirSync(directory, { recursive: true });
-  writeFileSync(join(directory, "app.tsx"), printInputApp(spec));
   writeFileSync(join(directory, "script.json"), `${JSON.stringify({ actions, steps: script }, null, 2)}\n`);
-  writeFileSync(join(directory, "tsconfig.json"), `${JSON.stringify({ extends: "../../../../../tsconfig.json", include: ["app.tsx"] })}\n`);
-  const typed = await spawnAndRead(["bunx", "--bun", "tsc", "-p", directory], {});
-
-  if (typed.code !== 0) fail(`plant ${plant.name}: the printed app does not type-check\n${typed.output}`);
+  const shown = await writePrinted(plant, directory, spec, second);
 
   return [
     ...log,
-    `  printed app (${spec.nodes.length} nodes, type-checks), ${join(directory, "app.tsx")}:`,
-    readFileSync(join(directory, "app.tsx"), "utf8").trimEnd().replaceAll(/^/gmu, "    "),
+    ...shown,
     `  host script steps: ${JSON.stringify(script)}`,
   ];
 }
@@ -271,6 +284,8 @@ async function proveModelPlant(plant: Plant): Promise<void> {
   if (run.code !== 1 || found === undefined) fail(`plant ${plant.name}: the run ended with code ${run.code}, not 1 (a failure found)\n${run.output.slice(0, 3000)}`);
 
   if (found.kind.name !== plant.rule) fail(`plant ${plant.name}: the failure is ${found.kind.name}, not the assertion ${plant.rule}: ${found.kind.message}`);
+
+  if (plant.part !== undefined && !(found.kind.message ?? "").startsWith(`[${plant.part}]`)) fail(`plant ${plant.name}: the failure is not the part ${plant.part}: ${found.kind.message}`);
 
   if (!found.replayToken.startsWith("tpbt1_")) fail(`plant ${plant.name}: no tpbt1_ replay token: ${found.replayToken}`);
   const again = await proveReplay(plant, report, found);
@@ -377,16 +392,23 @@ async function proveOnePlant(plant: Plant): Promise<void> {
   console.log(log.join("\n"));
 }
 
-async function plantStep(nightly: boolean): Promise<void> {
+/** Which plants a run proves: all of them, the reload model's six, or the rest (the reload plants run on every engine of the machine, so CI gives them a job part of their own). */
+type PlantSet = "all" | "reload" | "core";
+
+function inSet(plant: Plant, set: PlantSet): boolean {
+  return set === "all" || (set === "reload") === plant.test.endsWith("reload.tear.ts");
+}
+
+async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void> {
   mkdirSync(ARTIFACTS, { recursive: true });
 
   for (const title of ruleTitles()) {
     if (!PLANTS.some((plant) => plant.rule === title)) fail(`the test "${title}" has no plant in tools/tear/plants/plants.ts`);
   }
 
-  const due = PLANTS.filter((plant) => nightly || plant.nightly !== true);
+  const due = PLANTS.filter((plant) => inSet(plant, set) && (nightly || plant.nightly !== true));
 
-  for (const plant of PLANTS.filter((each) => !due.includes(each))) console.log(`plant ${plant.name}: proven by the nightly run only`);
+  for (const plant of PLANTS.filter((each) => inSet(each, set) && !due.includes(each))) console.log(`plant ${plant.name}: proven by the nightly run only`);
 
   await inPool(due, PARALLEL, async (plant) => {
     await timed(`plant ${plant.name}`, () => proveOnePlant(plant));
@@ -403,12 +425,15 @@ async function main(mode: string | undefined): Promise<void> {
     case "tear":
       await tearStep();
       break;
+    case "models":
+      await modelsStep();
+      break;
     case "props":
       await propsStep({});
       break;
     case "nightly":
       await propsStep({ PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() });
-      await inPool(modelFiles(), PARALLEL, async (model) => {
+      await inPool(modelFiles().filter((file) => !file.endsWith("reload.tear.ts") || sidesAvailable().native.length > 0), PARALLEL, async (model) => {
         await timed(`nightly model ${model}`, () => expectZero(["bunx", "--bun", "tear", "test", model, "--runs", "2000", "--seed", nightlySeed()]));
       });
       await printedStep(nightlySeed());
@@ -417,8 +442,14 @@ async function main(mode: string | undefined): Promise<void> {
     case "plant":
       await plantStep(false);
       break;
+    case "plant-core":
+      await plantStep(false, "core");
+      break;
+    case "plant-reload":
+      await plantStep(false, "reload");
+      break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | props | plant | nightly>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | plant | plant-core | plant-reload | nightly>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });

@@ -96,6 +96,8 @@ export type AppLine = {
   readonly n: number;
   readonly t: number;
   readonly k: string;
+  /** Which generated app wrote it, when the host named one (the reload model: `A` before a reload, `B` after). */
+  readonly app?: string;
   readonly id?: number;
   readonly delay?: number;
   readonly mode?: "t" | "i";

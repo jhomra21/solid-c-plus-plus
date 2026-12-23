@@ -89,10 +89,11 @@ class FrameRenderer {
 
   /** Draws another document from now on (a reload made a new one). The kept frame is forgotten, so
    * the next one is whole. */
-  void set_document(tree::Document* document) {
-    document_ = document;
-    retained_.detach();
-  }
+  void set_document(tree::Document* document);
+
+  /** The document the renderer's kept state points at: null after set_document(), until the next
+   * draw(). A pointer that is not the app's document means a reload left state behind. */
+  const tree::Document* painted_document() const { return retained_.document(); }
 
  private:
   /** The damage of the frame just painted against the kept one, and whether to draw it. */

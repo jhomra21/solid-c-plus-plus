@@ -19,6 +19,8 @@ export type PlantBase = {
    * per-commit tear steps must stay under 4 minutes. Its rule still runs on every commit.
    */
   readonly nightly?: true;
+  /** A model with one assertion for several parts: the tag the failure message must start with (reload-checks.ts). */
+  readonly part?: string;
 };
 
 /** A source patch, applied as Bun loads the file (the test process) and as it bundles the generated app. */
@@ -51,6 +53,7 @@ const METAMORPHIC = "tools/tear/props/metamorphic.prop.test.ts";
 const HITS = "tools/tear/props/hits.prop.test.ts";
 const TIMERS = "tools/tear/models/timers.tear.ts";
 const INPUT = "tools/tear/models/input.tear.ts";
+const RELOAD = "tools/tear/models/reload.tear.ts";
 const EVENTS = "packages/solid/src/events.ts";
 const SESSION = "tools/tear/hosts/session.ts";
 
@@ -70,6 +73,7 @@ export const MODEL_RULES: readonly string[] = [
   "log-total",
   "command-ran",
   "backends-agree",
+  "reload-leaves-nothing",
 ];
 
 export const PLANTS: readonly Plant[] = [
@@ -150,6 +154,13 @@ export const PLANTS: readonly Plant[] = [
   { name: "host-drops-command", rule: "command-ran", test: TIMERS, file: SESSION, find: "          try {\n            found?.();", replace: "          try {\n            void found;" },
   { name: "host-hides-timers", rule: "pending-count", test: TIMERS, file: SESSION, find: "nextTimer: this.clock.nextDue() ?? null", replace: "nextTimer: null" },
   { name: "throw-reported-twice", rule: "throw-once", test: INPUT, file: EVENTS, find: "for (const extra of failures.slice(1))", replace: "for (const extra of failures)" },
+  // T4: reloads. One rule, six parts (the tag at the start of the failure message names the part).
+  { name: "reload-keeps-paint-document", rule: "reload-leaves-nothing", part: "paint-detached", test: RELOAD, native: true },
+  { name: "reload-keeps-old-timers", rule: "reload-leaves-nothing", part: "no-old-callbacks", test: RELOAD, native: true },
+  { name: "reload-counts-old-timers", rule: "reload-leaves-nothing", part: "counts-equal-fresh", test: RELOAD, native: true },
+  { name: "failed-reload-drops-tree", rule: "reload-leaves-nothing", part: "failed-keeps-a", test: RELOAD, native: true },
+  { name: "reload-keeps-router", rule: "reload-leaves-nothing", part: "events-equal-fresh", test: RELOAD, native: true },
+  { name: "reload-runs-old-bundle", rule: "reload-leaves-nothing", part: "tree-equals-fresh", test: RELOAD, native: true },
 ];
 
 /** The source with the plant's patch applied if `path` is the plant's file; a patch that matches no text, or several places, throws. */

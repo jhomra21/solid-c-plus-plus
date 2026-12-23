@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <string_view>
 
+#include "scx/core/planted.h"
 #include "scx/core/startup_trace.h"
 #include "scx/tree/paint.h"
 
@@ -52,6 +53,12 @@ FrameRenderer::FrameRenderer(tree::Document* document, text::FontEngine* font,
       font_(font),
       renderer_(renderer),
       retained_(batch_mode_from_environment(), damage_check_from_environment()) {}
+
+void FrameRenderer::set_document(tree::Document* document) {
+  document_ = document;
+
+  if (!planted::active(planted::kReloadKeepsPaintDocument)) retained_.detach();
+}
 
 std::expected<void, std::string> FrameRenderer::upload_atlas(const text::AtlasView& atlas) {
   if (atlas.version == atlas_version_) return {};

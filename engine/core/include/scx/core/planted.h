@@ -36,6 +36,14 @@ inline constexpr std::string_view kOverdueAtNow = "overdue-at-now";
 inline constexpr std::string_view kNowOffByOne = "now-off-by-one";
 inline constexpr std::string_view kIdleEntersJs = "idle-enters-js";
 
+// Tear T4: one per part of the rule `reload-leaves-nothing` (tools/tear/models/reload.tear.ts).
+inline constexpr std::string_view kReloadKeepsPaintDocument = "reload-keeps-paint-document";
+inline constexpr std::string_view kReloadKeepsOldTimers = "reload-keeps-old-timers";
+inline constexpr std::string_view kReloadCountsOldTimers = "reload-counts-old-timers";
+inline constexpr std::string_view kFailedReloadDropsTree = "failed-reload-drops-tree";
+inline constexpr std::string_view kReloadKeepsRouter = "reload-keeps-router";
+inline constexpr std::string_view kReloadRunsOldBundle = "reload-runs-old-bundle";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

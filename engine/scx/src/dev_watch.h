@@ -46,6 +46,9 @@ class DevWatch {
   /** Milliseconds from the accepted file's modification to now. */
   double accepted_age_ms() const;
 
+  /** The size of the bundle file the last bundle_changed() saw: what a reload reads. */
+  std::uint64_t seen_bytes() const { return seen_ ? seen_->size : 0; }
+
   /** True when the parent process is gone. Always false when no parent was given. */
   bool parent_gone() const;
 

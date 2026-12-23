@@ -12,7 +12,7 @@ import { VIEWPORT } from "./wasm.ts";
 
 import type { Backend } from "../../e2e/js.ts";
 import type { AppLine } from "../gen/input-spec.ts";
-import type { NativeHost } from "./native.ts";
+import type { NativeHost, Options } from "./native.ts";
 
 /**
  * One generated input app that stays open across steps (tools/tear, T3): the same bundle on WebAssembly in this process or on a native
@@ -78,9 +78,9 @@ function split(lines: readonly Sink[], log: AppLine[], other: string[]): void {
   }
 }
 
-class Native implements Session {
+export class Native implements Session {
   readonly name: string;
-  private readonly host: NativeHost;
+  readonly host: NativeHost;
   private readonly log: AppLine[] = [];
   private readonly other: string[] = [];
   private readonly reports: string[] = [];
@@ -138,8 +138,8 @@ class Native implements Session {
 }
 
 /** The native session of a backend: a child with the spec in front of the bundle. */
-export async function openNativeSession(backend: Backend, bundle: string, specJson: string): Promise<Session> {
-  const host = await openNativeJson(backend, bundle, specJson);
+export async function openNativeSession(backend: Backend, bundle: string, specJson: string, options: Options = {}): Promise<Native> {
+  const host = await openNativeJson(backend, bundle, specJson, options);
   const session = new Native(`native-${backend.name}`, host);
 
   // The first view's delta starts at what the mount took.

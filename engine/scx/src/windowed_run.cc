@@ -9,6 +9,7 @@
 
 #include "bench.h"
 #include "bench_edit.h"
+#include "dev_reload.h"
 #include "dev_watch.h"
 #include "runner.h"
 #include "scx/core/alloc_counter.h"
@@ -327,28 +328,17 @@ class WindowedApp final : public platform::FrameHandler {
       return false;
     }
 
-    if (!dev_->bundle_changed()) return true;
+    DevCheck checked = dev_poll(*dev_, *runtime_, sizes_);
 
-    auto fresh = std::make_unique<tree::Document>(sizes_.op_words, sizes_.string_bytes);
-
-    switch (runtime_->reload(*fresh)) {
-      case ReloadStatus::kRetry:
-        // Not accepted: the next wake looks again.
-        break;
-      case ReloadStatus::kKept:
-        dev_->accept();
-        break;
-      case ReloadStatus::kReloaded:
-        dev_->accept();
-        adopt(window, std::move(fresh));
-        break;
-    }
+    if (checked.poll == DevPoll::kReloaded) adopt(window, std::move(checked.fresh));
 
     return true;
   }
 
   /** The reloaded app draws on `fresh`: the old document goes, and so does what was made for it. */
   void adopt(platform::Window& window, std::unique_ptr<tree::Document> fresh) {
+    std::unique_ptr<tree::Document> old = std::move(owned_document_);
+
     owned_document_ = std::move(fresh);
     document_ = owned_document_.get();
     // The text engine's lines and atlas were made for the old tree's nodes.
@@ -358,6 +348,7 @@ class WindowedApp final : public platform::FrameHandler {
     reloaded_ = true;
     reload_unpresented_ = true;
     ++reloads_;
+    retire_document(std::move(old));
     window.invalidate();
   }
 

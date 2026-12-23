@@ -51,6 +51,12 @@ class FrameSink {
   virtual ~FrameSink() = default;
 
   virtual Outcome snap(const std::filesystem::path& path) = 0;
+  /**
+   * What the frame renderer's kept state points at, for --drive's `state`: "none" before any
+   * frame, "current" when it is the app's document, "detached" after a reload until the next frame,
+   * "stale" when it is another document (a reload left it behind).
+   */
+  virtual std::string paint_state() const { return "none"; }
   /** Draws the frame as a capture and hashes the pixels read back (never a window). */
   virtual std::expected<SnapReply, std::string> pixels(const SnapRequest& request) = 0;
 };

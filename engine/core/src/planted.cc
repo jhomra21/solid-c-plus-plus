@@ -53,6 +53,12 @@ std::expected<void, std::string> check_environment() {
       kOverdueAtNow,
       kNowOffByOne,
       kIdleEntersJs,
+      kReloadKeepsPaintDocument,
+      kReloadKeepsOldTimers,
+      kReloadCountsOldTimers,
+      kFailedReloadDropsTree,
+      kReloadKeepsRouter,
+      kReloadRunsOldBundle,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

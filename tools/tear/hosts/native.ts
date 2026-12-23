@@ -78,7 +78,7 @@ export type DriveStep = {
 };
 
 /** A reply line: what every reply has, and the fields of a `state` reply. */
-export type Reply = Partial<Omit<State, "type">> & { readonly type: string; readonly message?: string; readonly ok?: boolean; readonly text?: string; readonly level?: string };
+export type Reply = Partial<Omit<State, "type">> & { readonly type: string; readonly message?: string; readonly ok?: boolean; readonly status?: string; readonly bundleBytes?: number; /** A reload reply: what the frame renderer keeps: none (no frame yet), current (the app's document), detached (after a reload, until the next frame) or stale (another document: a reload left it behind). */ readonly paint?: string; readonly text?: string; readonly level?: string };
 
 export type NativeHost = {
   readonly backend: Backend;
@@ -136,12 +136,13 @@ function childEnvironment(extra: Readonly<Record<string, string>>) {
   return environment;
 }
 
-function launchScript(specJson: string, bundle: string): string {
-  return `globalThis.scxLaunch = { spec: JSON.parse(${JSON.stringify(specJson)}) };\n${bundle}`;
+/** The script a child runs: the spec (and the name of the app, when it has one) in front of the bundle. */
+export function launchScript(specJson: string, bundle: string, app?: string): string {
+  return `globalThis.scxLaunch = { spec: JSON.parse(${JSON.stringify(specJson)})${app === undefined ? "" : `, app: ${JSON.stringify(app)}`} };\n${bundle}`;
 }
 
 /** How a child is started: the size of the viewport, the scale, and extra environment (the checking modes of the pixel rules). */
-export type Options = { readonly size?: { readonly width: number; readonly height: number }; readonly scale?: number; readonly opWords?: number; readonly env?: Readonly<Record<string, string>> };
+export type Options = { readonly size?: { readonly width: number; readonly height: number }; readonly scale?: number; readonly opWords?: number; readonly env?: Readonly<Record<string, string>>; /** The name the app logs under (`scxLaunch.app`). */ readonly app?: string; /** --dev: the child watches its bundle file and a `reload-check` step reloads it. */ readonly dev?: boolean };
 
 class Child implements NativeHost {
   readonly backend: Backend;
@@ -214,7 +215,7 @@ class Child implements NativeHost {
       // SAFETY: --drive prints one JSON object per line (engine/scx/src/drive.cc, the script machine's step lines).
       const parsed = JSON.parse(line) as Reply;
 
-      if (["step", "state", "error", "snap", "hit"].includes(parsed.type)) return parsed;
+      if (["step", "state", "error", "snap", "hit", "reload"].includes(parsed.type)) return parsed;
 
 
     }
@@ -313,8 +314,8 @@ export async function openNativeJson(backend: Backend, bundle: string, specJson:
   const script = join(directory, "app.js");
   const size = options.size ?? VIEWPORT;
 
-  writeFileSync(script, launchScript(specJson, bundle));
-  const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536)];
+  writeFileSync(script, launchScript(specJson, bundle, options.app));
+  const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536), ...(options.dev === true ? ["--dev"] : [])];
   const host = new Child(backend, directory, args, options.env ?? {});
 
   try {

@@ -7,6 +7,7 @@
 #include <iterator>
 #include <sstream>
 
+#include "scx/core/planted.h"
 #include "scx/core/startup_trace.h"
 #include "scx/js/backend.h"
 #include "scx/js/runtime_layer.h"
@@ -145,6 +146,12 @@ bool JsApp::run_bundle(std::string& error, bool& clean) {
   }
 
   startup::mark("js_bundle_read");
+
+  if (planted::active(planted::kReloadRunsOldBundle)) {
+    if (first_source_.empty()) first_source_ = *source;
+    source = first_source_;
+  }
+
   clean = session_->load(*source, options_.bundle.filename().string());
 
   return true;
@@ -200,10 +207,21 @@ JsApp::Reload JsApp::reload(tree::Document& fresh) {
     return Reload::kKept;
   }
 
+  call_errors_ = 0;
+
+  if (planted::active(planted::kReloadKeepsOldTimers)) {
+    zombie_session_ = std::move(old_session);
+    zombie_runtime_ = std::move(old_runtime);
+
+    return Reload::kReloaded;
+  }
+
+  if (planted::active(planted::kReloadCountsOldTimers))
+    carried_timers_ += old_session->pending_timers();
+
   // The session holds timers and records that point into the runtime: it goes first.
   old_session.reset();
   old_runtime.reset();
-  call_errors_ = 0;
 
   return Reload::kReloaded;
 }
@@ -270,12 +288,16 @@ tree::ApplyResult JsApp::pump() {
 void JsApp::frame(Millis now) {
   if (const auto due = session_->next_timer(); due && *due <= now) session_->run_timers(now);
 
+  if (zombie_session_) zombie_session_->run_timers(now);
+
   session_->pump_if_wanted();
   print_reports();
 }
 
 std::expected<void, std::string> JsApp::advance_virtual(VirtualClock& clock, Millis target) {
   const auto advanced = session_->advance_virtual(clock, target);
+
+  if (zombie_session_) std::ignore = zombie_session_->advance_virtual(clock, target);
 
   print_reports();
 

@@ -58,6 +58,10 @@ class RetainedPaint {
   /** The full compare of the last check() (the incremental result when the check is off). */
   const PixelRect& full_damage() const { return full_damage_; }
 
+  /** The document the last paint() or keep() worked on; null before the first frame and after
+   * detach(). */
+  const Document* document() const { return document_; }
+
   /** Whether a frame is kept, so the next compare() measures against it. */
   bool kept() const { return has_previous_; }
 
