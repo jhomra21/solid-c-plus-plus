@@ -247,6 +247,35 @@ How the setup can go wrong, and the check for each:
 | `tree-equals-fresh` | `reload-runs-old-bundle`: a reload runs the last good bundle's text, not the file's | C++ (`js_app.cc`) |
 
 The list is the plan; the results section says which plant each part really uses if one had to change.
+## T5: deletion proofs, pins, nightly
+
+Written before the code (D-18). This part of T5 deletes nothing: it proves which rows the generated rules cover, so the owner can accept a list of deletions (D-63 Q4). Rows 1 to 4 are the design's table (plans/tear-adoption-design.md, section 8, T5); rows 5 to 22 are what else can fail. The name in brackets is the title of the case, assertion, workflow step or file section that proves the row.
+
+| # | How the setup can go wrong | Check |
+| --- | --- | --- |
+| 1 | A row is deleted and nothing covers it. [rule-names-checked] | `tools/e2e/failure-list.test.ts` accepts `rule:<name>` in place of a case name for a failure-list row and fails when no tear test asserts that name (a `propTest` title or a model assertion name); a case with a wrong name proves it fails. No existing row is switched to it in this part. `plans/tear-replaced-tests.md` has one line per row. |
+| 2 | A found failure is fixed and never pinned. [pins-run-every-commit] | CI runs `tools/tear/pins` on every commit, as part of the `rules` job (pins are `.example`s of their rule) and in the WebAssembly job; a pin with an unknown rule or a stale spec fails. This file says how a failure becomes a pin (section "Pinning a failure"). |
+| 3 | The nightly run fails unseen. [nightly-visible] | `.github/workflows/tear-nightly.yml` runs on a schedule and on manual dispatch, on `windows-latest` and `ubuntu-latest`, fails the job on any tear failure, and uploads `.tear-failures`, `artifacts/tear` (tokens, printed apps) on failure. The Mac nightly is a local command, documented here. |
+| 4 | A red commit is luck, not the diff. [seeds] | Per commit: seed 1 and fixed counts (unchanged). Nightly: the dated seed, printed at the start of the log and in the uploaded files. |
+| 5 | A rule that reads a different symptom is called a replacement. [both-fail] | A row is `can go` only when the old test fails on the plant and the named tear rule fails on the same plant; one without the other is `keep`. |
+| 6 | The plant is not a bug of the row's kind (an unrelated plant that happens to break both). [plant-is-row-kind] | Each proof names the plant and says why it is that row's fault class; a plant reused from an earlier milestone is reused only when it truly is; the old test's failure message is quoted and must be about the row's own symptom. |
+| 7 | The row no longer exists or means something else (the design predates T1 to T4). [row-is-current] | Each row is read in the test file at this commit, with its line; a missing or changed row is reported as such. |
+| 8 | The tear rule runs on fewer backends than the old row (native V8, JavaScriptCore, WebAssembly, the C++ API, a real window). [backends-compared] | The table says on which backends the old row and the rule run; fewer backends is `keep`, with what would be lost. |
+| 9 | The rule never generates the row's situation (a buffer of 64 words, a lone surrogate, a handler that destroys itself). [situation-generated] | The proof shows the plant's failure was reached by the generator, not by an example; if the generator cannot reach the situation, the row is `keep` or the generator is strengthened (small) and the change is listed. |
+| 10 | The rule catches the plant once by luck, not in the per-commit run count. [per-commit-count] | The tear result is the per-commit run (seed 1, the commit's case or run count), with its replay token, replayed once; a rule that needs more than the per-commit count is `unclear` or `keep`. |
+| 11 | The old test is run on a build without the plant. [old-test-planted] | The old test runs with the same `SCX_PLANT_BUG` and a debug build that has `SCX_PLANTED_BUGS` (C++), or the same preload (TypeScript); its failing case names are recorded, and a run without the plant passes. |
+| 12 | A new plant lands in a release build, or adds state to a production type. [plants-debug-only] | C++ plants use `SCX_PLANTED_BUGS` (debug and asan presets only; `tools/lint/build-flags.test.ts`); a plant keeps no copy, flag or field in a production type in a build without the option (the T4 review found a bundle copy kept in every build); `wasm-release` and `web:build` are built after the change. |
+| 13 | A plant is a lint suppression, a weaker assertion or a looser budget in disguise. [no-weakening] | No existing test, assertion or budget is edited; `git diff origin/master -- tools/e2e` shows only `failure-list.test.ts`. |
+| 14 | A rule is blind to something and nobody says. [blind-listed] | Each proof that shows a rule missing a plant lists it in `plans/tear-replaced-tests.md`; a small fix to a generator or rule is made with its own plant and listed. |
+| 15 | The nightly workflow never ran, because scheduled workflows only run from the default branch. [nightly-ran] | A temporary `push` trigger on `ci/tear-t5` runs it once; the run id, duration and result are reported; the trigger is removed before the final commit. |
+| 16 | A nightly job comes near GitHub's 6 hour limit, or one failure hides the other OS. [nightly-limits] | `fail-fast: false`; `timeout-minutes` set on every job; jobs are split by part (rules, models, plants) when a measured run is above 2 hours. |
+| 17 | The nightly workflow uses an action by tag, or a setup that differs from ci.yml. [nightly-pinned] | Every action is pinned by SHA (the same SHAs as `ci.yml`) and the setup is `.github/actions/setup-native` (the ubuntu job installs what `ci.yml`'s wasm job installs). |
+| 18 | The Mac nightly is forgotten because CI does not run it. [mac-local] | This file documents the command (`bun run test:tear:nightly` on the Mac, with a native debug, JavaScriptCore and wasm-release build) and where its output goes. |
+| 19 | A tear job's steps go over the 240 s budget. [tear-step-budget] | Nothing is added to a per-commit tear step; the CI times of each job's tear steps are reported; Windows `rules` (231 s) and macOS `rules` (about 235 s) get no new step. |
+| 20 | The three timing rows fail on slow hosted macOS runners and the answer is a looser budget. [timing-options] | Budgets of `[idle-no-js]`, `[no-dev-no-cost]` and `[timer-wakes-loop]` are not changed; `plans/tear-replaced-tests.md` lists options (count JS entries or wakes, not CPU percent) with a recommendation, and the parent decides. |
+| 21 | The AGENTS.md wording names scripts or rules that do not exist. [agents-wording] | Each script and path in the paragraph is one that `package.json` and this folder have, checked by reading them. |
+| 22 | Failure files or artifacts are committed. [no-artifacts-staged] | `git status` and `git diff --cached --name-only` are read before each commit; `artifacts/` and `.tear-failures/` are in `.gitignore`. |
+
 ## Layout
 
 | Path | What it holds |
