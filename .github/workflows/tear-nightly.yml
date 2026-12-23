@@ -1,0 +1,84 @@
+name: tear-nightly
+
+# The long tear run (D-63 Q8): every rule at 1,000 cases, every model at 2,000 runs, the printed apps and every plant, with a seed that is
+# the date (YYYYMMDD, UTC), printed at the start of each job. It fails the job on any failure, and uploads the failing replay tokens and
+# printed apps (.tear-failures, artifacts/tear). The Mac run is local: `bun run test:tear:nightly` on the Mac (tools/tear/README.md).
+# A scheduled workflow runs only from the default branch; `workflow_dispatch` runs it by hand.
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [ci/tear-t5]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tear-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LLVM_VERSION: 23.1.7
+  CMAKE_VERSION: 4.4.4
+
+jobs:
+  nightly:
+    name: nightly (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-native
+
+      - name: Install ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Cache dependency downloads
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/win-debug/scx-downloads
+          key: deps-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
+
+      - name: Cache emsdk and WebAssembly downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/wasm-release/scx-downloads
+            build/emsdk
+          key: tear-wasm-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
+
+      # Windows has the native debug build (the rules that read scx-app and scx-gen, and the plants compiled into it); ubuntu has the
+      # WebAssembly module only, as in ci.yml, and its native rules and plants are reported as skipped.
+      - name: Build native (debug)
+        if: runner.os == 'Windows'
+        run: |
+          bun run configure
+          bun run build
+
+      - name: Build the WebAssembly module and site
+        run: |
+          bun run configure wasm-release
+          bun run build wasm-release
+          bun run web:build
+
+      - name: tear nightly (dated seed)
+        run: bun run test:tear:nightly
+
+      - name: Upload tear failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tear-nightly-${{ runner.os }}
+          path: |
+            .tear-failures
+            artifacts/tear
+          if-no-files-found: ignore
