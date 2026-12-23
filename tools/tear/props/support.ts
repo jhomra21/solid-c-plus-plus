@@ -16,6 +16,7 @@ import type { Gen } from "@anomaly/tear/pbt";
  */
 
 export const SEED = 1n;
+
 /**
  * The time one rule may take. The nightly profile runs 1,000 cases a rule, and the pixel rule takes about 235 ms a snapshot on the
  * software adapter of a hosted Windows runner (the first nightly run stopped at 900 s with "scx-app ended (code null)": the kill of
