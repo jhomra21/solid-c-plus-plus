@@ -430,14 +430,47 @@ Each list was written before the code it is about (D-18).
 
 ### Timing rows (D-65: counts everywhere, time only outside CI)
 
-The rows are `[idle-no-js]` and `[timer-wakes-loop]` (`tools/e2e/timers.test.ts`) and `[no-dev-no-cost]` (`tools/e2e/dev.test.ts`). The window's exit line, `{"type":"stats"}`, gains `wakes` (returns from the OS wait), `deadlines` (turns on which a deadline had passed) and `jsEntries`.
+The rows are `[idle-no-js]` and `[timer-wakes-loop]` (`tools/e2e/timers.test.ts`) and `[no-dev-no-cost]` (`tools/e2e/dev.test.ts`). The window's exit line, `{"type":"stats"}`, gains `wakes` (returns from the OS wait), `timedWakes` (waits that ran to their limit), `deadlines` (turns on which a deadline had passed) and `jsEntries`.
 
 | # | How it can go wrong | Check |
 | --- | --- | --- |
-| C1 | An idle loop spins or polls and only the CPU limit would see it, which CI no longer checks. [wakes-bounded] | The wakes of a 12 s run are at most a few more than those of a 2 s run of the same app, on every machine. |
+| C1 | An idle loop spins or polls and only the CPU limit would see it, which CI no longer checks. [wakes-bounded] | A wait that runs to its limit ends at a deadline, so `timedWakes` is never above `deadlines`, on every machine. |
 | C2 | An idle app enters JS or draws. [idle-counts] | The 2 s and the 12 s run have the same `jsEntries` and `deadlines`; frames differ only by frames an OS resize or expose asked for. |
-| C3 | A timer wakes the loop more often than it has to, or not at all. [timer-counts] | `[timer-wakes-loop]` bounds `wakes` and `deadlines` and requires both timers to have fired and drawn. |
+| C3 | A timer wakes the loop more often than it has to, or not at all. [timer-counts] | `[timer-wakes-loop]` holds `deadlines` to 2 or 3, `timedWakes` to at most `deadlines`, and requires both timers to have fired and drawn. |
 | C4 | The count rows cannot fail. [count-can-fail] | A temporary 100 ms poll in the window loop, and a temporary extra JS entry, each make the rows fail; the change is removed. |
 | C5 | A limit is weakened, or is not checked anywhere. [limits-local] | The CPU and time limits keep their values and are asserted when `CI` is not `true`; in CI the measured values are printed. |
-| C6 | The counter costs something in a release build. [counter-cost] | It is one increment per OS wait and one per passed deadline, on a path that has just made a system call; nothing is added per frame. |
-| C7 | The mouse moves over the window, or the OS sends it messages, and the counts differ. [noise] | Bounds leave room for a few messages and are far below what a poll or a spin gives (10 per second and up). |
+| C6 | The counter costs something in a release build. [counter-cost] | Two clock reads and two increments per OS wait, on a path that has just made a system call; nothing is added per frame. |
+| C7 | The mouse moves over the window, or other programs send it messages, and the counts differ. [noise] | `wakes` is printed and not gated. Seen: 24 wakes with the rest of the suite running, against 5 to 8 alone, which failed a first version of the row (limit 16). |
+
+### The browser harness stall (E), listed before the code
+
+`[memory-growth]` in `tools/e2e/wasm.test.ts` stalled twice inside a full `bun run test:e2e` and passed alone. Ways a page can fail to get ready, each with what the failure report must show:
+
+| # | Way it can fail | What the report shows |
+|---|---|---|
+| S1 | A file of the page is asked for and never answered, or fails. | Requests with no end, and failed requests with their error. |
+| S2 | The page script throws, or logs an error, before it sets `scxReady`. | Page exceptions and console lines. |
+| S3 | The navigation never commits, so the wait runs in `about:blank`. | The URL, `readyState`, the navigations seen and the `Page.navigate` reply. |
+| S4 | The renderer crashes. | The crash event. |
+| S5 | A call gets no reply (the browser or the tab hangs). | The call, how long it has waited, whether the browser process is alive. |
+| S6 | The harness drives a browser it did not start, because the port was already taken. Seen: `launch()` on a taken port returned the other browser and said nothing. | Fixed at the cause: the browser picks a free port and the harness reads it from the profile it made. |
+| S7 | Browsers left by an earlier file or run take memory, the GPU or the ports. | Every `scx-browser` process on the machine, with its port. |
+| S8 | An extension the browser ships with cancels a request of the page. This is what the stall was (below). | The failed request with its error. |
+
+`bun test` runs the files of `tools/e2e` one after another in one process, so no two files run at the same time. Another run on the same machine (another checkout) can.
+Proof that the rows can fail (Windows, win-debug, each change removed after). A 100 ms limit on the OS wait in `run_loop.cc`, which never goes through `deadline()`: 15 timed wakes for a limit of 3 in `[timer-wakes-loop]`, 106 for 2 deadlines in `[idle-no-js]`, 107 for 1 in `[no-dev-no-cost]`. An extra 5 s timer in the two idle apps: `JS entries 7 then 11` and `3 then 7`.
+
+The CPU limit of `[idle-no-js]` (under 2% of a core over the extra 10 s) is as it was, and it is noisy on this machine as it was: CPU time of one run read 188 to 438 ms, and one of about 20 runs was over the limit.
+
+### What the stall was (E)
+
+Helium ships uBlock Origin as a component extension. It starts in every fresh profile, holds the network while it loads its lists (`vAPI.net.suspendDepth` 1 or 2, with one restart of its background page, until about 2 s after launch) and cancels requests. A tab opened then could lose `main.js` (`net::ERR_ABORTED`): the page was complete, `scxReady` was never set, and nothing else was pending. `[memory-growth]` is the second test to open a tab in the shared browser, so it was the one that stalled. The 240 s form of the stall was the same wait before `Cdp.ready()` had a working 60 s limit (an inference: that run left no report).
+
+| Seen (Windows, Helium 0.23.4.1) | Stalled |
+| --- | --- |
+| Before, fresh browser, second tab at once | 3 of 8 browsers |
+| Tabs opened 5 s after launch | 0 of 32 tabs |
+| `--disable-component-extensions-with-background-pages` | 1 of 160 tabs, uBlock still running: the switch does not remove it |
+| `launch()` turns the extension off on `chrome://extensions` | 0 of 160 tabs headed, 0 of 40 headless |
+
+Writing the profile's `Preferences` does not turn it off either. The fix is in `launch()` (`tools/web/browser.ts`): the harness turns every extension off before it returns the browser. No test is retried and no limit is longer. The report that found it stays: a page that is not ready, and any call with no reply for 90 s, print the URL and state, the requests with no end, the failed requests, the console and exceptions, and the harness browsers on the machine.

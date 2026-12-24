@@ -133,7 +133,7 @@ async function main(): Promise<number> {
 
   try {
     for (const variant of ["signals", "live"] as const) {
-      launched = await launch(browser, 9400 + reports.length);
+      launched = await launch(browser);
       reports.push(await measureVariant(`http://127.0.0.1:${server.port}`, variant, warmup, frames, launched));
       const gpu = await gpuReport(launched);
 

@@ -720,7 +720,7 @@ describe("scx dev --web", () => {
     })();
 
     await until("the dev server", () => (output.includes("scx dev: http") ? true : undefined), 60_000);
-    const launched = await launch(findBrowser(), 19_400 + (process.pid % 500));
+    const launched = await launch(findBrowser());
 
     try {
       const page = await openBlank(launched);

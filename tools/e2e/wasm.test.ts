@@ -210,22 +210,20 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
   let server: ReturnType<typeof startServer> | undefined;
   const browsers: Launched[] = [];
   let main: Launched | undefined;
-  let port = 9500;
 
   originOf = origin;
 
   async function origin(): Promise<string> {
     if (server === undefined) {
       await buildSite();
-      server = startServer(8130);
+      server = startServer(0);
     }
 
     return `http://127.0.0.1:${server.port}`;
   }
 
   async function browser(args: readonly string[] = []): Promise<Launched> {
-    port += 1;
-    const launched = await launch(findBrowser(), port, args);
+    const launched = await launch(findBrowser(), args);
 
     browsers.push(launched);
 
