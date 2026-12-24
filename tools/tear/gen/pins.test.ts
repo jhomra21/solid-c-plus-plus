@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 /**
  * [pins-run-every-commit] (T5 row 2): a pin is a file in tools/tear/pins that a rule runs as an `.example`, so it runs wherever the rule
- * runs: `test:props` is a step of the tear `rules` job on Windows and macOS and of the ubuntu wasm job in .github/workflows/ci.yml. A pin
- * that no rule imports would be a file that checks nothing, so this fails when one is not imported by a file of tools/tear/props or
- * tools/tear/models.
+ * runs: the tear `rules` and `pictures` jobs of .github/workflows/native.yml (Windows from ci.yml, macOS from macos.yml) run the two
+ * halves of `test:props`, and the ubuntu wasm job of ci.yml runs it whole. A pin that no rule imports would be a file that checks
+ * nothing, so this fails when one is not imported by a file of tools/tear/props or tools/tear/models.
  */
 
 const PINS = join("tools", "tear", "pins");
@@ -25,10 +25,13 @@ describe("pins", () => {
   });
 
   test("the CI jobs that run the rules run the property tests, which import the pins", () => {
-    const workflow = readFileSync(join(".github", "workflows", "ci.yml"), "utf8");
-    const steps = workflow.split("run: bun run test:props").length - 1;
+    const workflow = (name: string): string => readFileSync(join(".github", "workflows", name), "utf8");
+    const runs = (name: string, script: string): number => workflow(name).split(`run: bun run ${script}\n`).length - 1;
 
-    // The tear `rules` job (one step for both OSes) and the ubuntu wasm job.
-    expect(steps).toBe(2);
+    expect(runs("native.yml", "test:props:trees")).toBe(1);
+    expect(runs("native.yml", "test:props:pictures")).toBe(1);
+    expect(runs("ci.yml", "test:props")).toBe(1);
+
+    for (const caller of ["ci.yml", "macos.yml"]) expect(workflow(caller)).toContain("uses: ./.github/workflows/native.yml");
   });
 });

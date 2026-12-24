@@ -46,6 +46,7 @@ const PROPS = "packages/solid/src/props.ts";
 const CALL_SITE = "tools/tear/props/call-site.prop.test.ts";
 
 const MOUNT = "tools/tear/props/mount.prop.test.ts";
+const REPLAY = "tools/tear/props/replay.prop.test.ts";
 const EDITS = "tools/tear/props/edits.prop.test.ts";
 const PIXELS = "tools/tear/props/pixels.prop.test.ts";
 const LAYOUT = "tools/tear/props/layout.prop.test.ts";
@@ -104,7 +105,7 @@ export const PLANTS: readonly Plant[] = [
   {
     name: "second-run-differs",
     rule: "replays-exactly",
-    test: MOUNT,
+    test: REPLAY,
     file: PROPS,
     find: "return f32Bits(numberOf(info, value));",
     replace: "return f32Bits(numberOf(info, value) + ((globalThis.__plantCalls = (globalThis.__plantCalls ?? 0) + 1) % 2));",

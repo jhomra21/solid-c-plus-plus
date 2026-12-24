@@ -474,3 +474,17 @@ Helium ships uBlock Origin as a component extension. It starts in every fresh pr
 | `launch()` turns the extension off on `chrome://extensions` | 0 of 160 tabs headed, 0 of 40 headless |
 
 Writing the profile's `Preferences` does not turn it off either. The fix is in `launch()` (`tools/web/browser.ts`): the harness turns every extension off before it returns the browser. No test is retried and no limit is longer. The report that found it stays: a page that is not ready, and any call with no reply for 90 s, print the URL and state, the requests with no end, the failed requests, the console and exceptions, and the harness browsers on the machine.
+
+### macOS on a schedule and two property jobs (C), listed before the code
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| M1 | The schedule tests the same commit again and again. [sha-gate] | A small ubuntu job skips the macOS jobs when the last successful run of `macos.yml` on master was at this SHA. |
+| M2 | A commit whose run failed, or never got a runner, is never tried again. [retry-next-tick] | Only a successful run counts, so the next tick runs it. |
+| M3 | A person asks for a run and the gate skips it. [dispatch-runs] | `workflow_dispatch` always runs. |
+| M4 | The gate cannot read the runs and skips. [gate-fails-open] | No answer counts as "not tested". |
+| M5 | The next tick cancels a run that is still going. [no-cancel] | `cancel-in-progress: false`. |
+| M6 | The gate can do more than read. [least-permissions] | `actions: read` and `contents: read`, nothing else. |
+| M7 | macOS and Windows run different steps as one is edited. [one-step-list] | Both call `native.yml` with the OS as input. |
+| M8 | Splitting the property tests drops a rule file. [shards-cover] | One job runs the named picture files, the other every other `.prop.test.ts`, so a new file cannot fall between; `gen/pins.test.ts` asserts both steps are in `native.yml`. |
+| M9 | A split shortens a job by running less. [same-cases] | Cases, rules and the 240 s limit are unchanged; a rule moved to its own file is moved whole. |

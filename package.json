@@ -21,6 +21,8 @@
     "test:tear:plant": "bun tools/tear/run.ts plant",
     "test:tear:nightly": "bun tools/tear/run.ts nightly",
     "test:props": "bun tools/tear/run.ts props",
+    "test:props:trees": "bun tools/tear/run.ts props-trees",
+    "test:props:pictures": "bun tools/tear/run.ts props-pictures",
     "test:e2e": "bun test tools/e2e",
     "test:asan": "bun tools/build/asan.ts",
     "scx": "bun packages/cli/src/main.ts",
