@@ -404,3 +404,40 @@ Measured on Windows 11 (V8 only; JavaScriptCore runs on the Mac and is not measu
 - **Step times in that run:** Windows `models` 89 s, `rules` (generator 6 s, props 230 s), `plants` 179 s (all 41 plants); macOS `rules` (generator 6 s, props 152 s), `plants` **326 s, over the 4-minute budget**: the six reload plants run on both engines and took about 120 s of it. The ubuntu wasm job's tear steps: generator 4 s, models 12 s (no native build, so the reload model is left out), plants 31 s, props 48 s. So the reload plants moved to their own job part, `reload-plants` (`test:tear:plant:reload`; `plants` runs `test:tear:plant:core`); the numbers of that layout follow.
 - **Second CI run (10cfccb, run 51340707208, rerun once):** green: `check` (Windows), `asan` (Windows), `wasm` (ubuntu), `tear rules`, `models`, `plants` and `reload-plants` on Windows, `tear models` and `tear reload-plants` on macOS (the JavaScriptCore fix works). **Not run:** macOS `check`, `asan`, `tear rules` and `tear plants` were cancelled twice with "not acquired by Runner of type hosted" (runner capacity, after the one rerun the brief allows); they have no result for 10cfccb. On the first run (5218842) macOS `check`, `asan`, `rules` and the six reload plants passed, and the C++ did not change between the two commits.
 - **Step times, second run:** Windows `models` 82 s, `rules` 7 s + 224 s (props), `plants` (core) 160 s, `reload-plants` 85 s; macOS `models` 67 s, `reload-plants` 138 s (V8 and JavaScriptCore); ubuntu wasm job: generator 3 s, models 11 s, plants 25 s, props 41 s. The macOS `plants` (core) step has no time for this layout; it was 326 s with all 41 plants in one step (the six reload ones took about 120 s of that), so I expect it near its earlier 206 s, which is not measured. Windows `rules` is the closest to the 240 s budget (231 s with the generator step; props alone took 151 to 174 s in earlier runs).
+
+## T5 part 2: replay, moved pixels, timing rows, scheduled macOS, the browser stall
+
+Each list was written before the code it is about (D-18).
+
+### Replay (the same seed gives the same token)
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| R1 | A run of tear starts from the counterexample an earlier run saved in `.tear-failures/`, shrinks it further and prints another token. [fresh-store] | A token is only compared between runs with `PBT_FAILURE_DIR=none`. |
+| R2 | Two WebAssembly runs are alive at once and share `globalThis.__scx_host`, `scxLaunch` and `scxNextEdit`, so one app writes or edits through the other's globals and a case passes or fails by timing. [one-wasm-run] | `runOnWasm` queues its callers, so one run owns the globals at a time. |
+| R3 | One side of an observation throws and the failure is reported while the other sides still run; the next shrink case starts beside them. [all-sides-settle] | `observe` and `observeEdits` wait for every side to end, then throw the first error in side order (not the first in time). |
+| R4 | The fix is believed without a proof. [same-token] | `bun tools/tear/replaced/run.ts writer-id-reuse`'s plant, seed 1: five runs in a row print the same token, and the token fails the same way five times in five new processes. |
+
+### Moved pixels (D-64: 2 levels per channel, zero pixels over)
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| P1 | The cap leaks into the rules that must stay byte-exact. [cap-only-moved] | Only `compareMoved` takes a cap, `MOVED_CAP` = 2; `compare` and `compareOutside` have none, so `invisible-changes-nothing`, `disjoint-order-free`, `wrap-invariant` and the pixels outside both footprints stay exact. |
+| P2 | The cap is an average or a share of pixels. [zero-over] | A single pixel with one channel over the cap fails the rule. |
+| P3 | A failure does not say how bad it is. [delta-said] | The message has the worst channel difference, its position and the number of pixels over the cap. |
+| P4 | The cap hides the planted half-pixel move. [half-pixel-still-fails] | `translate-half-pixel` still fails `translate-invariant`, shrinks and replays in `test:tear:plant`. |
+| P5 | Pixels are read back for nothing. [readback] | A moved picture never has the hash of the picture before it, so the rule reads both as raw bytes, as before; no new snapshot or file is added. |
+
+### Timing rows (D-65: counts everywhere, time only outside CI)
+
+The rows are `[idle-no-js]` and `[timer-wakes-loop]` (`tools/e2e/timers.test.ts`) and `[no-dev-no-cost]` (`tools/e2e/dev.test.ts`). The window's exit line, `{"type":"stats"}`, gains `wakes` (returns from the OS wait), `deadlines` (turns on which a deadline had passed) and `jsEntries`.
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| C1 | An idle loop spins or polls and only the CPU limit would see it, which CI no longer checks. [wakes-bounded] | The wakes of a 12 s run are at most a few more than those of a 2 s run of the same app, on every machine. |
+| C2 | An idle app enters JS or draws. [idle-counts] | The 2 s and the 12 s run have the same `jsEntries` and `deadlines`; frames differ only by frames an OS resize or expose asked for. |
+| C3 | A timer wakes the loop more often than it has to, or not at all. [timer-counts] | `[timer-wakes-loop]` bounds `wakes` and `deadlines` and requires both timers to have fired and drawn. |
+| C4 | The count rows cannot fail. [count-can-fail] | A temporary 100 ms poll in the window loop, and a temporary extra JS entry, each make the rows fail; the change is removed. |
+| C5 | A limit is weakened, or is not checked anywhere. [limits-local] | The CPU and time limits keep their values and are asserted when `CI` is not `true`; in CI the measured values are printed. |
+| C6 | The counter costs something in a release build. [counter-cost] | It is one increment per OS wait and one per passed deadline, on a path that has just made a system call; nothing is added per frame. |
+| C7 | The mouse moves over the window, or the OS sends it messages, and the counts differ. [noise] | Bounds leave room for a few messages and are far below what a poll or a spin gives (10 per second and up). |

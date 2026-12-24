@@ -57,7 +57,24 @@ async function importScript(script: string): Promise<void> {
   }
 }
 
-export async function runOnWasm(bundle: string, spec: AppSpec): Promise<Run> {
+let queue: Promise<void> = Promise.resolve();
+
+/**
+ * One run at a time: the app under test reads `__scx_host`, `scxLaunch` and `scxNextEdit` from globalThis, so a second run that started
+ * before the first ended would write and edit through the first one's globals ([one-wasm-run]).
+ */
+export function runOnWasm(bundle: string, spec: AppSpec): Promise<Run> {
+  const run = queue.then(() => runAlone(bundle, spec));
+
+  queue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  return run;
+}
+
+async function runAlone(bundle: string, spec: AppSpec): Promise<Run> {
   const create = await sharedFactory();
   const site = resolve(SITE);
   const module = await create({ locateFile: (file: string) => join(site, file) });
