@@ -51,6 +51,13 @@ No plant of their kind was run, so the proposal is to keep all of them: reconcil
 - The timer model never makes a zero-delay re-arming interval or a huge delay; no model reads the event overflow count.
 - `edits-equal-fresh` failed for `writer-id-reuse` with a token that does not replay: a harness nondeterminism, not fixed here.
 
+## What the first nightly runs found (2026-12-23 and 2026-12-24 seeds)
+
+1. `hit-agrees-with-boxes`: a box edge at 50 plus 9.3e-10. The rule's point filter called it whole (tolerance 1e-9); the engine adds in float32. A rule bug, fixed in the filter and pinned (`pins/hit-edge-at-tiny-offset.ts`).
+2. `retained-equals-full`: "scx-app ended (code null)" after 549 cases: the 900 s limit of one rule on a hosted Windows runner (235 ms a snapshot on the software adapter). A harness limit, now one hour in the nightly profile. The token passes locally.
+3. The reload model, `press-is-the-hit`: down on a Pressable, tap elsewhere, up on the Pressable. The engine's down replaces the held press; the model kept it. A model bug, fixed in `gen/input-plan.ts` and pinned by `gen/input-plan.test.ts`.
+4. **Not fixed:** `translate-invariant`, rounded box (radius 3, clip) moved one pixel down: one pixel differs by one channel level at (22, 1) on the hosted Windows software adapter (WARP); the token passes on a real GPU. The rule compares exactly. This is the per-adapter pixel difference that D-64 puts out of scope here, so the rule is left exact and the Windows nightly stays red until the owner decides a tolerance or a per-adapter cap.
+
 ## The three timing rows on slow hosted macOS
 
 `[idle-no-js]`, `[no-dev-no-cost]` and `[timer-wakes-loop]` fail on hosted macOS runners because they measure CPU percentage or wall time on a shared, slow host. Budgets are not changed here.
