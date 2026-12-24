@@ -27,6 +27,10 @@ class FrameHandler {
    */
   virtual void on_frame(Window& window) = 0;
 
+  /** The loop's OS wait returned, for a message or a deadline. A handler counts these to see that
+   * an idle app sleeps. */
+  virtual void on_wake() {}
+
   /** When the loop must wake with no OS message, for a timer. None means it can sleep forever. */
   virtual std::optional<Clock::time_point> deadline() const { return std::nullopt; }
   /** Called once the deadline has passed. It must move or clear the deadline, or the loop spins. */

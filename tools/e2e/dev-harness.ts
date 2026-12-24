@@ -472,12 +472,4 @@ export async function post(title: string, kind: "down" | "up", x: number, y: num
   windows?.symbols.PostMessageW(window, message, kind === "down" ? 1n : 0n, BigInt(x | (y << 16)));
 }
 
-/** CPU time of a finished host in ms: what the idle check subtracts. */
-export async function cpuOf(executable: string, args: readonly string[]): Promise<number> {
-  const child = Bun.spawn([executable, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "0" } });
 
-  await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
-  const usage = child.resourceUsage();
-
-  return usage === undefined ? 0 : Number(usage.cpuTime.user + usage.cpuTime.system) / 1000;
-}

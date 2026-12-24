@@ -44,7 +44,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { bundleApp } from "../../packages/solid/bundle.ts";
-import { ensureDirectory, readDump, runExecutable, find, withoutIds } from "./examples.ts";
+import { ensureDirectory, readDump, runExecutable, find, idleCountProblems, idleRun, loopStats, TIME_GATED, withoutIds } from "./examples.ts";
 import { BACKENDS, binary, DEFAULT_BACKEND, runJs, stepOf, stepsOf } from "./js.ts";
 import type { JsLine } from "./js.ts";
 
@@ -316,12 +316,27 @@ describe("timers in an app", () => {
     const shown = frames.find((frame) => frame.t >= second);
 
     expect(run.code).toBe(0);
-    // The timer set inside the first one fires between 50 and 150 ms later, and the frame that shows its change follows at once.
-    expect(second - first).toBeGreaterThanOrEqual(45);
-    expect(second - first).toBeLessThanOrEqual(150);
+    expect(first).toBeGreaterThan(0);
+    expect(second).toBeGreaterThan(first);
     expect(shown).toBeDefined();
-    expect((shown?.t ?? Infinity) - second).toBeLessThanOrEqual(100);
+    const stats = loopStats(run.stdout);
+    const timerToFrame = (shown?.t ?? Infinity) - second;
+
+    console.log(`[timer-wakes-loop] timer to timer ${second - first} ms, timer to frame ${timerToFrame} ms, ${JSON.stringify(stats)}`);
+    // The counts, on every machine: the two timers and the exit are the only deadlines, and the loop does not poll between them.
+    // (A slow start can run the first timer inside the first frame, so it may be one deadline fewer.)
     expect(frames.length).toBeLessThanOrEqual(4);
+    expect(stats.deadlines).toBeGreaterThanOrEqual(2);
+    expect(stats.deadlines).toBeLessThanOrEqual(3);
+    expect(stats.wakes).toBeLessThanOrEqual(16);
+    expect(stats.jsEntries).toBeLessThanOrEqual(11);
+
+    // The timer set inside the first one fires between 50 and 150 ms later, and the frame that shows its change follows at once.
+    if (TIME_GATED) {
+      expect(second - first).toBeGreaterThanOrEqual(45);
+      expect(second - first).toBeLessThanOrEqual(150);
+      expect(timerToFrame).toBeLessThanOrEqual(100);
+    }
   }, TIMEOUT_MS);
 
   test("[timer-starve] an interval of 0 ms does not stop the window from drawing", async () => {
@@ -346,23 +361,21 @@ describe("timers in an app", () => {
 
     expect(increases.length).toBeLessThanOrEqual(1);
 
-    // CPU of a 12 s run minus a 2 s run, in the same process shape: what is left is 10 s of idling (the D-40 check).
-    const cpu = async (ms: number): Promise<number> => {
-      const child = Bun.spawn([binary("scx-app"), "--bundle", join(dir, "fill-timer.js"), "--size", "320x200", "--exit-after-ms", String(ms)], { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "0" } });
+    // A 12 s run against a 2 s run, in the same process shape: what is left is 10 s of idling (the D-40 check). The timer at
+    // 400 ms is in both runs, so it is in neither difference.
+    const idleFor = (ms: number) => idleRun(binary("scx-app"), ["--bundle", join(dir, "fill-timer.js"), "--size", "320x200", "--exit-after-ms", String(ms)]);
+    const short = await idleFor(2000);
+    const long = await idleFor(12_000);
+    const idle = (long.cpuMs - short.cpuMs) / 10_000;
+    const report = `2 s run: ${short.cpuMs.toFixed(0)} ms CPU ${JSON.stringify(short.stats)}\n12 s run: ${long.cpuMs.toFixed(0)} ms CPU ${JSON.stringify(long.stats)}\nidle share over the extra 10 s: ${(idle * 100).toFixed(2)} %\n`;
 
-      await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
-      const usage = child.resourceUsage();
+    writeFileSync(join(dir, "idle-cpu.txt"), report);
+    console.log(`[idle-no-js] ${report}`);
+    expect(idleCountProblems(short.stats, long.stats)).toEqual([]);
+    // The exit and the one timer.
+    expect(long.stats.deadlines).toBeLessThanOrEqual(2);
 
-      return usage === undefined ? 0 : Number(usage.cpuTime.user + usage.cpuTime.system) / 1000;
-    };
-
-    const short = await cpu(2000);
-    const long = await cpu(12_000);
-    const idle = (long - short) / 10_000;
-
-    writeFileSync(join(dir, "idle-cpu.txt"), `2 s run: ${short.toFixed(0)} ms CPU\n12 s run: ${long.toFixed(0)} ms CPU\nidle share over the extra 10 s: ${(idle * 100).toFixed(2)} %\n`);
-    // The timer at 400 ms is in both runs, so the difference is idling only.
-    expect(idle).toBeLessThan(0.02);
+    if (TIME_GATED) expect(idle).toBeLessThan(0.02);
   }, 120_000);
 
   // The dev watchdog is V8's (D-61 Q2); JavaScriptCore has none by design (D-44), so a JSC build of scx-app would loop until the

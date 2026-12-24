@@ -66,8 +66,8 @@ import { join } from "node:path";
 import { buildApp } from "../../packages/solid/bundle.ts";
 import { SITE } from "../web/build.ts";
 import { findBrowser, launch, openBlank, stop } from "../web/browser.ts";
-import { CAN_POINT, CLI, CliRun, cpuOf, freshDirectory, HostRun, killStrays, labelApp, median, pidAlive, post, privateBytes, processReport, readTrace, readVmmap, ROOT, until } from "./dev-harness.ts";
-import { comparePixels, ensureDirectory, loadPng, runExecutable } from "./examples.ts";
+import { CAN_POINT, CLI, CliRun, freshDirectory, HostRun, killStrays, labelApp, median, pidAlive, post, privateBytes, processReport, readTrace, readVmmap, ROOT, until } from "./dev-harness.ts";
+import { comparePixels, ensureDirectory, idleCountProblems, idleRun, loadPng, runExecutable, TIME_GATED } from "./examples.ts";
 import { BACKENDS, binary } from "./js.ts";
 
 import type { Target } from "./dev-harness.ts";
@@ -681,14 +681,20 @@ describe.each(MEASURED.map((target) => [target.label, target] as const))("scx de
     writeFileSync(bundle, await (await buildApp(entry, "app")).script.text());
     const host = binary("scx-app", target.backend);
     const args = (ms: number): string[] => ["--bundle", bundle, "--size", "320x200", "--exit-after-ms", String(ms)];
-    const short = await cpuOf(host, args(2000));
-    const long = await cpuOf(host, args(12_000));
-    const idle = (long - short) / 10_000;
-    const devShort = await cpuOf(host, ["--dev", ...args(2000)]);
-    const devLong = await cpuOf(host, ["--dev", ...args(12_000)]);
+    const short = await idleRun(host, args(2000));
+    const long = await idleRun(host, args(12_000));
+    const idle = (long.cpuMs - short.cpuMs) / 10_000;
+    const devShort = await idleRun(host, ["--dev", ...args(2000)]);
+    const devLong = await idleRun(host, ["--dev", ...args(12_000)]);
+    const measured = { withoutDevIdleShare: idle, withDevIdleShare: (devLong.cpuMs - devShort.cpuMs) / 10_000, short, long, devShort, devLong };
 
-    saveJson(join(ROOT, target.label, "idle-cpu.json"), { withoutDevIdleShare: idle, withDevIdleShare: (devLong - devShort) / 10_000, shortMs: short, longMs: long, devShortMs: devShort, devLongMs: devLong });
-    expect(idle).toBeLessThan(0.02);
+    saveJson(join(ROOT, target.label, "idle-cpu.json"), measured);
+    console.log(`[no-dev-no-cost] ${JSON.stringify(measured)}`);
+    // Without --dev the exit is the only deadline: nothing polls.
+    expect(idleCountProblems(short.stats, long.stats)).toEqual([]);
+    expect(long.stats.deadlines).toBe(1);
+
+    if (TIME_GATED) expect(idle).toBeLessThan(0.02);
 
     for (const flag of [["--dev-parent", "1"], ["--dev-snaps", join(directory, "snaps")]]) {
       const refused = await runExecutable("scx-app", ["--bundle", bundle, ...flag], {}, 55_000, target.backend);

@@ -33,6 +33,15 @@ void draw_before_first_poll(Window& window, FrameHandler& handler) {
   if (window.take_invalidation()) handler.on_frame(window);
 }
 
+// An invalidation already waiting must not sleep: only look at the OS queue.
+std::vector<Event> next_events(Window& window, FrameHandler& handler, bool frame) {
+  if (frame) return window.poll_events();
+  std::vector<Event> events = window.wait_events(wait_time(handler));
+  handler.on_wake();
+
+  return events;
+}
+
 }  // namespace
 
 void run(Window& window, FrameHandler& handler) {
@@ -43,9 +52,7 @@ void run(Window& window, FrameHandler& handler) {
   while (window.is_open()) {
     bool frame = window.take_invalidation();
 
-    // An invalidation already waiting must not sleep: only look at the OS queue.
-    const std::vector<Event> events =
-        frame ? window.poll_events() : window.wait_events(wait_time(handler));
+    const std::vector<Event> events = next_events(window, handler, frame);
 
     for (const Event& event : events) {
       handler.on_event(window, event);
