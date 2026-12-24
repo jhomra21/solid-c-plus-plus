@@ -71,7 +71,11 @@ export async function shotsOf(spec: AppSpec, only?: readonly number[]): Promise<
   }
 }
 
-export type Delta = { readonly maxDelta: number; readonly differing: number; readonly first: string };
+/** `differing` counts the pixels with a channel over `cap`; `maxDelta` and `worstAt` are the largest channel difference and where it is. */
+export type Delta = { readonly maxDelta: number; readonly differing: number; readonly worstAt: string; readonly cap: number };
+
+/** What moved content may differ by, per channel, with no pixel over it (D-64, Rune's `gpu_metamorphic`). Never raised to pass a run. */
+export const MOVED_CAP = 2;
 
 export type Rect = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 
@@ -88,39 +92,44 @@ function pixelDelta(a: Shot, from: number, b: Shot, to: number): number {
   return worst;
 }
 
+type Offset = { readonly dx: number; readonly dy: number; readonly cap: number };
+
+const SAME_PLACE: Offset = { dx: 0, dy: 0, cap: 0 };
+
 /**
- * What differs between two pictures at the pixels `wanted` picks (a's coordinates): the largest channel difference, the count of pixels
- * that differ, the first of them. b's pixel (x + dx, y + dy) is compared with a's (x, y); both must be in their pictures.
+ * What differs between two pictures at the pixels `wanted` picks (a's coordinates). b's pixel (x + dx, y + dy) is compared with a's
+ * (x, y); both must be in their pictures. With no offset given the comparison is byte-exact.
  */
-export function compare(a: Shot, b: Shot, dx = 0, dy = 0, wanted: (x: number, y: number) => boolean = () => true): Delta {
+export function compare(a: Shot, b: Shot, wanted: (x: number, y: number) => boolean = () => true, { dx, dy, cap }: Offset = SAME_PLACE): Delta {
   let maxDelta = 0;
   let differing = 0;
-  let first = "";
+  let worstAt = "";
 
   for (let y = Math.max(0, -dy); y < Math.min(a.height, b.height - dy); y += 1) {
     for (let x = Math.max(0, -dx); x < Math.min(a.width, b.width - dx); x += 1) {
-      const worst = wanted(x, y) ? pixelDelta(a, (y * a.width + x) * 4, b, ((y + dy) * b.width + (x + dx)) * 4) : 0;
+      const delta = wanted(x, y) ? pixelDelta(a, (y * a.width + x) * 4, b, ((y + dy) * b.width + (x + dx)) * 4) : 0;
 
-      if (worst === 0) continue;
-      differing += 1;
-      maxDelta = Math.max(maxDelta, worst);
-      first = first === "" ? "(" + String(x + dx) + ", " + String(y + dy) + ")" : first;
+      if (delta > cap) differing += 1;
+
+      if (delta <= maxDelta) continue;
+      maxDelta = delta;
+      worstAt = "(" + String(x + dx) + ", " + String(y + dy) + ")";
     }
   }
 
-  return { maxDelta, differing, first };
+  return { maxDelta, differing, worstAt, cap };
 }
 
-/** The pixels of `area` in a, against the same pixels moved by (dx, dy) in b. */
+/** The pixels of `area` in a, against the same pixels moved by (dx, dy) in b, within MOVED_CAP. */
 export function compareMoved(a: Shot, b: Shot, area: Rect, dx: number, dy: number): Delta {
-  return compare(a, b, dx, dy, (x, y) => inside(area, x, y));
+  return compare(a, b, (x, y) => inside(area, x, y), { dx, dy, cap: MOVED_CAP });
 }
 
-/** The pixels outside every one of `holes`: the same in both pictures. */
+/** The pixels outside every one of `holes`: the same bytes in both pictures. */
 export function compareOutside(a: Shot, b: Shot, holes: readonly Rect[]): Delta {
-  return compare(a, b, 0, 0, (x, y) => !holes.some((hole) => inside(hole, x, y)));
+  return compare(a, b, (x, y) => !holes.some((hole) => inside(hole, x, y)));
 }
 
 export function describeDelta(delta: Delta): string {
-  return "max channel delta " + String(delta.maxDelta) + ", " + String(delta.differing) + " pixels differ, the first at " + delta.first;
+  return "max channel delta " + String(delta.maxDelta) + " at " + delta.worstAt + ", " + String(delta.differing) + " pixels over the cap of " + String(delta.cap);
 }
