@@ -7,6 +7,9 @@ on:
     # Every 2 hours, away from the top of the hour, where scheduled runs queue longest.
     - cron: "23 */2 * * *"
   workflow_dispatch:
+  # Temporary: to get one run from this branch before it is on master. Removed in the next commit.
+  push:
+    branches: [ci/tear-t5]
 
 permissions:
   actions: read
