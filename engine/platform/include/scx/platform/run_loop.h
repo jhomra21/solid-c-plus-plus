@@ -27,9 +27,12 @@ class FrameHandler {
    */
   virtual void on_frame(Window& window) = 0;
 
-  /** The loop's OS wait returned, for a message or a deadline. A handler counts these to see that
-   * an idle app sleeps. */
-  virtual void on_wake() {}
+  /**
+   * The loop's OS wait returned. timed_out says that it ran to its limit: only the handler's own
+   * deadline() sets one, so these are the wakes the app asked for. The others are OS messages,
+   * whose number depends on what else the machine does.
+   */
+  virtual void on_wake(bool timed_out) { static_cast<void>(timed_out); }
 
   /** When the loop must wake with no OS message, for a timer. None means it can sleep forever. */
   virtual std::optional<Clock::time_point> deadline() const { return std::nullopt; }

@@ -163,8 +163,10 @@ export type LoopStats = {
   readonly frames: number;
   readonly resized: number;
   readonly exposed: number;
-  /** Returns from the OS wait, for a message or a deadline. */
+  /** Returns from the OS wait, for a message or a deadline. Not gated: other programs send windows messages. */
   readonly wakes: number;
+  /** Waits that ran to their limit, so wakes the app asked for: a timer, the exit, a poll. */
+  readonly timedWakes: number;
   /** Turns on which a deadline had passed: a timer, the dev poll, the exit. */
   readonly deadlines: number;
   readonly jsEntries: number;
@@ -190,10 +192,7 @@ export async function idleRun(executable: string, args: readonly string[]): Prom
   return { cpuMs: usage === undefined ? 0 : Number(usage.cpuTime.user + usage.cpuTime.system) / 1000, stats: loopStats(stdout) };
 }
 
-/** How many more wakes 10 more seconds of an idle window may add: room for a few OS messages, far under the 100 of a 100 ms poll. */
-export const IDLE_WAKE_SLACK = 5;
-
-/** The count rows of an idle window (D-65): a long run adds no deadline, no JS entry, no frame the OS did not ask for and hardly a wake. */
+/** The count rows of an idle window (D-65): a long run adds no deadline, no wake of the app's own, no JS entry and no frame the OS did not ask for. */
 export function idleCountProblems(short: LoopStats, long: LoopStats): readonly string[] {
   const asked = (stats: LoopStats): number => stats.resized + stats.exposed;
   const problems: string[] = [];
@@ -204,7 +203,9 @@ export function idleCountProblems(short: LoopStats, long: LoopStats): readonly s
 
   if (long.frames - short.frames > Math.max(0, asked(long) - asked(short))) problems.push(`frames ${short.frames} then ${long.frames}`);
 
-  if (long.wakes - short.wakes > IDLE_WAKE_SLACK) problems.push(`wakes ${short.wakes} then ${long.wakes}`);
+  // A wait that runs to its limit ends at a deadline, so more of them than deadlines is a poll. Windows may end a wait a little
+  // early, which leaves a deadline with none, so the two runs are not compared with each other.
+  if (long.timedWakes > long.deadlines) problems.push(`timed wakes ${long.timedWakes} for ${long.deadlines} deadlines`);
 
   return problems;
 }

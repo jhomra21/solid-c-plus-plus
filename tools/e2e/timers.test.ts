@@ -328,7 +328,8 @@ describe("timers in an app", () => {
     expect(frames.length).toBeLessThanOrEqual(4);
     expect(stats.deadlines).toBeGreaterThanOrEqual(2);
     expect(stats.deadlines).toBeLessThanOrEqual(3);
-    expect(stats.wakes).toBeLessThanOrEqual(16);
+    // A wait that runs to its limit ends at a deadline, so a wake beyond that is a poll. OS messages are not counted.
+    expect(stats.timedWakes).toBeLessThanOrEqual(stats.deadlines);
     expect(stats.jsEntries).toBeLessThanOrEqual(11);
 
     // The timer set inside the first one fires between 50 and 150 ms later, and the frame that shows its change follows at once.

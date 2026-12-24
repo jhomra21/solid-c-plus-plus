@@ -36,8 +36,10 @@ void draw_before_first_poll(Window& window, FrameHandler& handler) {
 // An invalidation already waiting must not sleep: only look at the OS queue.
 std::vector<Event> next_events(Window& window, FrameHandler& handler, bool frame) {
   if (frame) return window.poll_events();
-  std::vector<Event> events = window.wait_events(wait_time(handler));
-  handler.on_wake();
+  const auto limit = wait_time(handler);
+  const auto before = FrameHandler::Clock::now();
+  std::vector<Event> events = window.wait_events(limit);
+  handler.on_wake(limit && FrameHandler::Clock::now() - before >= *limit);
 
   return events;
 }
