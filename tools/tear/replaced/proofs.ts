@@ -82,8 +82,8 @@ export const PROOFS: readonly Proof[] = [
     guards: "a released id comes back one generation up",
     tear: { test: EDITS, rule: "edits-equal-fresh" },
     plant: patch("id-reused-same-generation", OP_WRITER, "this.free.push(makeId(idIndex(id), idGeneration(id) + 1));", "this.free.push(id);", "edits-equal-fresh", EDITS),
-    verdict: "unclear",
-    reason: "edits-equal-fresh fails (id_in_use) in the full run, but the token does not replay and the same seed gave different token lengths on two runs: a nondeterminism in the harness, to investigate before this row can go.",
+    verdict: "can go",
+    reason: "edits-equal-fresh fails (the reused id is refused; the report is the native side's scxNextEdit error) and the token replays. The first pass did not replay because two WebAssembly runs overlapped, fixed in hosts/wasm.ts and hosts/observe.ts.",
   },
   {
     id: "writer-frame-seq",

@@ -249,6 +249,8 @@ How the setup can go wrong, and the check for each:
 The list is the plan; the results section says which plant each part really uses if one had to change.
 ## T5: deletion proofs, pins, nightly
 
+Decided since: no old test is deleted (D-65), moved pixels have a cap (D-64), and the timing rows count (D-65); the last section of this file has that work.
+
 Written before the code (D-18). This part of T5 deletes nothing: it proves which rows the generated rules cover, so the owner can accept a list of deletions (D-63 Q4). Rows 1 to 4 are the design's table (plans/tear-adoption-design.md, section 8, T5); rows 5 to 22 are what else can fail. The name in brackets is the title of the case, assertion, workflow step or file section that proves the row.
 
 | # | How the setup can go wrong | Check |
@@ -294,6 +296,7 @@ Written before the code (D-18). This part of T5 deletes nothing: it proves which
 | `bun run test:tear` | `bunx --bun tear --version` (must be 0.4.0) and `bun test tools/tear/gen` |
 | `bun run test:tear:models` | `tear test` over `models/`, 50 runs, seed 1, side by side; the reload model is left out of a machine with no native build |
 | `bun run test:props` | `bun test tools/tear/props`: every rule, 100 cases each, seed 1 |
+| `bun run test:props:pictures`, `test:props:trees` | The same in two halves, for CI: the files that read pictures (`pixels`, `metamorphic`), and every other file |
 | `bun run test:tear:plant` | Each plant: the rule fails with its own name and a token, the token fails the same way, and passes without the plant. A test with no plant fails the script. Output goes to `artifacts/tear/t0/`. |
 | `bun run test:tear:nightly` | The rules with `PBT_PROFILE=nightly` (1,000 cases) and the date as the seed |
 
@@ -312,7 +315,7 @@ A failure a generated test finds is fixed at its cause, and the fixing commit ad
 3. A model failure: keep the token in the commit message and the printed pair in the pin file's comment; replay it once with `bunx --bun tear test <model> --test <id> --replay <token>` before the fix (it must fail) and after it (it must pass).
 4. Fix the cause, then run the rule: it must pass with the pin in, and fail with the fix reverted.
 
-Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which import the pins, in the `rules` part of the CI `tear` job (Windows and macOS) and in the ubuntu `wasm` job. `gen/pins.test.ts` fails when a pin file is not imported by any rule, so a pin cannot sit unused.
+Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which import the pins, in the `rules` and `pictures` parts of the CI `tear` job (`native.yml`: Windows on every commit, macOS on a schedule) and in the ubuntu `wasm` job. `gen/pins.test.ts` fails when a pin file is not imported by any rule, so a pin cannot sit unused.
 
 ## The nightly run
 

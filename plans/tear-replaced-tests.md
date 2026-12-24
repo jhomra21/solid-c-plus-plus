@@ -2,11 +2,11 @@
 
 Evidence: `bun tools/tear/replaced/run.ts [id ...]` plants the bug (a TypeScript source patch written for the run and put back, or a C++ plant compiled into the debug build, chosen with `SCX_PLANT_BUG`), runs the old rows and the per-commit tear rule (seed 1, 100 cases or 50 runs), then a clean baseline, then replays the token. Raw results: `artifacts/tear/t5/replaced/<id>.json` (not committed). Plants are in `tools/tear/replaced/proofs.ts` (TypeScript) and `engine/core/include/scx/core/planted.h` (C++, debug and asan builds only; `SCX_PLANT_PROOF=1` lets the preload skip names that only the proofs know). None runs in a per-commit step.
 
-No test was deleted or weakened by this change. A verdict is a proposal for the owner. Rule: both the old row and the tear rule must fail with the same kind of symptom, on every backend the old row ran on; otherwise keep.
+No test was deleted or weakened by this change. The owner decided (D-65): no old test is deleted, the "can go" rows included, and tear is to be taught the bugs it missed. A verdict here records what was proven, nothing more. Rule: both the old row and the tear rule must fail with the same kind of symptom, on every backend the old row ran on; otherwise keep.
 
 ## Totals
 
-25 proofs run: **4 can go**, **16 keep** (the tear rule is blind or checks less), **5 unclear** (the plant was not caught by the old row, or the token does not replay). Test time saved if the 4 "can go" rows were deleted: a few seconds of old-test time per run (the clean runs of those rows take under 2 s in total; the dev row's process ran 30 s only with the plant, while it waited for a reload that never came). The real value of deleting is little time; it is fewer places to keep in step.
+25 proofs run: **5 can go**, **16 keep** (the tear rule is blind or checks less), **4 unclear** (the plant was not caught by the old row). Test time saved if the 4 "can go" rows were deleted: a few seconds of old-test time per run (the clean runs of those rows take under 2 s in total; the dev row's process ran 30 s only with the plant, while it waited for a reload that never came). The real value of deleting is little time; it is fewer places to keep in step.
 
 ## Table
 
@@ -32,7 +32,7 @@ Old = the old row(s) with the plant; Tear = the per-commit rule with the plant.
 | writer-dead-node | dead-node-check-removed | FAIL (1) | pass (blind) | keep | Tear exit 0: the generator never reinserts a removed node. |
 | writer-float-bits | float-low-bit-flipped | FAIL (1) | FAIL scx-app ended (code null) while a step was waiting: scx-gen: C:\Users\ `************************…` (no replay) | keep | Old row fails; tear only fails through backends-agree-cpp with a different symptom (scx-gen refused the spec). Every mount backend shares one writer, so valid-never-fails/backends-agree cannot see a flipped bit. Lost: float bit-exactness. |
 | writer-frame-seq | frame-seq-jumps-by-two | FAIL (1) | pass (blind) | keep | Tear exit 0: the decoder only needs a rising number, so no rule sees a jump by two. |
-| writer-id-reuse | id-reused-same-generation | FAIL (1) | FAIL edits-equal-fresh: wasm: the engine refused a batch: id_in_use op 5 (c `************************…` (no replay) | unclear | edits-equal-fresh fails (id_in_use) in the full run, but the token does not replay and the same seed gave different token lengths on two runs: a nondeterminism in the harness, to investigate before this row can go. |
+| writer-id-reuse | id-reused-same-generation | FAIL (1) | FAIL edits-equal-fresh: the reused id is refused (replays) | can go | The first pass did not replay: two WebAssembly runs could be alive at once and share the page globals, so a case passed or failed by timing. Fixed in the harness. The shrunk failure is now reported as the native side's `scxNextEdit reported an error`, not as the rule's own "the engine refused a batch" text. |
 | writer-overflow | oversized-op-flushes-first | FAIL (1) | pass (blind) | keep | Tear exit 0: the generator never makes an op that cannot fit. |
 | writer-prop-kind | color-written-as-u32 | FAIL (1) | FAIL valid-writes-apply: fill = "#000000" (style entry): the engine refused `************************…` (replays) | can go | The wrong op for a prop is refused by the decoder: valid-writes-apply fails (prop_type_mismatch) and replays. |
 | writer-utf8-surrogate | lone-high-surrogate-as-question-mark | FAIL (1) | FAIL backends-agree-cpp: gen: its tree differs from native-v8's (ids and em `************************…` (replays) | keep | Mount rules exit 0; only backends-agree-cpp fails (tree differs from the C++ builder), at the whole-tree level, not the byte. Replay not verified for this symptom. |
@@ -49,17 +49,17 @@ No plant of their kind was run, so the proposal is to keep all of them: reconcil
 - The generator never overflows the op buffer, never throws a bad edit (cycle, anchor, dead node), and never repeats a retained-frame change large enough for the damage rows above.
 - `retained-equals-full` at 100 cases does not reach parent opacity, radius-under-clip or bounds changes.
 - The timer model never makes a zero-delay re-arming interval or a huge delay; no model reads the event overflow count.
-- `edits-equal-fresh` failed for `writer-id-reuse` with a token that does not replay: a harness nondeterminism, not fixed here.
+- Fixed since: the `writer-id-reuse` token did not replay because WebAssembly runs overlapped. Now five runs in a row with seed 1 and `PBT_FAILURE_DIR=none` print the same token, and it fails the same way in five new processes.
 
 ## What the first nightly runs found (2026-12-23 and 2026-12-24 seeds)
 
 1. `hit-agrees-with-boxes`: a box edge at 50 plus 9.3e-10. The rule's point filter called it whole (tolerance 1e-9); the engine adds in float32. A rule bug, fixed in the filter and pinned (`pins/hit-edge-at-tiny-offset.ts`).
 2. `retained-equals-full`: "scx-app ended (code null)" after 549 cases: the 900 s limit of one rule on a hosted Windows runner (235 ms a snapshot on the software adapter). A harness limit, now one hour in the nightly profile. The token passes locally.
 3. The reload model, `press-is-the-hit`: down on a Pressable, tap elsewhere, up on the Pressable. The engine's down replaces the held press; the model kept it. A model bug, fixed in `gen/input-plan.ts` and pinned by `gen/input-plan.test.ts`.
-4. **Not fixed:** `translate-invariant`, rounded box (radius 3, clip) moved one pixel down: one pixel differs by one channel level at (22, 1) on the hosted Windows software adapter (WARP); the token passes on a real GPU. The rule compares exactly. This is the per-adapter pixel difference that D-64 puts out of scope here, so the rule is left exact and the Windows nightly stays red until the owner decides a tolerance or a per-adapter cap.
+4. `translate-invariant`, rounded box (radius 3, clip) moved one pixel down: one pixel differs by one channel level at (22, 1) on the hosted Windows software adapter (WARP); the token passes on a real GPU. Decided and done (D-64): moved content may differ by 2 levels per channel with no pixel over that. The rules that move nothing stay byte-exact.
 
 ## The three timing rows on slow hosted macOS
 
-`[idle-no-js]`, `[no-dev-no-cost]` and `[timer-wakes-loop]` fail on hosted macOS runners because they measure CPU percentage or wall time on a shared, slow host. Budgets are not changed here.
+`[idle-no-js]`, `[no-dev-no-cost]` and `[timer-wakes-loop]` failed on hosted macOS runners because they measured CPU percentage or wall time on a shared, slow host.
 
-Options: (1) count JS entries and wakeups, not CPU percent, as Rune counts instructions: the engine already reports JS entries (`[drive-js-entries]`), so `[idle-no-js]` can assert zero entries and `[timer-wakes-loop]` can assert the number of wakes and frames of a fixed run; (2) keep the CPU row as a local, non-CI check; (3) a looser budget on hosted macOS only (not recommended, it hides regressions). **Recommendation: option 1**, with the CPU percentage kept as a report, not a gate. Not implemented; it changes the rows, so it needs the owner's accept.
+Decided and done (D-65): in CI they check counts (wakes the app asked for, deadlines, JS entries, frames). The CPU and time limits keep their values and are checked outside CI. See `tools/tear/README.md`, "Timing rows". macOS CI now runs on a schedule (`.github/workflows/macos.yml`).
