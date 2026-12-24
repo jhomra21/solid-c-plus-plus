@@ -491,3 +491,15 @@ Writing the profile's `Preferences` does not turn it off either. The fix is in `
 | M7 | macOS and Windows run different steps as one is edited. [one-step-list] | Both call `native.yml` with the OS as input. |
 | M8 | Splitting the property tests drops a rule file. [shards-cover] | One job runs the named picture files, the other every other `.prop.test.ts`, so a new file cannot fall between; `gen/pins.test.ts` asserts both steps are in `native.yml`. |
 | M9 | A split shortens a job by running less. [same-cases] | Cases, rules and the 240 s limit are unchanged; a rule moved to its own file is moved whole. |
+
+Measured on [the first run of `macos.yml`](https://github.com/jhomra21/solid-c-plus-plus/actions/runs/51508973283) (from this branch, by a temporary push trigger) and [the `ci` run of the same commit](https://github.com/jhomra21/solid-c-plus-plus/actions/runs/51508973273): every job of both passed. Three macOS jobs were not acquired by a runner the first time (0 steps) and passed on one rerun.
+
+| Tear steps of a job | Windows | macOS |
+| --- | --- | --- |
+| `rules` (CLI and generator, then the property files with no picture) | 173 s | 152 s |
+| `pictures` | 63 s | 47 s |
+| `plants` | 110 s | 159 s |
+| `reload-plants` | 91 s | 138 s |
+| `models` | 54 s | 106 s |
+
+Before the split the Windows `rules` tear steps were 124 to 239 s against the 240 s limit. The gate script, run in bash with each event: a schedule at the tested commit skips; a new commit, a manual dispatch and a failed query run.
