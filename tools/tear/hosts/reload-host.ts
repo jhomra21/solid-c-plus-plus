@@ -76,6 +76,8 @@ export class ReloadRig {
   private snapped = false;
   private lastMtime: number;
   private reloadedAt = 0;
+  /** Console lines read before the reload that worked: the old app's, which the running app is not judged by. */
+  private oldOther = 0;
 
   private constructor(backend: Backend, source: string, specA: InputSpec, specB: InputSpec, app: Native) {
     this.backend = backend;
@@ -167,13 +169,16 @@ export class ReloadRig {
     }
 
     await this.write(kind, bytes);
-    this.reloadedAt = (await this.app.view()).log.length;
+    const read = await this.app.view();
+
+    this.reloadedAt = read.log.length;
     const reply = await this.app.host.step({ step: "reload-check" });
     const after = await this.probe(this.app);
     const status = reply.status ?? "none";
     const base = { kind, status, bundleBytes: reply.bundleBytes ?? -1, wroteBytes: Buffer.byteLength(bytes), before, after, paint: reply.paint ?? "none", heldAtReload: held, timersAtReload: before.state.timers, snapBefore };
 
     if (status === "reloaded") {
+      this.oldOther = read.other.length;
       this.record = { ...base, ...(await this.afterReload()) };
 
       return;
@@ -218,7 +223,7 @@ export class ReloadRig {
 
   async seen(): Promise<Seen> {
     const all = await this.app.view();
-    const view: View = { ...all, log: all.log.filter((line) => line.app === this.phase) };
+    const view: View = { ...all, log: all.log.filter((line) => line.app === this.phase), other: all.other.slice(this.oldOther) };
     const twin = this.twin === undefined ? null : { view: await this.twin.view(), probe: await this.probe(this.twin) };
 
     return { phase: this.phase, view, probe: await this.probe(this.app), twin, record: this.record };

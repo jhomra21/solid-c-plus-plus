@@ -169,6 +169,8 @@ Written before the code (D-18). Model tests, not properties, because what can be
 | 22 | A TypeScript plant does not reach the model process, so the plant run passes. [plant-reaches-model] | `models/bunfig.toml` preloads `plants/preload.ts`, which throws when a plant's patch matches no text; the plant run requires the failure's name and a token. |
 | 23 | A plant is not found in the per-commit run count, and a plant that is found by luck once is not a proof. [plants-t3] | Each rule has a plant (TypeScript or C++); the plant run uses the same 50 runs and seed 1 as the commit, requires the rule's own assertion name, a `tpbt1_` token that fails the same way, and that the token passes without the plant; a plant that needs more runs is `nightly` with the reason, and is proven by the nightly run. |
 | 24 | The two models and the existing tear steps push a commit over 4 minutes per OS. [budget-t3] | `run.ts` prints the time of each model; the numbers are in the results below, with a proposal if over. |
+| 25 | A model run fails with `describe (id 1): host timed out after 10s`, and nothing says how far the host got (seen once on Windows CI, cause unknown). [describe-says-where] | The host that answers `describe` prints one line to stderr when its code starts and one when the model and its imports have loaded (`hosts/describe-note.ts`); tear shows them under `host output` when it fails. No line: the process did not get to run code. One line: it was still importing. The limit is tear's and stays. |
+| 26 | The work before `describe` grows and nobody notices. [describe-is-imports] | `describe` only imports the model file. Babel, the largest import, is loaded when a bundle is first built (`packages/solid/bundle.ts`), which is after `describe`. |
 
 ### Rules and what proves each (T3)
 
@@ -234,6 +236,7 @@ How the setup can go wrong, and the check for each:
 | 24 | The model leaves the 240 s limit per tear step of a CI job. [budget-t4] | The model runs 50 runs per commit (and 2,000 nightly); `run.ts` prints its time; the macOS `rules` part is already near the limit, so the model runs in its own part (`models`) of the `tear` job. |
 | 25 | The fresh twin and the reloaded process both have the bug (a bug shared by both is never seen). [each-side-alone] | The parts `paint-detached`, `no-old-callbacks`, `failed-keeps-a` and the error count read the reloaded process alone; only `tree-equals-fresh`, `counts-equal-fresh` and `events-equal-fresh` compare. |
 | 26 | A real product bug is found and only noted. [found-is-pinned] | It is fixed at its cause and pinned in `tools/tear/pins/` (the printed pair and the token); a fix that would change a decision or a documented behaviour stops the milestone and is reported. |
+| 27 | The extra console errors of A are counted against B: a handler error that `events.ts` wrote to the console stays in the session's list, while B's log and the host's error count start empty, so `throw-once` blames a reload that did nothing wrong (nightly seed 20261227, two throws in one dispatch and then a reload). [errors-of-the-running-app] | A reload that worked drops the console lines read before it (the marker call before the reload check ends them, on the same pipe). A line A writes during or after the reload still counts. `pins/old-app-error-after-reload.ts` holds the shrunk case. |
 
 ### Planted bugs of T4 (before the code)
 
@@ -314,6 +317,8 @@ A failure a generated test finds is fixed at its cause, and the fixing commit ad
 2. A property failure: put the shrunk spec in `tools/tear/pins/<what-it-was>.ts` as an exported constant (the shape of `pins/destroyed-child-keeps-size.ts`: a comment saying what broke and where it was fixed), import it in the rule's file and pass it as an example (`over(..., [PIN])` in `props/support.ts`, which calls `.example([pin])`), as `props/edits.prop.test.ts` does. A call-site value that failed goes in as an inline `.example(...)` of `call-site.prop.test.ts`.
 3. A model failure: keep the token in the commit message and the printed pair in the pin file's comment; replay it once with `bunx --bun tear test <model> --test <id> --replay <token>` before the fix (it must fail) and after it (it must pass).
 4. Fix the cause, then run the rule: it must pass with the pin in, and fail with the fix reverted.
+
+A model takes no examples, so a reload failure that needs to run on every commit goes in `props/reload-pins.prop.test.ts`: the pin file holds the shrunk pair, and the test runs its actions on the reload rig and checks them with the model's own rules.
 
 Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which import the pins, in the `rules` and `pictures` parts of the CI `tear` job (`native.yml`: Windows on every commit, macOS on a schedule) and in the ubuntu `wasm` job. `gen/pins.test.ts` fails when a pin file is not imported by any rule, so a pin cannot sit unused.
 
