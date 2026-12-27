@@ -255,6 +255,12 @@ class WindowedApp final : public platform::FrameHandler {
     count_frame(window);
   }
 
+  void on_wake(bool timed_out) override {
+    ++wakes_;
+
+    if (timed_out) ++timed_wakes_;
+  }
+
   std::optional<Clock::time_point> deadline() const override {
     std::optional<Clock::time_point> earliest = exit_at_;
 
@@ -272,6 +278,8 @@ class WindowedApp final : public platform::FrameHandler {
   }
 
   void on_deadline(platform::Window& window) override {
+    ++deadlines_;
+
     if (!poll_dev(window)) return;
 
     if (const auto timer = runtime_->next_timer(); timer && *timer <= clock_.now()) {
@@ -289,10 +297,13 @@ class WindowedApp final : public platform::FrameHandler {
 
     if (!exit_at_ || *exit_at_ > Clock::now()) return;
     exit_at_.reset();
-    std::cout << std::format(R"({{"type":"stats","frames":{},"resized":{},"exposed":{}}})",
-                             frames_drawn_, resizes_, exposes_)
-              << '\n'
-              << std::flush;
+    std::cout
+        << std::format(
+               R"({{"type":"stats","frames":{},"resized":{},"exposed":{},"wakes":{},"timedWakes":{},"deadlines":{},"jsEntries":{}}})",
+               frames_drawn_, resizes_, exposes_, wakes_, timed_wakes_, deadlines_,
+               config_.js ? runtime_->js_entries() : 0)
+        << '\n'
+        << std::flush;
     window.request_close();
   }
 
@@ -577,6 +588,9 @@ class WindowedApp final : public platform::FrameHandler {
   std::uint32_t frames_drawn_ = 0;
   std::uint32_t resizes_ = 0;
   std::uint32_t exposes_ = 0;
+  std::uint64_t wakes_ = 0;
+  std::uint64_t timed_wakes_ = 0;
+  std::uint64_t deadlines_ = 0;
   bool first_traced_ = false;
   bool resized_ = false;
   bool exposed_ = false;

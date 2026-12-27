@@ -4,6 +4,7 @@
 #include <format>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 
 namespace scx::tree {
 
@@ -82,7 +83,7 @@ bool EventBuffer::push(const EventRecord& record) {
   std::uint32_t& write = nth(words_, kEventHeaderWriteCursor);
 
   if (write + kEventRecordWords > words_.size()) {
-    ++nth(words_, kEventHeaderDropped);
+    if (!planted::active(planted::kEventOverflowUncounted)) ++nth(words_, kEventHeaderDropped);
 
     return false;
   }

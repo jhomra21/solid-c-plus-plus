@@ -176,7 +176,8 @@ function planTap(ctx: Ctx, at: Point, burst: number, edge: boolean): Plan {
   if (overlaps(ctx, at)) cover.push("tap:overlap");
   const step: Step = { step: "pointer", action: "tap", x: at.x, y: at.y };
 
-  return { steps: [burst > 1 ? { ...step, burst } : step], last: { ...ctx.base, presses, cover } };
+  // A tap is a down and an up: its down replaces the press that was held (engine/tree/src/pointer_router.cc), so nothing is held after it.
+  return { steps: [burst > 1 ? { ...step, burst } : step], last: { ...ctx.base, presses, cover }, held: null };
 }
 
 function planDown(ctx: Ctx, action: Extract<Act, { op: "down" }>): Plan {

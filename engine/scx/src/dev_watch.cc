@@ -16,6 +16,8 @@
 #include <ctime>
 #endif
 
+#include "scx/core/planted.h"
+
 namespace scx::detail {
 
 namespace {
@@ -100,7 +102,13 @@ DevWatch::~DevWatch() {
 bool DevWatch::bundle_changed() {
   const std::optional<FileStamp> now = stamp_of(bundle_);
 
+  if (!now && planted::active(planted::kMissingBundleReloads)) return true;
+
   if (!now || now == accepted_) return false;
+
+  if (accepted_ && now->size == accepted_->size && planted::active(planted::kStampIgnoresMtime))
+    return false;
+
   seen_ = now;
 
   return true;

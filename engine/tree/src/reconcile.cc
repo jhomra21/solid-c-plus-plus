@@ -69,7 +69,10 @@ void collect_handlers(const Mounted& mounted,
 }
 
 bool same_identity(const Mounted& old, const Element& next) {
-  return old.type == next.type() && old.key == next.key();
+  const bool same_type =
+      old.type == next.type() || planted::active(planted::kReconcileTypeChangeKept);
+
+  return same_type && old.key == next.key();
 }
 
 /** One update's work: the ops it wrote, and the ids it took and freed. */
@@ -190,7 +193,8 @@ class Pass {
       writer_->listen(mounted.id, mounted.pressable ? kEventPress : 0);
     }
 
-    if (mounted.text_id != 0 && mounted.content != old.content) {
+    if (mounted.text_id != 0 && mounted.content != old.content &&
+        !planted::active(planted::kReconcileTextNotUpdated)) {
       writer_->set_text(mounted.text_id, mounted.content);
     }
 
@@ -211,6 +215,8 @@ class Pass {
       const std::vector<Mounted>& old,
       const std::unordered_map<std::string_view, std::size_t>& by_key, const Element& child,
       std::size_t at) {
+    if (child.key() && planted::active(planted::kReconcileKeyedRecreates)) return std::nullopt;
+
     if (child.key()) {
       const auto hit = by_key.find(*child.key());
 

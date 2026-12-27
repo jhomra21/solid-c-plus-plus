@@ -52,7 +52,10 @@ Millis delay_of(const Value* value) {
 
   if (!number || std::isnan(*number) || *number <= 0) return 0;
 
-  if (*number >= static_cast<double>(kMaxTimerDelayMs)) return kMaxTimerDelayMs;
+  if (*number >= static_cast<double>(kMaxTimerDelayMs) &&
+      !planted::active(planted::kTimerHugeDelayUnclamped)) {
+    return kMaxTimerDelayMs;
+  }
 
   return static_cast<Millis>(std::trunc(*number));
 }
@@ -112,10 +115,9 @@ struct Timers::State {
     if (number && std::isfinite(*number)) {
       const auto id = static_cast<std::int64_t>(std::trunc(*number));
 
-      const bool keeps_intervals = planted::active(planted::kClearIntervalIgnored);
-
-      std::erase_if(timers, [id, keeps_intervals](const Timer& timer) {
-        return timer.id == id && !(keeps_intervals && timer.interval);
+      std::erase_if(timers, [id](const Timer& timer) {
+        return timer.id == id &&
+               !(planted::active(planted::kClearIntervalIgnored) && timer.interval);
       });
     }
 
@@ -220,7 +222,10 @@ void Timers::clear() { state_->timers.clear(); }
 
 std::size_t Timers::run_due(Millis now, const Invoke& invoke) {
   State& state = *state_;
-  const std::uint64_t limit = state.next_seq;
+
+  const std::uint64_t limit =
+      planted::active(planted::kTimerStarvesFrame) ? UINT64_MAX : state.next_seq;
+
   std::size_t ran = 0;
 
   while (!state.disposed) {

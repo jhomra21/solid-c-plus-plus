@@ -233,7 +233,7 @@ void Tree::mark_paint(std::uint32_t index, PaintMark mark) {
 
   if (held == 0) {
     if (paint_marked_.size() >= kMaxPaintMarks) {
-      paint_all_ = true;
+      paint_all_ = !planted::active(planted::kMarkCapDropsMarks);
 
       return;
     }
@@ -245,6 +245,8 @@ void Tree::mark_paint(std::uint32_t index, PaintMark mark) {
 }
 
 void Tree::mark_text_parent(std::uint32_t index) {
+  if (planted::active(planted::kTextNodeSwapUnmarked)) return;
+
   const Node& target = *nth(slots_, index).node;
 
   if (target.is_text_node && target.parent != 0) mark_paint(target.parent, PaintMark::kSelf);
@@ -337,7 +339,11 @@ void Tree::destroy(std::uint32_t index) {
 namespace {
 
 PaintMark mark_of(PropId prop) {
-  return paint_inherits(prop) ? PaintMark::kSubtree : PaintMark::kSelf;
+  const bool unmarked =
+      (prop == PropId::kOpacity && planted::active(planted::kOpacityParentUnmarked)) ||
+      (prop == PropId::kRadius && planted::active(planted::kRadiusClipUnmarked));
+
+  return paint_inherits(prop) && !unmarked ? PaintMark::kSubtree : PaintMark::kSelf;
 }
 
 }  // namespace
@@ -355,7 +361,8 @@ void Tree::insert(std::uint32_t parent, std::uint32_t child, std::uint32_t befor
   target.children.insert(position, child);
   edit(child).parent = parent;
   mark_dirty(parent);
-  mark_paint(child, PaintMark::kSubtree);
+
+  if (!planted::active(planted::kInsertUnmarked)) mark_paint(child, PaintMark::kSubtree);
   mark_text_parent(child);
 }
 
@@ -391,7 +398,8 @@ void Tree::set_bits(std::uint32_t index, PropId prop, std::uint32_t bits) {
 
   if (reaches(prop)) {
     refresh_paint_flags(index);
-    invalidate_bounds(index);
+
+    if (!planted::active(planted::kBoundsNotInvalidated)) invalidate_bounds(index);
   }
 }
 
@@ -453,7 +461,8 @@ void Tree::set_rect(std::uint32_t index, const Rect& rect) {
   }
 
   target.rect = rect;
-  mark_paint(index, PaintMark::kSubtree);
+
+  if (!planted::active(planted::kLayoutShiftUnmarked)) mark_paint(index, PaintMark::kSubtree);
   invalidate_bounds(index);
 }
 

@@ -1,8 +1,9 @@
 /**
  * Rules: [translate-invariant], [wrap-invariant], [invisible-changes-nothing] and [disjoint-order-free] (D-63, T2, added scope after
  * Rune's renderer tests): the engine against itself, with no oracle. The failure list is the "metamorphic" table of tools/tear/README.md,
- * written before this file's code. Every picture is a cold snapshot of the one process the case runs in, compared byte for byte; a
- * failure says the largest channel difference and the count of pixels that differ, never an average.
+ * written before this file's code. Every picture is a cold snapshot of the one process the case runs in, compared byte for byte,
+ * except the moved pixels of translate-invariant (MOVED_CAP, D-64). A failure says the largest channel difference, where it is and
+ * the count of pixels over the cap, never an average.
  *
  * The scenes are built here from a few generated numbers (a clipped, filled box with a nested box and a Text, put by absolute
  * position), not drawn from the app generator: these rules need to know where a footprint is, which a random tree does not say.
@@ -98,7 +99,7 @@ const STATIC: Box = { w: 60, h: 40, fill: 3, letter: "O", radius: 4, inner: true
 
 /**
  * A subtree moved by a whole number of logical pixels (a position offset, or a translate on its root) is the same pixels moved by that
- * amount, and nothing else changes. The scene keeps the box in the left 190 pixels and a static box in the right part, so the two
+ * amount, within MOVED_CAP per channel and no pixel over it (D-64), and nothing else changes. The scene keeps the box in the left 190 pixels and a static box in the right part, so the two
  * footprints and the static box never meet.
  */
 propTest(

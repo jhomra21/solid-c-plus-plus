@@ -17,6 +17,7 @@ import { appGen } from "../gen/app.ts";
 import { boxesOf, modelHit } from "../gen/boxes.ts";
 import type { Box, Dumped } from "../gen/boxes.ts";
 import { SCHEMA_TABLES } from "../gen/tables.ts";
+import { HIT_EDGE_AT_TINY_OFFSET } from "../pins/hit-edge-at-tiny-offset.ts";
 import { genAppBundle } from "../hosts/bundle.ts";
 import { killStrays, openNative } from "../hosts/native.ts";
 import { assertShares, failure, NATIVE_HERE, over, SEED, tallyOf, TIMEOUT_MS } from "./support.ts";
@@ -31,7 +32,7 @@ function modelId(root: Dumped, x: number, y: number): number | undefined {
 
 /** The pixels to try: the whole pixel at each edge of every box and the one inside it, the ones a box's edge puts a hit on one side of. A point next to an edge that is not a whole number is left out: the sums differ in the last bit. */
 function pointsOf(boxes: readonly Box[]): readonly (readonly [number, number])[] {
-  const whole = (value: number): boolean => Math.abs(value - Math.round(value)) < 1e-9;
+  const whole = (value: number): boolean => value === Math.round(value);
   const near = (value: number): boolean => boxes.some((box) => [box.left, box.right, box.top, box.bottom].some((edge) => !whole(edge) && Math.abs(edge - value) < 1e-3));
   const points = new Map<string, readonly [number, number]>();
 
@@ -89,7 +90,7 @@ propTest(
     } finally {
       await host.close();
     }
-  }, () => [], null),
+  }, () => [], null, [HIT_EDGE_AT_TINY_OFFSET]),
 );
 
 afterAll(() => {

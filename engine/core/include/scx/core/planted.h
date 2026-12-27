@@ -44,6 +44,24 @@ inline constexpr std::string_view kFailedReloadDropsTree = "failed-reload-drops-
 inline constexpr std::string_view kReloadKeepsRouter = "reload-keeps-router";
 inline constexpr std::string_view kReloadRunsOldBundle = "reload-runs-old-bundle";
 
+// Tear T5: planted bugs of the deletion proofs (plans/tear-replaced-tests.md). Each is of the kind
+// a failure-list row of an old test guards; none is run by the per-commit tear steps.
+inline constexpr std::string_view kReconcileTextNotUpdated = "reconcile-text-not-updated";
+inline constexpr std::string_view kReconcileKeyedRecreates = "reconcile-keyed-recreates";
+inline constexpr std::string_view kReconcileTypeChangeKept = "reconcile-type-change-kept";
+inline constexpr std::string_view kOpacityParentUnmarked = "opacity-parent-unmarked";
+inline constexpr std::string_view kRadiusClipUnmarked = "radius-clip-unmarked";
+inline constexpr std::string_view kLayoutShiftUnmarked = "layout-shift-unmarked";
+inline constexpr std::string_view kInsertUnmarked = "insert-unmarked";
+inline constexpr std::string_view kTextNodeSwapUnmarked = "text-node-swap-unmarked";
+inline constexpr std::string_view kMarkCapDropsMarks = "mark-cap-drops-marks";
+inline constexpr std::string_view kBoundsNotInvalidated = "bounds-not-invalidated";
+inline constexpr std::string_view kEventOverflowUncounted = "event-overflow-uncounted";
+inline constexpr std::string_view kTimerStarvesFrame = "timer-starves-frame";
+inline constexpr std::string_view kTimerHugeDelayUnclamped = "timer-huge-delay-unclamped";
+inline constexpr std::string_view kStampIgnoresMtime = "stamp-ignores-mtime";
+inline constexpr std::string_view kMissingBundleReloads = "missing-bundle-reloads";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

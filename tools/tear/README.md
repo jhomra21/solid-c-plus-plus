@@ -247,6 +247,37 @@ How the setup can go wrong, and the check for each:
 | `tree-equals-fresh` | `reload-runs-old-bundle`: a reload runs the last good bundle's text, not the file's | C++ (`js_app.cc`) |
 
 The list is the plan; the results section says which plant each part really uses if one had to change.
+## T5: deletion proofs, pins, nightly
+
+Decided since: no old test is deleted (D-65), moved pixels have a cap (D-64), and the timing rows count (D-65); the last section of this file has that work.
+
+Written before the code (D-18). This part of T5 deletes nothing: it proves which rows the generated rules cover, so the owner can accept a list of deletions (D-63 Q4). Rows 1 to 4 are the design's table (plans/tear-adoption-design.md, section 8, T5); rows 5 to 22 are what else can fail. The name in brackets is the title of the case, assertion, workflow step or file section that proves the row.
+
+| # | How the setup can go wrong | Check |
+| --- | --- | --- |
+| 1 | A row is deleted and nothing covers it. [rule-names-checked] | `tools/e2e/failure-list.test.ts` accepts `rule:<name>` in place of a case name for a failure-list row and fails when no tear test asserts that name (a `propTest` title or a model assertion name); a case with a wrong name proves it fails. No existing row is switched to it in this part. `plans/tear-replaced-tests.md` has one line per row. |
+| 2 | A found failure is fixed and never pinned. [pins-run-every-commit] | CI runs `tools/tear/pins` on every commit, as part of the `rules` job (pins are `.example`s of their rule) and in the WebAssembly job; a pin with an unknown rule or a stale spec fails. This file says how a failure becomes a pin (section "Pinning a failure"). |
+| 3 | The nightly run fails unseen. [nightly-visible] | `.github/workflows/tear-nightly.yml` runs on a schedule and on manual dispatch, on `windows-latest` and `ubuntu-latest`, fails the job on any tear failure, and uploads `.tear-failures`, `artifacts/tear` (tokens, printed apps) on failure. The Mac nightly is a local command, documented here. |
+| 4 | A red commit is luck, not the diff. [seeds] | Per commit: seed 1 and fixed counts (unchanged). Nightly: the dated seed, printed at the start of the log and in the uploaded files. |
+| 5 | A rule that reads a different symptom is called a replacement. [both-fail] | A row is `can go` only when the old test fails on the plant and the named tear rule fails on the same plant; one without the other is `keep`. |
+| 6 | The plant is not a bug of the row's kind (an unrelated plant that happens to break both). [plant-is-row-kind] | Each proof names the plant and says why it is that row's fault class; a plant reused from an earlier milestone is reused only when it truly is; the old test's failure message is quoted and must be about the row's own symptom. |
+| 7 | The row no longer exists or means something else (the design predates T1 to T4). [row-is-current] | Each row is read in the test file at this commit, with its line; a missing or changed row is reported as such. |
+| 8 | The tear rule runs on fewer backends than the old row (native V8, JavaScriptCore, WebAssembly, the C++ API, a real window). [backends-compared] | The table says on which backends the old row and the rule run; fewer backends is `keep`, with what would be lost. |
+| 9 | The rule never generates the row's situation (a buffer of 64 words, a lone surrogate, a handler that destroys itself). [situation-generated] | The proof shows the plant's failure was reached by the generator, not by an example; if the generator cannot reach the situation, the row is `keep` or the generator is strengthened (small) and the change is listed. |
+| 10 | The rule catches the plant once by luck, not in the per-commit run count. [per-commit-count] | The tear result is the per-commit run (seed 1, the commit's case or run count), with its replay token, replayed once; a rule that needs more than the per-commit count is `unclear` or `keep`. |
+| 11 | The old test is run on a build without the plant. [old-test-planted] | The old test runs with the same `SCX_PLANT_BUG` and a debug build that has `SCX_PLANTED_BUGS` (C++), or the same preload (TypeScript); its failing case names are recorded, and a run without the plant passes. |
+| 12 | A new plant lands in a release build, or adds state to a production type. [plants-debug-only] | C++ plants use `SCX_PLANTED_BUGS` (debug and asan presets only; `tools/lint/build-flags.test.ts`); a plant keeps no copy, flag or field in a production type in a build without the option (the T4 review found a bundle copy kept in every build); `wasm-release` and `web:build` are built after the change. |
+| 13 | A plant is a lint suppression, a weaker assertion or a looser budget in disguise. [no-weakening] | No existing test, assertion or budget is edited; `git diff origin/master -- tools/e2e` shows only `failure-list.test.ts`. |
+| 14 | A rule is blind to something and nobody says. [blind-listed] | Each proof that shows a rule missing a plant lists it in `plans/tear-replaced-tests.md`; a small fix to a generator or rule is made with its own plant and listed. |
+| 15 | The nightly workflow never ran, because scheduled workflows only run from the default branch. [nightly-ran] | A temporary `push` trigger on `ci/tear-t5` runs it once; the run id, duration and result are reported; the trigger is removed before the final commit. |
+| 16 | A nightly job comes near GitHub's 6 hour limit, or one failure hides the other OS. [nightly-limits] | `fail-fast: false`; `timeout-minutes` set on every job; jobs are split by part (rules, models, plants) when a measured run is above 2 hours. |
+| 17 | The nightly workflow uses an action by tag, or a setup that differs from ci.yml. [nightly-pinned] | Every action is pinned by SHA (the same SHAs as `ci.yml`) and the setup is `.github/actions/setup-native` (the ubuntu job installs what `ci.yml`'s wasm job installs). |
+| 18 | The Mac nightly is forgotten because CI does not run it. [mac-local] | This file documents the command (`bun run test:tear:nightly` on the Mac, with a native debug, JavaScriptCore and wasm-release build) and where its output goes. |
+| 19 | A tear job's steps go over the 240 s budget. [tear-step-budget] | Nothing is added to a per-commit tear step; the CI times of each job's tear steps are reported; Windows `rules` (231 s) and macOS `rules` (about 235 s) get no new step. |
+| 20 | The three timing rows fail on slow hosted macOS runners and the answer is a looser budget. [timing-options] | Budgets of `[idle-no-js]`, `[no-dev-no-cost]` and `[timer-wakes-loop]` are not changed; `plans/tear-replaced-tests.md` lists options (count JS entries or wakes, not CPU percent) with a recommendation, and the parent decides. |
+| 21 | The AGENTS.md wording names scripts or rules that do not exist. [agents-wording] | Each script and path in the paragraph is one that `package.json` and this folder have, checked by reading them. |
+| 22 | Failure files or artifacts are committed. [no-artifacts-staged] | `git status` and `git diff --cached --name-only` are read before each commit; `artifacts/` and `.tear-failures/` are in `.gitignore`. |
+
 ## Layout
 
 | Path | What it holds |
@@ -265,6 +296,7 @@ The list is the plan; the results section says which plant each part really uses
 | `bun run test:tear` | `bunx --bun tear --version` (must be 0.4.0) and `bun test tools/tear/gen` |
 | `bun run test:tear:models` | `tear test` over `models/`, 50 runs, seed 1, side by side; the reload model is left out of a machine with no native build |
 | `bun run test:props` | `bun test tools/tear/props`: every rule, 100 cases each, seed 1 |
+| `bun run test:props:pictures`, `test:props:trees` | The same in two halves, for CI: the files that read pictures (`pixels`, `metamorphic`), and every other file |
 | `bun run test:tear:plant` | Each plant: the rule fails with its own name and a token, the token fails the same way, and passes without the plant. A test with no plant fails the script. Output goes to `artifacts/tear/t0/`. |
 | `bun run test:tear:nightly` | The rules with `PBT_PROFILE=nightly` (1,000 cases) and the date as the seed |
 
@@ -273,6 +305,29 @@ To see a failure without `run.ts`: `PBT_REPLAY=<token> bun test -t '<rule>` (wit
 ## Adding to the generators
 
 A new prop, shorthand or token is covered by adding it to `schema/*.json` and running `bun run schema`: the generators read the generated tables and the coverage requirement names the new label. A new rule gets a plant in `plants/plants.ts` before it is committed.
+
+## Pinning a failure
+
+A failure a generated test finds is fixed at its cause, and the fixing commit adds its pin; a failure that is only noted is a failure that comes back. The steps:
+
+1. Take the shrunk counterexample from the failing run: the printed `app.tsx` and `script.json` (`artifacts/tear/.../printed`, or the `spec-json:` line of a property failure) and its replay token (`PBT_REPLAY=tpbt2_...` for a property, `tpbt1_...` for a model).
+2. A property failure: put the shrunk spec in `tools/tear/pins/<what-it-was>.ts` as an exported constant (the shape of `pins/destroyed-child-keeps-size.ts`: a comment saying what broke and where it was fixed), import it in the rule's file and pass it as an example (`over(..., [PIN])` in `props/support.ts`, which calls `.example([pin])`), as `props/edits.prop.test.ts` does. A call-site value that failed goes in as an inline `.example(...)` of `call-site.prop.test.ts`.
+3. A model failure: keep the token in the commit message and the printed pair in the pin file's comment; replay it once with `bunx --bun tear test <model> --test <id> --replay <token>` before the fix (it must fail) and after it (it must pass).
+4. Fix the cause, then run the rule: it must pass with the pin in, and fail with the fix reverted.
+
+Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which import the pins, in the `rules` and `pictures` parts of the CI `tear` job (`native.yml`: Windows on every commit, macOS on a schedule) and in the ubuntu `wasm` job. `gen/pins.test.ts` fails when a pin file is not imported by any rule, so a pin cannot sit unused.
+
+## The nightly run
+
+`.github/workflows/tear-nightly.yml` runs `bun run test:tear:nightly` every night (03:23 UTC) and by hand (`workflow_dispatch`), on `windows-latest` (native debug build and WebAssembly) and `ubuntu-latest` (WebAssembly only; the native rules and plants are reported as skipped). It runs every rule at 1,000 cases and every model at 2,000 runs with the date (YYYYMMDD, UTC) as the seed, the printed apps, and every plant including the nightly-only ones. It runs four stages (rules, models, printed apps, plants), each in its own process, so a failure in one does not hide the others; the run fails at the end naming each stage that failed (Windows takes about 90 minutes, Ubuntu about 14). A failure fails the job, prints the replay token and the shrunk app in the log, and uploads `.tear-failures` and `artifacts/tear` as `tear-nightly-<OS>`. A nightly failure becomes a pin by the steps above, with the seed of its date.
+
+The Mac nightly is a local run, because hosted macOS runners were unavailable more than once (D-61 M3, M4). On the Mac, with the native debug build, the JavaScriptCore build and the WebAssembly module built (`bun run configure && bun run build`, `bun run configure mac-debug-jsc && bun run build mac-debug-jsc`, `bun run configure wasm-release && bun run build wasm-release && bun run web:build`):
+
+```
+bun run test:tear:nightly
+```
+
+It prints the dated seed and every replay token; `artifacts/tear/` and `.tear-failures/` hold the files. Run it when a change touches the engine, the reload path or JavaScriptCore, and at least weekly.
 
 ## What the first rule found
 
@@ -352,3 +407,99 @@ Measured on Windows 11 (V8 only; JavaScriptCore runs on the Mac and is not measu
 - **Step times in that run:** Windows `models` 89 s, `rules` (generator 6 s, props 230 s), `plants` 179 s (all 41 plants); macOS `rules` (generator 6 s, props 152 s), `plants` **326 s, over the 4-minute budget**: the six reload plants run on both engines and took about 120 s of it. The ubuntu wasm job's tear steps: generator 4 s, models 12 s (no native build, so the reload model is left out), plants 31 s, props 48 s. So the reload plants moved to their own job part, `reload-plants` (`test:tear:plant:reload`; `plants` runs `test:tear:plant:core`); the numbers of that layout follow.
 - **Second CI run (10cfccb, run 51340707208, rerun once):** green: `check` (Windows), `asan` (Windows), `wasm` (ubuntu), `tear rules`, `models`, `plants` and `reload-plants` on Windows, `tear models` and `tear reload-plants` on macOS (the JavaScriptCore fix works). **Not run:** macOS `check`, `asan`, `tear rules` and `tear plants` were cancelled twice with "not acquired by Runner of type hosted" (runner capacity, after the one rerun the brief allows); they have no result for 10cfccb. On the first run (5218842) macOS `check`, `asan`, `rules` and the six reload plants passed, and the C++ did not change between the two commits.
 - **Step times, second run:** Windows `models` 82 s, `rules` 7 s + 224 s (props), `plants` (core) 160 s, `reload-plants` 85 s; macOS `models` 67 s, `reload-plants` 138 s (V8 and JavaScriptCore); ubuntu wasm job: generator 3 s, models 11 s, plants 25 s, props 41 s. The macOS `plants` (core) step has no time for this layout; it was 326 s with all 41 plants in one step (the six reload ones took about 120 s of that), so I expect it near its earlier 206 s, which is not measured. Windows `rules` is the closest to the 240 s budget (231 s with the generator step; props alone took 151 to 174 s in earlier runs).
+
+## T5 part 2: replay, moved pixels, timing rows, scheduled macOS, the browser stall
+
+Each list was written before the code it is about (D-18).
+
+### Replay (the same seed gives the same token)
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| R1 | A run of tear starts from the counterexample an earlier run saved in `.tear-failures/`, shrinks it further and prints another token. [fresh-store] | A token is only compared between runs with `PBT_FAILURE_DIR=none`. |
+| R2 | Two WebAssembly runs are alive at once and share `globalThis.__scx_host`, `scxLaunch` and `scxNextEdit`, so one app writes or edits through the other's globals and a case passes or fails by timing. [one-wasm-run] | `runOnWasm` queues its callers, so one run owns the globals at a time. |
+| R3 | One side of an observation throws and the failure is reported while the other sides still run; the next shrink case starts beside them. [all-sides-settle] | `observe` and `observeEdits` wait for every side to end, then throw the first error in side order (not the first in time). |
+| R4 | The fix is believed without a proof. [same-token] | `bun tools/tear/replaced/run.ts writer-id-reuse`'s plant, seed 1: five runs in a row print the same token, and the token fails the same way five times in five new processes. |
+
+### Moved pixels (D-64: 2 levels per channel, zero pixels over)
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| P1 | The cap leaks into the rules that must stay byte-exact. [cap-only-moved] | Only `compareMoved` takes a cap, `MOVED_CAP` = 2; `compare` and `compareOutside` have none, so `invisible-changes-nothing`, `disjoint-order-free`, `wrap-invariant` and the pixels outside both footprints stay exact. |
+| P2 | The cap is an average or a share of pixels. [zero-over] | A single pixel with one channel over the cap fails the rule. |
+| P3 | A failure does not say how bad it is. [delta-said] | The message has the worst channel difference, its position and the number of pixels over the cap. |
+| P4 | The cap hides the planted half-pixel move. [half-pixel-still-fails] | `translate-half-pixel` still fails `translate-invariant`, shrinks and replays in `test:tear:plant`. |
+| P5 | Pixels are read back for nothing. [readback] | A moved picture never has the hash of the picture before it, so the rule reads both as raw bytes, as before; no new snapshot or file is added. |
+
+### Timing rows (D-65: counts everywhere, time only outside CI)
+
+The rows are `[idle-no-js]` and `[timer-wakes-loop]` (`tools/e2e/timers.test.ts`) and `[no-dev-no-cost]` (`tools/e2e/dev.test.ts`). The window's exit line, `{"type":"stats"}`, gains `wakes` (returns from the OS wait), `timedWakes` (waits that ran to their limit), `deadlines` (turns on which a deadline had passed) and `jsEntries`.
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| C1 | An idle loop spins or polls and only the CPU limit would see it, which CI no longer checks. [wakes-bounded] | A wait that runs to its limit ends at a deadline, so `timedWakes` is never above `deadlines`, on every machine. |
+| C2 | An idle app enters JS or draws. [idle-counts] | The 2 s and the 12 s run have the same `jsEntries` and `deadlines`; frames differ only by frames an OS resize or expose asked for. |
+| C3 | A timer wakes the loop more often than it has to, or not at all. [timer-counts] | `[timer-wakes-loop]` holds `deadlines` to 2 or 3, `timedWakes` to at most `deadlines`, and requires both timers to have fired and drawn. |
+| C4 | The count rows cannot fail. [count-can-fail] | A temporary 100 ms poll in the window loop, and a temporary extra JS entry, each make the rows fail; the change is removed. |
+| C5 | A limit is weakened, or is not checked anywhere. [limits-local] | The CPU and time limits keep their values and are asserted when `CI` is not `true`; in CI the measured values are printed. |
+| C6 | The counter costs something in a release build. [counter-cost] | Two clock reads and two increments per OS wait, on a path that has just made a system call; nothing is added per frame. |
+| C7 | The mouse moves over the window, or other programs send it messages, and the counts differ. [noise] | `wakes` is printed and not gated. Seen: 24 wakes with the rest of the suite running, against 5 to 8 alone, which failed a first version of the row (limit 16). |
+
+### The browser harness stall (E), listed before the code
+
+`[memory-growth]` in `tools/e2e/wasm.test.ts` stalled twice inside a full `bun run test:e2e` and passed alone. Ways a page can fail to get ready, each with what the failure report must show:
+
+| # | Way it can fail | What the report shows |
+|---|---|---|
+| S1 | A file of the page is asked for and never answered, or fails. | Requests with no end, and failed requests with their error. |
+| S2 | The page script throws, or logs an error, before it sets `scxReady`. | Page exceptions and console lines. |
+| S3 | The navigation never commits, so the wait runs in `about:blank`. | The URL, `readyState`, the navigations seen and the `Page.navigate` reply. |
+| S4 | The renderer crashes. | The crash event. |
+| S5 | A call gets no reply (the browser or the tab hangs). | The call, how long it has waited, whether the browser process is alive. |
+| S6 | The harness drives a browser it did not start, because the port was already taken. Seen: `launch()` on a taken port returned the other browser and said nothing. | Fixed at the cause: the browser picks a free port and the harness reads it from the profile it made. |
+| S7 | Browsers left by an earlier file or run take memory, the GPU or the ports. | Every `scx-browser` process on the machine, with its port. |
+| S8 | An extension the browser ships with cancels a request of the page. This is what the stall was (below). | The failed request with its error. |
+
+`bun test` runs the files of `tools/e2e` one after another in one process, so no two files run at the same time. Another run on the same machine (another checkout) can.
+Proof that the rows can fail (Windows, win-debug, each change removed after). A 100 ms limit on the OS wait in `run_loop.cc`, which never goes through `deadline()`: 15 timed wakes for a limit of 3 in `[timer-wakes-loop]`, 106 for 2 deadlines in `[idle-no-js]`, 107 for 1 in `[no-dev-no-cost]`. An extra 5 s timer in the two idle apps: `JS entries 7 then 11` and `3 then 7`.
+
+The CPU limit of `[idle-no-js]` (under 2% of a core over the extra 10 s) is as it was, and it is noisy on this machine as it was: CPU time of one run read 188 to 438 ms, and one of about 20 runs was over the limit.
+
+### What the stall was (E)
+
+Helium ships uBlock Origin as a component extension. It starts in every fresh profile, holds the network while it loads its lists (`vAPI.net.suspendDepth` 1 or 2, with one restart of its background page, until about 2 s after launch) and cancels requests. A tab opened then could lose `main.js` (`net::ERR_ABORTED`): the page was complete, `scxReady` was never set, and nothing else was pending. `[memory-growth]` is the second test to open a tab in the shared browser, so it was the one that stalled. The 240 s form of the stall was the same wait before `Cdp.ready()` had a working 60 s limit (an inference: that run left no report).
+
+| Seen (Windows, Helium 0.23.4.1) | Stalled |
+| --- | --- |
+| Before, fresh browser, second tab at once | 3 of 8 browsers |
+| Tabs opened 5 s after launch | 0 of 32 tabs |
+| `--disable-component-extensions-with-background-pages` | 1 of 160 tabs, uBlock still running: the switch does not remove it |
+| `launch()` turns the extension off on `chrome://extensions` | 0 of 160 tabs headed, 0 of 40 headless |
+
+Writing the profile's `Preferences` does not turn it off either. The fix is in `launch()` (`tools/web/browser.ts`): the harness turns every extension off before it returns the browser, and stops the browser and fails when that takes more than 30 s. No test is retried and no limit is longer. The report that found it stays: a page that is not ready, and any call with no reply for 90 s, print the URL and state, the requests with no end, the failed requests, the console and exceptions, and the harness browsers on the machine.
+
+### macOS on a schedule and two property jobs (C), listed before the code
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| M1 | The schedule tests the same commit again and again. [sha-gate] | A small ubuntu job skips the macOS jobs when the last successful run of `macos.yml` on master was at this SHA. |
+| M2 | A commit whose run failed, or never got a runner, is never tried again. [retry-next-tick] | Only a successful run counts, so the next tick runs it. |
+| M3 | A person asks for a run and the gate skips it. [dispatch-runs] | `workflow_dispatch` always runs. |
+| M4 | The gate cannot read the runs and skips. [gate-fails-open] | No answer counts as "not tested". |
+| M5 | The next tick cancels a run that is still going. [no-cancel] | `cancel-in-progress: false`. |
+| M6 | The gate can do more than read. [least-permissions] | `actions: read` and `contents: read`, nothing else. |
+| M7 | macOS and Windows run different steps as one is edited. [one-step-list] | Both call `native.yml` with the OS as input. |
+| M8 | Splitting the property tests drops a rule file. [shards-cover] | One job runs the named picture files, the other every other `.prop.test.ts`, so a new file cannot fall between; `gen/pins.test.ts` asserts both steps are in `native.yml`. |
+| M9 | A split shortens a job by running less. [same-cases] | Cases, rules and the 240 s limit are unchanged; a rule moved to its own file is moved whole. |
+
+Measured on [the first run of `macos.yml`](https://github.com/jhomra21/solid-c-plus-plus/actions/runs/51508973283) (from this branch, by a temporary push trigger) and [the `ci` run of the same commit](https://github.com/jhomra21/solid-c-plus-plus/actions/runs/51508973273): every job of both passed. Three macOS jobs were not acquired by a runner the first time (0 steps) and passed on one rerun.
+
+| Tear steps of a job | Windows | macOS |
+| --- | --- | --- |
+| `rules` (CLI and generator, then the property files with no picture) | 173 s | 152 s |
+| `pictures` | 63 s | 47 s |
+| `plants` | 110 s | 159 s |
+| `reload-plants` | 91 s | 138 s |
+| `models` | 54 s | 106 s |
+
+Before the split the Windows `rules` tear steps were 124 to 239 s against the 240 s limit. The gate script, run in bash with each event: a schedule at the tested commit skips; a new commit, a manual dispatch and a failed query run.

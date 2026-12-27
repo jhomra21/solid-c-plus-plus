@@ -105,7 +105,21 @@ async function nativeSide(backendName: string, spec: AppSpec): Promise<Side> {
 export async function observe(spec: AppSpec): Promise<readonly Side[]> {
   const { native } = sidesAvailable();
 
-  return Promise.all([wasmSide(spec), ...native.map((name) => nativeSide(name, spec))]);
+  return allSides([wasmSide(spec), ...native.map((name) => nativeSide(name, spec))]);
+}
+
+/**
+ * Every side's result, once every side has ended. A side that throws is reported only then, and the first in side order wins, so a
+ * failing case leaves no side running into the next one and reads the same whichever side was faster ([all-sides-settle]).
+ */
+async function allSides<T>(sides: readonly Promise<T>[]): Promise<readonly T[]> {
+  const settled = await Promise.allSettled(sides);
+
+  return settled.map((side) => {
+    if (side.status === "rejected") throw side.reason;
+
+    return side.value;
+  });
 }
 
 /** The tree with no ids, and no empty text node: the same tree from the builder, which makes a text node for "", and from the JS app, which does not. */
@@ -190,7 +204,7 @@ async function editedGen(spec: AppSpec): Promise<Edited> {
 export async function observeEdits(spec: AppSpec): Promise<readonly Edited[]> {
   const { native } = sidesAvailable();
 
-  return Promise.all([editedWasm(spec), ...native.map((name) => editedNative(name, spec)), ...(native.length > 0 ? [editedGen(spec)] : [])]);
+  return allSides([editedWasm(spec), ...native.map((name) => editedNative(name, spec)), ...(native.length > 0 ? [editedGen(spec)] : [])]);
 }
 
 const sharedEdits = new Map<string, Promise<readonly Edited[]>>();

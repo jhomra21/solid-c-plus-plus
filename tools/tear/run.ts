@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | plant | plant-core | plant-reload | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-core | plant-reload | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -148,20 +148,27 @@ async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
   return result;
 }
 
-function propFiles(): readonly string[] {
+/** The rule files that read pictures. CI runs them in one job and every other file in another, so each job has room under its limit. */
+const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts"]);
+
+type PropSet = "all" | "pictures" | "trees";
+
+function propFiles(set: PropSet): readonly string[] {
   return readdirSync(PROPS_DIRECTORY)
     .filter((name) => name.endsWith(".prop.test.ts"))
+    .filter((name) => set === "all" || PICTURE_FILES.has(name) === (set === "pictures"))
     .map((name) => `./${join(PROPS_DIRECTORY, name)}`);
 }
 
 /** Each rule file in its own `bun test`, several at once; each file's output is printed whole when it ends. */
-async function propsStep(env: Readonly<Record<string, string>>): Promise<void> {
+async function propsStep(env: Readonly<Record<string, string>>, set: PropSet = "all"): Promise<void> {
   await timed(`rules (bun test tools/tear/props, ${PARALLEL} files at a time)`, () =>
-    inPool(propFiles(), PARALLEL, async (file) => {
+    inPool(propFiles(set), PARALLEL, async (file) => {
       await timed(`rules ${file}`, () => expectZero([process.execPath, "test", file], env));
     }),
   );
-  await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
+
+  if (set !== "pictures") await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
 }
 
 /** The nightly run also prints 50 apps and checks that each builds the tree its interpreter builds ([printed-equals-interpreter]). */
@@ -415,6 +422,22 @@ async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void>
   });
 }
 
+/**
+ * The nightly run is four stages, each in a process of its own: a failure of one (a rule found a counterexample) must not hide the others,
+ * so every stage runs and the run fails at the end naming each stage that failed. Each stage prints its replay tokens as it fails.
+ */
+async function nightlyStages(): Promise<void> {
+  const failed: string[] = [];
+
+  for (const stage of ["nightly-rules", "nightly-models", "nightly-printed", "nightly-plants"]) {
+    const finished = await run([process.execPath, join("tools", "tear", "run.ts"), stage], {});
+
+    if (finished.code !== 0) failed.push(`${stage} (code ${String(finished.code)})`);
+  }
+
+  if (failed.length > 0) fail(`the nightly run failed in: ${failed.join(", ")}`);
+}
+
 async function main(mode: string | undefined): Promise<void> {
   const planted = Bun.env["SCX_PLANT_BUG"];
 
@@ -431,12 +454,27 @@ async function main(mode: string | undefined): Promise<void> {
     case "props":
       await propsStep({});
       break;
+    case "props-pictures":
+      await propsStep({}, "pictures");
+      break;
+    case "props-trees":
+      await propsStep({}, "trees");
+      break;
     case "nightly":
+      await nightlyStages();
+      break;
+    case "nightly-rules":
       await propsStep({ PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() });
+      break;
+    case "nightly-models":
       await inPool(modelFiles().filter((file) => !file.endsWith("reload.tear.ts") || sidesAvailable().native.length > 0), PARALLEL, async (model) => {
         await timed(`nightly model ${model}`, () => expectZero(["bunx", "--bun", "tear", "test", model, "--runs", "2000", "--seed", nightlySeed()]));
       });
+      break;
+    case "nightly-printed":
       await printedStep(nightlySeed());
+      break;
+    case "nightly-plants":
       await plantStep(true);
       break;
     case "plant":
@@ -449,7 +487,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | plant | plant-core | plant-reload | nightly>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-core | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });

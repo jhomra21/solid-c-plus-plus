@@ -154,3 +154,58 @@ export function changedNodes(before: Dump, after: Dump): string[] {
 export function directoryOf(path: string): string {
   return dirname(path);
 }
+
+/** Whether CPU and wall-time limits are checked here (D-65). GitHub sets CI=true: there the measured values are printed, and the counts gate. */
+export const TIME_GATED = Bun.env["CI"] !== "true";
+
+/** The counts a windowed run prints when --exit-after-ms ends it (windowed_run.cc). */
+export type LoopStats = {
+  readonly frames: number;
+  readonly resized: number;
+  readonly exposed: number;
+  /** Returns from the OS wait, for a message or a deadline. Not gated: other programs send windows messages. */
+  readonly wakes: number;
+  /** Waits that ran to their limit, so wakes the app asked for: a timer, the exit, a poll. */
+  readonly timedWakes: number;
+  /** Turns on which a deadline had passed: a timer, the dev poll, the exit. */
+  readonly deadlines: number;
+  readonly jsEntries: number;
+};
+
+export function loopStats(stdout: string): LoopStats {
+  const line = stdout.split(/\r?\n/u).find((entry) => entry.startsWith('{"type":"stats"'));
+
+  if (line === undefined) throw new Error(`the run printed no stats line: ${stdout.slice(-400)}`);
+
+  // SAFETY: windowed_run.cc prints this line with exactly these members, all whole numbers.
+  return JSON.parse(line) as LoopStats;
+}
+
+/** A finished run of a windowed host: its CPU time and its counts. */
+export type IdleRun = { readonly cpuMs: number; readonly stats: LoopStats };
+
+export async function idleRun(executable: string, args: readonly string[]): Promise<IdleRun> {
+  const child = Bun.spawn([executable, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "0" } });
+  const [stdout] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
+  const usage = child.resourceUsage();
+
+  return { cpuMs: usage === undefined ? 0 : Number(usage.cpuTime.user + usage.cpuTime.system) / 1000, stats: loopStats(stdout) };
+}
+
+/** The count rows of an idle window (D-65): a long run adds no deadline, no wake of the app's own, no JS entry and no frame the OS did not ask for. */
+export function idleCountProblems(short: LoopStats, long: LoopStats): readonly string[] {
+  const asked = (stats: LoopStats): number => stats.resized + stats.exposed;
+  const problems: string[] = [];
+
+  if (long.deadlines !== short.deadlines) problems.push(`deadlines ${short.deadlines} then ${long.deadlines}`);
+
+  if (long.jsEntries !== short.jsEntries) problems.push(`JS entries ${short.jsEntries} then ${long.jsEntries}`);
+
+  if (long.frames - short.frames > Math.max(0, asked(long) - asked(short))) problems.push(`frames ${short.frames} then ${long.frames}`);
+
+  // A wait that runs to its limit ends at a deadline, so more of them than deadlines is a poll. Windows may end a wait a little
+  // early, which leaves a deadline with none, so the two runs are not compared with each other.
+  if (long.timedWakes > long.deadlines) problems.push(`timed wakes ${long.timedWakes} for ${long.deadlines} deadlines`);
+
+  return problems;
+}
