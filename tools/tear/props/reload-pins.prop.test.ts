@@ -41,8 +41,9 @@ async function oldAppErrorAfterReload(pin: ReloadPair): Promise<void> {
   }
 }
 
-if (NATIVE_HERE) propTest("throw-once", { seed: SEED, timeout: TIMEOUT_MS, profile: "reload-pins" }, property(gen.constant(OLD_APP_ERROR_AFTER_RELOAD), oldAppErrorAfterReload));
+propTest("throw-once", { seed: SEED, timeout: TIMEOUT_MS, profile: "reload-pins" }, property(gen.constant(OLD_APP_ERROR_AFTER_RELOAD), oldAppErrorAfterReload));
 
 afterAll(() => {
+  if (!NATIVE_HERE) console.log("reload pins: SKIPPED, no native build");
   killStrays();
 });
