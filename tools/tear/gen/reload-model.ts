@@ -1,4 +1,5 @@
 import "../hosts/root.ts";
+import { describeNote } from "../hosts/describe-note.ts";
 import { assert, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { BACKENDS } from "../../e2e/js.ts";
@@ -178,3 +179,5 @@ export function reloadModel(options: { readonly id: string; readonly description
     },
   });
 }
+
+describeNote("imported the model");

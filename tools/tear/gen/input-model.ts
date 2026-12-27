@@ -1,4 +1,5 @@
 import "../hosts/root.ts";
+import { describeNote } from "../hosts/describe-note.ts";
 import { assert, g, generated, test } from "@anomaly/tear/mbt";
 
 import { HOSTS, SIDES } from "../hosts/input-host.ts";
@@ -165,3 +166,5 @@ export function inputModel(options: { readonly id: string; readonly description:
     },
   });
 }
+
+describeNote("imported the model");

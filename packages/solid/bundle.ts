@@ -1,5 +1,3 @@
-import { transformAsync } from "@babel/core";
-
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -28,6 +26,8 @@ async function loadPreset(name: string): Promise<PluginItem> {
 const SOLID_OPTIONS = { generate: "universal", moduleName: "@scx/solid", hydratable: false } as const;
 
 async function solidPlugin(): Promise<Bun.BunPlugin> {
+  // Loaded here: the tear model hosts import this file while tear waits for them to describe themselves.
+  const { transformAsync } = await import("@babel/core");
   const solid = await loadPreset("babel-preset-solid");
   const typescript = await loadPreset("@babel/preset-typescript");
 
