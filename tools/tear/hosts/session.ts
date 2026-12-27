@@ -27,6 +27,7 @@ import type { NativeHost, Options } from "./native.ts";
 export type Step =
   | { readonly step: "pointer"; readonly action: "down" | "up" | "tap"; readonly x: number; readonly y: number; readonly burst?: number }
   | { readonly step: "wait"; readonly ms: number }
+  | { readonly step: "frame" }
   | { readonly step: "call"; readonly fn: string };
 
 export type View = {
@@ -45,6 +46,8 @@ export type View = {
   readonly errors: number;
   /** When the next timer is due, or null. */
   readonly nextTimer: number | null;
+  /** Records the engine's event buffer dropped, and counted, since the last view. Native only: the web host does not report them. */
+  readonly dropped?: number;
 };
 
 export type Session = {
@@ -129,7 +132,7 @@ export class Native implements Session {
 
     this.base = after.jsEntries ?? 0;
 
-    return { tree: await this.host.tree(), log: [...this.log], other: [...this.other], reports: [...this.reports], clock: before.clock, jsDelta, errors: before.errors, nextTimer: before.nextTimer };
+    return { tree: await this.host.tree(), log: [...this.log], other: [...this.other], reports: [...this.reports], clock: before.clock, jsDelta, errors: before.errors, nextTimer: before.nextTimer, dropped: this.host.takeDropped() };
   }
 
   close(): Promise<void> {
@@ -139,7 +142,7 @@ export class Native implements Session {
 
 /** The native session of a backend: a child with the spec in front of the bundle. */
 export async function openNativeSession(backend: Backend, bundle: string, specJson: string, options: Options = {}): Promise<Native> {
-  const host = await openNativeJson(backend, bundle, specJson, options);
+  const host = await openNativeJson(backend, bundle, specJson, { ...options, trace: true });
   const session = new Native(`native-${backend.name}`, host);
 
   // The first view's delta starts at what the mount took.
@@ -236,6 +239,12 @@ class Wasm implements Session {
   async run(steps: readonly Step[]): Promise<void> {
     for (const step of steps) {
       await this.during(async () => {
+        if (step.step === "frame") {
+          await this.clock.frame(() => this.pump());
+
+          return;
+        }
+
         if (step.step === "call") {
           // SAFETY: the app puts scxDo on the global when it runs (tools/tear/app/input-app.tsx).
           const commands = (globalThis as { scxDo?: Record<string, (() => void) | undefined> }).scxDo;

@@ -15,7 +15,7 @@ import type { Tables } from "./tables.ts";
  * dropping edits, so every shrunk app is a valid app with valid edits ([edits-valid-by-construction]).
  */
 
-const WEIGHTS: Readonly<Record<Exclude<EditOp, "undo">, number>> = { insert: 3, remove: 2, move: 3, reorder: 3, style: 4, text: 2, swap: 2, press: 1 };
+const WEIGHTS: Readonly<Record<Exclude<EditOp, "undo">, number>> = { insert: 3, remove: 3, move: 3, reorder: 3, style: 4, text: 2, swap: 2, press: 1, refused: 4 };
 
 const SELECTOR = 24;
 

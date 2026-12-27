@@ -21,7 +21,7 @@ import type { Native, Step, View } from "./session.ts";
  * A reload that does the wrong thing is not an error of the host: it is in the record the model checks.
  */
 
-export type ReloadKind = "ok" | "syntax" | "throw" | "half" | "loop";
+export type ReloadKind = "ok" | "syntax" | "throw" | "half" | "loop" | "gone";
 
 /** What one side shows: the tree dump (ids included) and the counts of the engine's state step. */
 export type Probe = { readonly tree: string; readonly state: State };
@@ -124,6 +124,8 @@ export class ReloadRig {
         return `for (;;) {}\n${this.b}`;
       case "half":
         return this.b.slice(0, Math.floor(this.b.length / 2));
+      case "gone":
+        return "";
       case "ok":
         return this.b;
     }
@@ -131,6 +133,13 @@ export class ReloadRig {
 
   /** Half a file is written directly, as an editor or a copy that is not finished would; the rest goes by temp file and rename. */
   private async write(kind: ReloadKind, bytes: string): Promise<void> {
+    // A bundle that is not there for a while, as when a build removes it before writing it again.
+    if (kind === "gone") {
+      rmSync(this.path, { force: true });
+
+      return;
+    }
+
     if (kind === "half") {
       writeFileSync(this.path, bytes);
       this.lastMtime = Math.max(Date.now(), this.lastMtime + 1);

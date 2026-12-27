@@ -11,7 +11,8 @@ import type { SourcePlant } from "../plants/plants.ts";
 /** A bug that is compiled in (engine/core/include/scx/core/planted.h) or a patch of one TypeScript file. */
 export type ProofPlant = { readonly name: string; readonly patch?: SourcePlant };
 
-export type Verdict = "can go" | "keep" | "unclear";
+/** "caught now": tear reaches the bug since T5 part 3; deleting the old row was not judged (D-65 keeps every old test). */
+export type Verdict = "can go" | "caught now" | "keep" | "unclear";
 
 export type Proof = {
   /** Short name of the proof, the file name of its evidence. */
@@ -71,10 +72,10 @@ export const PROOFS: readonly Proof[] = [
     id: "writer-chunk-flush",
     old: { file: WRITER, rows: "[chunk-flush]", pattern: "\\[chunk-flush\\]" },
     guards: "the op that causes a flush is written after it",
-    tear: { test: "tools/tear/props/layout.prop.test.ts", rule: "absolute-is-independent" },
-    plant: patch("op-after-flush-dropped", OP_WRITER, "    this.ensureViews();\n\n    if (this.fits(wordCount, stringBytes)) return true;", "    this.ensureViews();\n\n    if (this.fits(wordCount, stringBytes)) return false;", "absolute-is-independent", "tools/tear/props/layout.prop.test.ts"),
-    verdict: "keep",
-    reason: "Tear exit 0: no generated app overflows the buffer, so the flush path is never exercised by the rules. Lost: ops across several flushed chunks.",
+    tear: { test: "tools/tear/props/batches.prop.test.ts", rule: "small-buffer-equals-default" },
+    plant: patch("op-after-flush-dropped", OP_WRITER, "    this.ensureViews();\n\n    if (this.fits(wordCount, stringBytes)) return true;", "    this.ensureViews();\n\n    if (this.fits(wordCount, stringBytes)) return false;", "small-buffer-equals-default", "tools/tear/props/batches.prop.test.ts"),
+    verdict: "caught now",
+    reason: "small-buffer-equals-default fails (unknown_id on insert, 3 nodes); the clean run passes and the token replays.",
   },
   {
     id: "writer-id-reuse",
@@ -92,16 +93,16 @@ export const PROOFS: readonly Proof[] = [
     tear: { test: EDITS, rule: "edits-equal-fresh" },
     plant: patch("frame-seq-jumps-by-two", OP_WRITER, "const seq = this.frameSeq + 1;", "const seq = this.frameSeq + 2;", "edits-equal-fresh", EDITS),
     verdict: "keep",
-    reason: "Tear exit 0: the decoder only needs a rising number, so no rule sees a jump by two.",
+    reason: "Tear exit 0, by decision: the engine only asks that frame numbers rise, and a rule that expects steps of one would copy the writer.",
   },
   {
     id: "writer-overflow",
     old: { file: WRITER, rows: "[overflow]", pattern: "\\[overflow\\]" },
     guards: "an op that cannot fit sets the error and flushes nothing",
-    tear: { test: MOUNT, rule: "valid-never-fails" },
-    plant: patch("oversized-op-flushes-first", OP_WRITER, "if (HEADER_WORDS + wordCount > this.words.length || stringBytes > this.strings.length) {", "if (false) {", "valid-never-fails", MOUNT),
-    verdict: "keep",
-    reason: "Tear exit 0: the generator never makes an op that cannot fit.",
+    tear: { test: "tools/tear/props/batches.prop.test.ts", rule: "dropped-batch-applies-nothing" },
+    plant: patch("oversized-op-skipped-silently", OP_WRITER, "      this.failure = \"overflow\";\n\n      return false;\n    }\n\n    const hasOps", "      return false;\n    }\n\n    const hasOps", "dropped-batch-applies-nothing", "tools/tear/props/batches.prop.test.ts"),
+    verdict: "caught now",
+    reason: "dropped-batch-applies-nothing fails (no overflow reported, 4 nodes); the clean run passes and the token replays. The first plant of this row became harmless once a dropped batch also dropped its flushed chunks, so the plant is new.",
   },
   {
     id: "writer-prop-kind",
@@ -118,8 +119,8 @@ export const PROOFS: readonly Proof[] = [
     guards: "inserting a node into itself or its descendant throws before any op",
     tear: { test: EDITS, rule: "edits-equal-fresh" },
     plant: patch("cycle-check-removed", "packages/solid/src/renderer.ts", 'if (isDescendantOf(parent, node)) throw new Error("insertNode: the parent is inside the node");', "", "edits-equal-fresh", EDITS),
-    verdict: "keep",
-    reason: "Tear exit 0: the generator makes no insert into a descendant (no throwing edit).",
+    verdict: "caught now",
+    reason: "edits-equal-fresh fails (the insert was accepted, 1 node); the clean run passes and the token replays.",
   },
   {
     id: "writer-anchor",
@@ -127,8 +128,8 @@ export const PROOFS: readonly Proof[] = [
     guards: "an anchor that is not a child of the parent throws",
     tear: { test: EDITS, rule: "edits-equal-fresh" },
     plant: patch("anchor-check-removed", "packages/solid/src/renderer.ts", "if (anchor !== undefined && anchor.parent !== parent) {", "if (false) {", "edits-equal-fresh", EDITS),
-    verdict: "keep",
-    reason: "Tear exit 0: the generator makes no bad anchor.",
+    verdict: "caught now",
+    reason: "edits-equal-fresh fails (the insert was accepted, 1 node); the clean run passes and the token replays.",
   },
   {
     id: "writer-dead-node",
@@ -136,17 +137,17 @@ export const PROOFS: readonly Proof[] = [
     guards: "a removed node cannot be inserted again",
     tear: { test: EDITS, rule: "edits-equal-fresh" },
     plant: patch("dead-node-check-removed", "packages/solid/src/renderer.ts", 'if (!node.alive) throw new Error("insertNode: the node was removed and its ids are gone");', "", "edits-equal-fresh", EDITS),
-    verdict: "keep",
-    reason: "Tear exit 0: the generator never reinserts a removed node.",
+    verdict: "caught now",
+    reason: "edits-equal-fresh fails (the insert was accepted, 2 nodes); the clean run passes and the token replays.",
   },
   {
     id: "writer-virtual-marker",
     old: { file: WRITER, rows: "[virtual-marker]", pattern: "\\[virtual-marker\\]" },
     guards: "a marker is never sent to the engine",
-    tear: { test: EDITS, rule: "edits-equal-fresh" },
-    plant: patch("marker-sent-to-engine", "packages/solid/src/renderer.ts", 'if (node.kind === "marker") return;\n  const before', "const before", "edits-equal-fresh", EDITS),
-    verdict: "keep",
-    reason: "Tear exit 0: a marker sent to the engine changes no tree the rules compare.",
+    tear: { test: MOUNT, rule: "valid-never-fails" },
+    plant: patch("marker-sent-to-engine", "packages/solid/src/renderer.ts", 'if (node.kind === "marker") return;\n  const before', "const before", "valid-never-fails", MOUNT),
+    verdict: "caught now",
+    reason: "valid-never-fails fails (invalid_id on insert, 1 node); the clean run passes and the token replays.",
   },
   {
     id: "writer-utf8-surrogate",
@@ -163,8 +164,8 @@ export const PROOFS: readonly Proof[] = [
     guards: "a parent's opacity change damages its unchanged child",
     tear: { test: "tools/tear/props/pixels.prop.test.ts", rule: "retained-equals-full" },
     plant: { name: "opacity-parent-unmarked" },
-    verdict: "keep",
-    reason: "Old row fails; retained-equals-full exit 0 (100 cases at seed 1 do not reach a parent opacity change over an unchanged child with a retained frame).",
+    verdict: "caught now",
+    reason: "retained-equals-full fails (damage check, 3 nodes); the clean run passes and the token replays.",
   },
   {
     id: "damage-radius-clip",
@@ -172,8 +173,8 @@ export const PROOFS: readonly Proof[] = [
     guards: "a radius under a clip damages the cut corners",
     tear: { test: "tools/tear/props/pixels.prop.test.ts", rule: "retained-equals-full" },
     plant: { name: "radius-clip-unmarked" },
-    verdict: "keep",
-    reason: "Old row fails; retained-equals-full exit 0.",
+    verdict: "caught now",
+    reason: "retained-equals-full fails (damage check, 3 nodes); the clean run passes and the token replays.",
   },
   {
     id: "damage-layout-shift",
@@ -190,8 +191,8 @@ export const PROOFS: readonly Proof[] = [
     guards: "an inserted or moved node damages its place",
     tear: { test: "tools/tear/props/pixels.prop.test.ts", rule: "retained-equals-full" },
     plant: { name: "insert-unmarked" },
-    verdict: "unclear",
-    reason: "The plant is caught by none of [slot-reuse], [reparent], [two-changes] (0 of 3 failed): the plant does not hit those rows, so nothing is proven.",
+    verdict: "caught now",
+    reason: "The plant changed nothing before; it now drops the mark of a move. One of the three old rows fails, and retained-equals-full fails (damage check, 4 nodes); the clean run passes and the token replays.",
   },
   {
     id: "damage-text-node-swap",
@@ -200,7 +201,7 @@ export const PROOFS: readonly Proof[] = [
     tear: { test: "tools/tear/props/pixels.prop.test.ts", rule: "retained-equals-full" },
     plant: { name: "text-node-swap-unmarked" },
     verdict: "unclear",
-    reason: "The plant is not caught by the old row (0 of 1): nothing is proven.",
+    reason: "The old row does not catch the plant (0 of 1). retained-equals-full now does (damage check, 2 nodes); the clean run passes and the token replays.",
   },
   {
     id: "damage-mark-cap",
@@ -209,7 +210,7 @@ export const PROOFS: readonly Proof[] = [
     tear: { test: "tools/tear/props/pixels.prop.test.ts", rule: "retained-equals-full" },
     plant: { name: "mark-cap-drops-marks" },
     verdict: "unclear",
-    reason: "The plant is not caught by [cap] or [mass-change]: nothing is proven.",
+    reason: "The old rows do not catch the plant (0 of 2). retained-equals-full now does (damage check, 1042 nodes, as the cap is 1024 marks); the clean run passes and the token replays.",
   },
   {
     id: "damage-bounds",
@@ -217,35 +218,35 @@ export const PROOFS: readonly Proof[] = [
     guards: "a node whose bounds change is damaged where it arrives",
     tear: { test: "tools/tear/props/pixels.prop.test.ts", rule: "retained-equals-full" },
     plant: { name: "bounds-not-invalidated" },
-    verdict: "keep",
-    reason: "Old fails (1 of 2); retained-equals-full exit 0.",
+    verdict: "caught now",
+    reason: "retained-equals-full fails (culling off changes the picture, 3 nodes); the clean run passes and the token replays.",
   },
   {
     id: "events-buffer-full",
     old: { file: "events.test.ts", rows: "\\[buffer-full\\]", pattern: "\\[buffer-full\\]" },
     guards: "records past the buffer are counted",
-    tear: { test: "tools/tear/models/input.tear.ts", rule: "press-is-the-hit" },
+    tear: { test: "tools/tear/models/input.tear.ts", rule: "overflow-counted" },
     plant: { name: "event-overflow-uncounted" },
-    verdict: "keep",
-    reason: "Old [buffer-full] fails; no model reads the dropped-record count (exit 0). Lost: overflow counting.",
+    verdict: "caught now",
+    reason: "overflow-counted fails (1030 taps, 1024 presses, 0 counted as dropped); the clean run passes and the token replays. Native host only: the web host does not report dropped events.",
   },
   {
     id: "timers-starve",
     old: { file: "timers.test.ts", rows: "\\[timer-starve\\]", pattern: "\\[timer-starve\\]" },
     guards: "a zero-delay interval runs once per frame",
-    tear: { test: "tools/tear/models/timers.tear.ts", rule: "nothing-overdue" },
+    tear: { test: "tools/tear/models/timers.tear.ts", rule: "once-per-frame" },
     plant: { name: "timer-starves-frame" },
-    verdict: "keep",
-    reason: "Old [timer-starve] fails; the timer model (50 runs) exit 0: it never sets a zero-delay interval that re-arms.",
+    verdict: "caught now",
+    reason: "once-per-frame fails (a zero-delay interval ran twice in one frame); the clean run passes and the token replays.",
   },
   {
     id: "timers-huge-delay",
     old: { file: "timers.test.ts", rows: "\\[timer-bad-args\\]", pattern: "\\[timer-bad-args\\]" },
     guards: "a huge delay is clamped",
-    tear: { test: "tools/tear/models/timers.tear.ts", rule: "never-early" },
+    tear: { test: "tools/tear/models/timers.tear.ts", rule: "nothing-overdue" },
     plant: { name: "timer-huge-delay-unclamped" },
-    verdict: "keep",
-    reason: "Old [timer-bad-args] fails; the timer model exit 0: delays are generated within a sane range.",
+    verdict: "caught now",
+    reason: "nothing-overdue fails (a delay of 2^40 ms was left unrun); the clean run passes and the token replays.",
   },
   {
     id: "dev-same-size",
@@ -263,6 +264,6 @@ export const PROOFS: readonly Proof[] = [
     tear: { test: "tools/tear/models/reload.tear.ts", rule: "reload-leaves-nothing" },
     plant: { name: "missing-bundle-reloads" },
     verdict: "unclear",
-    reason: "The plant is not caught by the old row (0 of 1): nothing is proven.",
+    reason: "The old row does not catch the plant (0 of 1). reload-leaves-nothing now does (a gone bundle reported \"retry\"); the clean run passes and the token replays.",
   },
 ];

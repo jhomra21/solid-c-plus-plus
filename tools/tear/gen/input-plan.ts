@@ -24,12 +24,15 @@ export type Act =
   | { readonly op: "tap"; readonly pick: number; readonly place: Place; readonly burst: number }
   | { readonly op: "down"; readonly pick: number; readonly place: Place }
   | { readonly op: "up"; readonly pick: number; readonly place: Place }
+  /** More taps in one frame than the event buffer has records. */
+  | { readonly op: "flood"; readonly pick: number; readonly taps: number }
   | { readonly op: "tapAt"; readonly x: number; readonly y: number }
   | { readonly op: "remove"; readonly pick: number }
   | { readonly op: "wait"; readonly ms: number }
   | { readonly op: "set"; readonly label: number; readonly delay: number; readonly mode: "t" | "i"; readonly after: string }
   | { readonly op: "clear"; readonly label: number }
-  | { readonly op: "now" };
+  | { readonly op: "now" }
+  | { readonly op: "frame" };
 
 export type Planned = Exclude<Act, { readonly op: "mount" }>;
 
@@ -39,8 +42,12 @@ export type Last = {
   readonly logFrom: number;
   /** The keys that must have been pressed, in order; null when the action presses nothing the model checks. */
   readonly presses: readonly string[] | null;
+  /** The node a flood of taps went to and how many there were: each press runs or is counted as dropped. */
+  readonly flood?: { readonly key: string; readonly taps: number };
   readonly cmd: string | null;
   readonly wait: boolean;
+  /** The step was one frame, in which no timer runs twice. */
+  readonly frame?: true;
   readonly idle: boolean;
   readonly probe: boolean;
   readonly cover: readonly string[];
@@ -180,6 +187,27 @@ function planTap(ctx: Ctx, at: Point, burst: number, edge: boolean): Plan {
   return { steps: [burst > 1 ? { ...step, burst } : step], last: { ...ctx.base, presses, cover }, held: null };
 }
 
+/** The handlers that can run a thousand times over: they neither throw, remove, add nodes nor arm timers. */
+const FLOODABLE: readonly string[] = ["style", "text"];
+
+function planFlood(ctx: Ctx, action: Extract<Act, { op: "flood" }>): Plan {
+  const safe = new Set(ctx.spec.nodes.filter((node) => node.kind === "Pressable" && FLOODABLE.includes(node.handler)).map((node) => node.key));
+
+  const targets = ctx.boxes.flatMap((box) => {
+    const at = pointOf(box, "centre");
+    const key = safe.has(box.key) ? presserAt(ctx.view, ctx.spec, at.x, at.y) : null;
+
+    return key !== null && safe.has(key) ? [{ at, key }] : [];
+  });
+
+  const target = targets[action.pick % Math.max(1, targets.length)];
+
+  if (target === undefined) return { steps: [], last: ctx.base };
+  const step: Step = { step: "pointer", action: "tap", x: target.at.x, y: target.at.y, burst: action.taps };
+
+  return { steps: [step], last: { ...ctx.base, flood: { key: target.key, taps: action.taps }, cover: ["tap:flood"] }, held: null };
+}
+
 function planDown(ctx: Ctx, action: Extract<Act, { op: "down" }>): Plan {
   const at = pickPoint(ctx, action.pick, action.place);
 
@@ -212,10 +240,13 @@ function planWait(ctx: Ctx, action: Extract<Act, { op: "wait" }>): Plan {
 }
 
 function planSet(ctx: Ctx, action: Extract<Act, { op: "set" }>): Plan {
-  // An interval of 0 ms would run until the engine's pass limit; the shortest is one.
-  const delay = action.mode === "i" ? Math.max(1, action.delay) : action.delay;
+  return command(ctx, `set_${action.label}_${action.delay}_${action.mode}_${action.after}`);
+}
 
-  return command(ctx, `set_${action.label}_${delay}_${action.mode}_${action.after}`);
+function planFrame(ctx: Ctx): Plan {
+  const zero = liveTimers(ctx.view.log).some((timer) => timer.armed.mode === "i" && timer.armed.delay === 0);
+
+  return { steps: [{ step: "frame" }], last: { ...ctx.base, frame: true, cover: zero ? ["timer:frame-zero-interval"] : [] } };
 }
 
 /** The plan of one action, from the View the first host showed before it. */
@@ -229,6 +260,8 @@ export function plan(model: Model, view: View, action: Planned): Plan {
   switch (action.op) {
     case "tap":
       return planTap(ctx, pickPoint(ctx, action.pick, action.place), action.burst, action.place !== "centre");
+    case "flood":
+      return planFlood(ctx, action);
     case "tapAt":
       return planTap(ctx, { x: action.x, y: action.y }, 1, false);
     case "down":
@@ -243,6 +276,8 @@ export function plan(model: Model, view: View, action: Planned): Plan {
       return planSet(ctx, action);
     case "clear":
       return command(ctx, `clear_${action.label}`);
+    case "frame":
+      return planFrame(ctx);
     case "now":
       return command(ctx, "now", { probe: true });
   }

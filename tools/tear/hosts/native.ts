@@ -96,6 +96,8 @@ export type NativeHost = {
   attempt(line: DriveStep): Promise<Reply>;
   /** The console lines the app wrote since the last call. */
   takeConsole(): ConsoleLine[];
+  /** The records the event buffer counted as dropped since the last take (a child started with `trace`). */
+  takeDropped(): number;
   close(): Promise<void>;
 };
 
@@ -142,7 +144,9 @@ export function launchScript(specJson: string, bundle: string, app?: string): st
 }
 
 /** How a child is started: the size of the viewport, the scale, and extra environment (the checking modes of the pixel rules). */
-export type Options = { readonly size?: { readonly width: number; readonly height: number }; readonly scale?: number; readonly opWords?: number; readonly env?: Readonly<Record<string, string>>; /** The name the app logs under (`scxLaunch.app`). */ readonly app?: string; /** --dev: the child watches its bundle file and a `reload-check` step reloads it. */ readonly dev?: boolean };
+export type Options = { readonly size?: { readonly width: number; readonly height: number }; readonly scale?: number; readonly opWords?: number; readonly env?: Readonly<Record<string, string>>; /** The name the app logs under (`scxLaunch.app`). */ readonly app?: string; /** --dev: the child watches its bundle file and a `reload-check` step reloads it. */ readonly dev?: boolean; /** --trace, which takeDropped() reads. */ readonly trace?: boolean };
+
+const TRACE = "trace.jsonl";
 
 class Child implements NativeHost {
   readonly backend: Backend;
@@ -155,6 +159,7 @@ class Child implements NativeHost {
   /** The lines the app wrote with console.log since they were last taken (the drive loop prints them as `console` replies). */
   private readonly console: ConsoleLine[] = [];
   private steps = 0;
+  private dropped = 0;
 
   constructor(backend: Backend, directory: string, args: readonly string[], env: Readonly<Record<string, string>>) {
     this.backend = backend;
@@ -282,6 +287,25 @@ class Child implements NativeHost {
     return this.console.splice(0);
   }
 
+  takeDropped(): number {
+    const path = join(this.directory, TRACE);
+
+    if (!existsSync(path)) return 0;
+    let total = 0;
+
+    for (const line of readFileSync(path, "utf8").split("\n")) {
+      if (!line.startsWith('{"type":"dispatch"')) continue;
+      // SAFETY: the driver writes a dispatch line with these fields (engine/scx/src/js_driver.cc).
+      total += (JSON.parse(line) as { readonly dropped: number }).dropped;
+    }
+
+    const since = total - this.dropped;
+
+    this.dropped = total;
+
+    return since;
+  }
+
   async close(): Promise<void> {
     const { pid } = this.process;
 
@@ -315,7 +339,7 @@ export async function openNativeJson(backend: Backend, bundle: string, specJson:
   const size = options.size ?? VIEWPORT;
 
   writeFileSync(script, launchScript(specJson, bundle, options.app));
-  const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536), ...(options.dev === true ? ["--dev"] : [])];
+  const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536), ...(options.dev === true ? ["--dev"] : []), ...(options.trace === true ? ["--trace", join(directory, TRACE)] : [])];
   const host = new Child(backend, directory, args, options.env ?? {});
 
   try {

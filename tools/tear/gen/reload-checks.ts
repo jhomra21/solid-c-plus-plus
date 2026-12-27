@@ -31,8 +31,11 @@ function reloaded(side: string, record: ReloadRecord): void {
 function failed(side: string, record: ReloadRecord): void {
   if (record.status === "skipped") return;
 
-  // "unchanged" or "retry" would mean the bundle was never tried, and the checks below would prove nothing.
-  if (record.status !== "kept") fail("failed-keeps-a", side, `a ${record.kind} bundle was reported "${record.status}", not "kept"`);
+  // A file that is not there has not changed (engine/scx/README.md row 68); any other bad bundle is tried and the old app kept.
+  // "unchanged" or "retry" for those would mean the bundle was never tried, and the checks below would prove nothing.
+  const expected = record.kind === "gone" ? "unchanged" : "kept";
+
+  if (record.status !== expected) fail("failed-keeps-a", side, `a ${record.kind} bundle was reported "${record.status}", not "${expected}"`);
 
   if (record.before.tree !== record.after.tree) fail("failed-keeps-a", side, `the tree changed after a ${record.kind} bundle failed to load`);
 
@@ -72,12 +75,13 @@ export function checkReload(side: string, seen: Seen): void {
   if (seen.twin !== null) checkTwin(side, seen, seen.twin);
 }
 
-const FAILED_LABEL: Readonly<Record<ReloadKind, string>> = { ok: "reload:ok", syntax: "reload:syntax-error", throw: "reload:top-level-throw", half: "reload:half-written", loop: "reload:loop" };
+const FAILED_LABEL: Readonly<Record<ReloadKind, string>> = { ok: "reload:ok", syntax: "reload:syntax-error", throw: "reload:top-level-throw", half: "reload:half-written", loop: "reload:loop", gone: "reload:bundle-gone" };
 
 /** The labels the coverage minimums count for a record. */
 export function reloadLabels(record: ReloadRecord, inputBefore: boolean): readonly string[] {
   if (record.status === "skipped") return ["reload:skipped"];
-  const labels = record.status === "reloaded" ? ["reload:ok"] : ["reload:failed", FAILED_LABEL[record.kind]];
+  const notReloaded = record.kind === "gone" ? [FAILED_LABEL.gone] : ["reload:failed", FAILED_LABEL[record.kind]];
+  const labels = record.status === "reloaded" ? ["reload:ok"] : notReloaded;
 
   const extra: readonly (readonly [boolean, string])[] = [
     [inputBefore, "reload:input-then-reload"],

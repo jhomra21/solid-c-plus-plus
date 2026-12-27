@@ -50,6 +50,7 @@ const REPLAY = "tools/tear/props/replay.prop.test.ts";
 const EDITS = "tools/tear/props/edits.prop.test.ts";
 const PIXELS = "tools/tear/props/pixels.prop.test.ts";
 const LAYOUT = "tools/tear/props/layout.prop.test.ts";
+const BATCHES = "tools/tear/props/batches.prop.test.ts";
 const METAMORPHIC = "tools/tear/props/metamorphic.prop.test.ts";
 const HITS = "tools/tear/props/hits.prop.test.ts";
 const TIMERS = "tools/tear/models/timers.tear.ts";
@@ -64,10 +65,12 @@ export const MODEL_RULES: readonly string[] = [
   "never-early",
   "cleared-never-fires",
   "nothing-overdue",
+  "once-per-frame",
   "clock-is-driven",
   "idle-no-js",
   "pending-count",
   "press-is-the-hit",
+  "overflow-counted",
   "removed-never-runs",
   "throw-once",
   "tree-matches-log",
@@ -132,12 +135,12 @@ export const PLANTS: readonly Plant[] = [
   { name: "now-off-by-one", rule: "clock-is-driven", test: TIMERS, native: true },
   { name: "idle-enters-js", rule: "idle-no-js", test: TIMERS, native: true },
   {
-    name: "wasm-no-nesting-clamp",
+    name: "wasm-nesting-clamp-differs",
     rule: "backends-agree",
     test: TIMERS,
     file: "engine/wasm/web/virtual-clock.ts",
-    find: "return level > NESTING_CLAMP_LEVEL ? Math.max(delay, NESTED_MIN_DELAY_MS) : delay;",
-    replace: "return delay;",
+    find: "const NESTED_MIN_DELAY_MS = 4;",
+    replace: "const NESTED_MIN_DELAY_MS = 3;",
     needsNative: true,
   },
   {
@@ -162,6 +165,15 @@ export const PLANTS: readonly Plant[] = [
   { name: "failed-reload-drops-tree", rule: "reload-leaves-nothing", part: "failed-keeps-a", test: RELOAD, native: true },
   { name: "reload-keeps-router", rule: "reload-leaves-nothing", part: "events-equal-fresh", test: RELOAD, native: true },
   { name: "reload-runs-old-bundle", rule: "reload-leaves-nothing", part: "tree-equals-fresh", test: RELOAD, native: true },
+  // T5 part 3 (D-65): bugs the older rules could not reach.
+  { name: "op-after-flush-dropped", rule: "small-buffer-equals-default", test: BATCHES, file: "packages/solid/src/op-writer.ts", find: "    this.ensureViews();\n\n    if (this.fits(wordCount, stringBytes)) return true;", replace: "    this.ensureViews();\n\n    if (this.fits(wordCount, stringBytes)) return false;" },
+  { name: "dropped-batch-kept", rule: "dropped-batch-applies-nothing", test: BATCHES, file: "packages/solid/src/op-writer.ts", find: "this.host.discardChunks();", replace: "" },
+  { name: "committed-batches-not-applied-first", rule: "dropped-batch-keeps-earlier", test: BATCHES, file: "engine/wasm/web/wasm-host.ts", find: "if (!this.chunkRefused) this.apply();", replace: "" },
+  { name: "cycle-check-removed", rule: "edits-equal-fresh", test: EDITS, file: "packages/solid/src/renderer.ts", find: "if (isDescendantOf(parent, node)) throw new Error(\"insertNode: the parent is inside the node\");", replace: "", needsNative: true },
+  { name: "refused-chunk-rejects-early", rule: "refused-chunk-drops-one-batch", test: BATCHES, native: true },
+  { name: "opacity-parent-unmarked", rule: "retained-equals-full", test: PIXELS, native: true },
+  { name: "event-overflow-uncounted", rule: "overflow-counted", test: INPUT, native: true },
+  { name: "timer-starves-frame", rule: "once-per-frame", test: TIMERS, native: true },
 ];
 
 /** The source with the plant's patch applied if `path` is the plant's file; a patch that matches no text, or several places, throws. */

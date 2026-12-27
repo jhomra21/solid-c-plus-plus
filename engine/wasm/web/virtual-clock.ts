@@ -165,6 +165,12 @@ export class VirtualClock {
     this.time = Math.max(this.time, target);
   }
 
+  /** One frame at the clock's time: one pass over the due timers, then the rest of the frame. */
+  async frame(pump: () => Promise<void>): Promise<void> {
+    await this.runDue();
+    await pump();
+  }
+
   /** Runs what is due now, and what that sets, until nothing is. */
   runIdle(pump: () => Promise<void>): Promise<void> {
     return this.advanceTo(this.time, pump);

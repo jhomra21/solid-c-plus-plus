@@ -31,7 +31,8 @@ struct DriveEnv {
 /**
  * --drive (engine/scx/README.md): reads one step per line, runs it and writes one JSON line to
  * `script.out`, flushed before the next read. A script step goes through the one ScriptMachine
- * (run_script); `state`, `call`, `hit`, `snap` and `reload-check` are the extra steps. A step that
+ * (run_script); `state`, `call`, `frame`,
+ * `hit`, `snap` and `reload-check` are the extra steps. A step that
  * fails writes an `error` line and the run goes on. Returns how many steps failed.
  */
 std::size_t run_drive(const DriveEnv& env);

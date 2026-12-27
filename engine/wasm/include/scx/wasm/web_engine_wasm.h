@@ -63,6 +63,9 @@ class WebEngine {
   void set_viewport(float width, float height, float scale);
 
   tree::ApplyResult apply();
+  /** apply() before a read, which does nothing once a chunk of the batch being written was
+   * refused. */
+  void apply_for_read();
 
   /** Applies, lays out and writes [x, y, width, height] in window points. False for an unknown id.
    */

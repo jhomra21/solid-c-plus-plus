@@ -30,7 +30,7 @@ OpWriter -> OpBuffer -> Document::apply -> decode_batch -> Tree -> Layout (Yoga)
 ## Rules the decoder follows
 
 - A batch is all or nothing. Ops after the last COMMIT stay in the buffer for the next batch. With no COMMIT nothing runs and the result is `pending`.
-- `flushChunk`: the buffer's ops and strings are copied into a pending chunk and the buffer is emptied, so each chunk has its own string arena (offsets are per chunk). Chunks may not contain COMMIT. They are applied, in order, before the buffer's ops at the next COMMIT. A chunk that is malformed is refused when flushed and the next apply drops the batch with that reason.
+- `flushChunk`: the buffer's ops and strings are copied into a pending chunk and the buffer is emptied, so each chunk has its own string arena (offsets are per chunk). Chunks may not contain COMMIT. They are applied, in order, before the buffer's ops at the next COMMIT. A chunk that is malformed is refused when flushed and the next apply drops the batch with that reason. The JS hosts apply what has committed before they read, flush or drop, and apply nothing while a chunk is refused, so a dropped batch loses only its own ops.
 - `frameSeq` in COMMIT must be above the last applied one.
 - Ids: writer allocated. CREATE needs an id whose slot is free and whose generation matches the slot. A destroyed slot's generation goes up, so old ids are stale.
 - A text element's children are text nodes only (`CREATE_TEXT`), and its content is their concatenation. A text element is a layout leaf.

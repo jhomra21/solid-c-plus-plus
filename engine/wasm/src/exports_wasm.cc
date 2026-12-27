@@ -352,6 +352,8 @@ EMSCRIPTEN_KEEPALIVE int scx_flush_chunk() {
   return document.flush_chunk(document.buffer()) ? 1 : 0;
 }
 
+EMSCRIPTEN_KEEPALIVE void scx_discard_chunks() { state().engine->document().discard_chunks(); }
+
 /** 0 applied, 1 pending (nothing committed), 2 rejected: scx_apply_reason and scx_apply_detail say
  * why. */
 EMSCRIPTEN_KEEPALIVE int scx_apply() {

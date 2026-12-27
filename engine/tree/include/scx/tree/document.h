@@ -44,6 +44,10 @@ class Document final : public ChunkSink {
    */
   bool flush_chunk(OpBuffer& buffer) override;
 
+  /** Drops the pending chunks of a batch its writer gave up on, so the next COMMIT does not apply
+   * them. */
+  void discard_chunks();
+
   /**
    * Words the pending chunks hold: their ops, plus their string bytes counted as words. A chunk
    * that would take it past kMaxPendingChunkWords is refused (pending_chunk_limit).

@@ -140,6 +140,7 @@ const cases = {
 
         return real.flushChunk();
       },
+      discardChunks: () => real.discardChunks(),
       requestFrame: () => real.requestFrame(),
       measure: (id) => real.measure(id),
       hitTest: (x, y) => real.hitTest(x, y),

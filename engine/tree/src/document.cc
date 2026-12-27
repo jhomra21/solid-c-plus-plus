@@ -60,12 +60,16 @@ bool Document::flush_chunk(OpBuffer& buffer) {
   return false;
 }
 
-ApplyResult Document::drop(ApplyResult result) {
-  result.status = ApplyStatus::kRejected;
-  result.frame_seq = tree_.frame_seq();
+void Document::discard_chunks() {
   chunks_.clear();
   pending_chunk_words_ = 0;
   chunk_error_ = {};
+}
+
+ApplyResult Document::drop(ApplyResult result) {
+  result.status = ApplyStatus::kRejected;
+  result.frame_seq = tree_.frame_seq();
+  discard_chunks();
   buffer_.reset();
 
   return result;

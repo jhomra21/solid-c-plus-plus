@@ -45,6 +45,9 @@ const TALLY = tallyOf([
   ["edit:keyed-move", 5],
   ["edit:reparent", 1],
   ["edit:slot-reuse", 1],
+  ["edit:refused-cycle", 3],
+  ["edit:refused-anchor", 3],
+  ["edit:refused-dead", 5],
   ["edit:remove", 5],
   ["primitive:Text", 20],
 ]);

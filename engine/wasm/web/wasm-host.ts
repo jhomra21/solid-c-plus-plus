@@ -34,6 +34,8 @@ export class WasmEngine {
   private readonly module: ScxModule;
   private created = false;
   private frameWanted = false;
+  /** The batch being written had a chunk refused, and the writer has not dropped it yet. */
+  private chunkRefused = false;
   private firstRefusal: ApplyOutcome | undefined;
   private dispatchCallback: (() => void) | undefined;
   private dispatchProblemCount = 0;
@@ -80,7 +82,19 @@ export class WasmEngine {
   host(): Host {
     return {
       buffers: () => this.buffers(),
-      flushChunk: () => this.module._scx_flush_chunk() === 1,
+      flushChunk: () => {
+        this.applyCommitted();
+        const taken = this.module._scx_flush_chunk() === 1;
+
+        this.chunkRefused = !taken;
+
+        return taken;
+      },
+      discardChunks: () => {
+        this.applyCommitted();
+        this.module._scx_discard_chunks();
+        this.chunkRefused = false;
+      },
       requestFrame: () => {
         this.frameWanted = true;
       },
@@ -90,6 +104,15 @@ export class WasmEngine {
         this.dispatchCallback = callback;
       },
     };
+  }
+
+  /**
+   * Applies the batches that committed and wait for a frame, before the writer's next one is flushed or dropped: the engine takes
+   * no COMMIT in a chunk, and both of those empty the buffer. Once a chunk of that batch was refused there is nothing to apply,
+   * and applying would reject the batch the writer is about to drop.
+   */
+  private applyCommitted(): void {
+    if (!this.chunkRefused) this.apply();
   }
 
   /** Routes a pointer input into the event buffer: kind 0 down, 1 up, 2 cancel. Returns the records made. */

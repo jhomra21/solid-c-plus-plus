@@ -95,9 +95,9 @@ jobs:
           done
 
   # tear (D-62, D-63, tools/tear/README.md) in its own jobs, so it does not lengthen `check` (owner, 2026-12-21). Every commit still runs
-  # every rule, model test and plant (except the nightly-only ones). Each OS has five jobs that build the same things and split the tear
+  # every rule, model test and plant (except the nightly-only ones). Each OS has six jobs that build the same things and split the tear
   # steps, so the tear steps of one job stay under 4 minutes: `rules` runs the CLI, generator and the property tests of every file
-  # that reads no picture, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload), `plants` runs the planted-bug proofs of everything but the reload model (the slowest part on macOS), `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
+  # that reads no picture, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload), `plants` runs the planted-bug proofs of the property tests, `model-plants` those of the models but the reload one, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
   # the WebAssembly module are what the rules read; configuring wasm-release replaces the compile database, which nothing here reads.
   tear:
     name: tear ${{ matrix.part }} (${{ inputs.os }})
@@ -105,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rules, pictures, models, plants, reload-plants]
+        part: [rules, pictures, models, plants, model-plants, reload-plants]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -153,7 +153,11 @@ jobs:
 
       - name: tear (planted bugs, replay)
         if: matrix.part == 'plants'
-        run: bun run test:tear:plant:core
+        run: bun run test:tear:plant:props
+
+      - name: tear (planted bugs of the models, replay)
+        if: matrix.part == 'model-plants'
+        run: bun run test:tear:plant:models
 
       - name: tear (planted bugs of the reload model, replay)
         if: matrix.part == 'reload-plants'

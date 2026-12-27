@@ -89,6 +89,7 @@ export const RELOAD_COVER = {
   "reload:syntax-error": 3,
   "reload:top-level-throw": 3,
   "reload:held-across": 2,
+  "reload:bundle-gone": 3,
 };
 
 export const KINDS = g.frequency<ReloadKind>([10, g.constant("ok")], [2, g.constant("syntax")], [2, g.constant("throw")], [3, g.constant("half")], [1, g.constant("loop")]);
@@ -104,7 +105,11 @@ function reloadAct(w: ReloadWorld, seen: Seen, kind: ReloadKind): void {
   w.state.last = { ...BOOT, op: "reload", logFrom: seen.view.log.length };
   w.state.reloads += 1;
   // The engine drops a press that is held when the app is replaced: nothing is held in the new app.
-  send(w, { op: "reload", kind, held: w.state.held !== null });
+  // A half-written bundle after the first reload is one that is gone instead, as between a build's delete and its write. It is taken from the
+  // count of reloads and not drawn: another kind to draw would change which runs a seed makes, and with them what the plants reach.
+  const written = kind === "half" && w.state.reloads > 1 ? "gone" : kind;
+
+  send(w, { op: "reload", kind: written, held: w.state.held !== null });
   w.state.across = w.state.held !== null && kind === "ok";
   w.state.held = null;
 

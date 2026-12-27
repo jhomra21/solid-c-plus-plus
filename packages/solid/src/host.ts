@@ -45,8 +45,10 @@ export function scratchView(buffers: HostBuffers): Float64Array {
 
 export type Host = {
   buffers(): HostBuffers;
-  /** Hands the ops written so far to the engine as a pending chunk and empties the buffer. */
+  /** Applies the batches already committed, then hands the ops written so far to the engine as a pending chunk and empties the buffer. */
   flushChunk(): boolean;
+  /** Applies the batches already committed, then drops the pending chunks: the batch they are part of was given up. */
+  discardChunks(): void;
   /** Asks the window for a frame: the on-demand loop wakes and runs the frame order. */
   requestFrame(): void;
   /** Applies what is committed, lays out, and writes [x, y, width, height] into scratch. 1 or 0. */

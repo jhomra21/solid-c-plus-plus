@@ -34,6 +34,7 @@ export type ScxModule = {
   _scx_script_tree_path(index: number): number;
   _scx_script_tree_text(index: number): number;
   _scx_flush_chunk(): number;
+  _scx_discard_chunks(): void;
   _scx_apply(): number;
   _scx_apply_reason(): number;
   _scx_apply_detail(): number;

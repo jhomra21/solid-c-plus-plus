@@ -2,7 +2,7 @@ import { assert } from "@anomaly/tear/mbt";
 
 import { normalized } from "../hosts/observe.ts";
 import { aliveKeys } from "./input-plan.ts";
-import { clearedNeverFires, hasTie, liveTimers, logIsTotal, neverEarly, nothingOverdue, removedNeverRuns, throwsOf, timerOrder } from "./input-rules.ts";
+import { clearedNeverFires, hasTie, liveTimers, logIsTotal, neverEarly, nothingOverdue, oncePerFrame, removedNeverRuns, throwsOf, timerOrder } from "./input-rules.ts";
 
 import type { AppLine } from "./input-spec.ts";
 import type { Model } from "./input-plan.ts";
@@ -36,6 +36,22 @@ function pressIsTheHit(ctx: Ctx): string | undefined {
   if (want === null || JSON.stringify(pressed) === JSON.stringify(want)) return undefined;
 
   return `after ${ctx.model.last.op} the boxes say the presses are ${JSON.stringify(want)} and the app ran ${JSON.stringify(pressed)}`;
+}
+
+/** Every tap of a flood runs the handler or is counted as dropped, and nothing is dropped otherwise. */
+function overflowCounted(ctx: Ctx): string | undefined {
+  const { flood } = ctx.model.last;
+  const dropped = ctx.view.dropped ?? 0;
+
+  if (flood === undefined) return dropped === 0 ? undefined : `${ctx.model.last.op} dropped ${dropped} record(s)`;
+  const presses = ctx.fresh.filter((line) => line.k === "press");
+  const stray = presses.find((line) => line.key !== flood.key);
+
+  if (stray !== undefined) return `a flood of taps on ${flood.key} pressed ${stray.key}`;
+
+  if (ctx.view.dropped === undefined || presses.length + dropped === flood.taps) return undefined;
+
+  return `${flood.taps} taps ran ${presses.length} presses and the host counted ${dropped} dropped`;
 }
 
 function overdue(ctx: Ctx): string | undefined {
@@ -100,10 +116,12 @@ const RULES: readonly Rule[] = [
   { name: "command-ran", check: commandRan },
   { name: "removed-never-runs", check: (ctx) => removedNeverRuns(ctx.view.log) },
   { name: "press-is-the-hit", check: pressIsTheHit },
+  { name: "overflow-counted", check: overflowCounted },
   { name: "timer-order", check: (ctx) => timerOrder(ctx.view.log) },
   { name: "never-early", check: (ctx) => neverEarly(ctx.view.log) },
   { name: "cleared-never-fires", check: (ctx) => clearedNeverFires(ctx.view.log) },
   { name: "nothing-overdue", check: overdue },
+  { name: "once-per-frame", check: (ctx) => (ctx.model.last.frame === true ? oncePerFrame(ctx.fresh) : undefined) },
   { name: "clock-is-driven", check: clockIsDriven },
   { name: "idle-no-js", check: idleNoJs },
   { name: "pending-count", check: pendingCount },
@@ -147,12 +165,19 @@ function clearLabels(log: readonly AppLine[]): readonly string[] {
   });
 }
 
+function hugeFired(log: readonly AppLine[]): boolean {
+  const huge = new Set(log.flatMap((line) => (line.k === "set" && (line.delay ?? 0) >= 2_147_483_647 ? [line.id] : [])));
+
+  return log.some((line) => line.k === "fire" && huge.has(line.id));
+}
+
 function timerLabels(log: readonly AppLine[]): readonly string[] {
   const fires = log.filter((line) => line.k === "fire").length;
 
   const labels = [
     ...(hasTie(log) ? ["timer:tie"] : []),
     ...(log.some((line) => line.k === "set" && line.delay === 0) ? ["timer:zero-delay"] : []),
+    ...(hugeFired(log) ? ["timer:huge-delay-fired"] : []),
     ...(log.some((line) => line.k === "set" && line.mode === "i") && fires >= 2 ? ["timer:interval"] : []),
     ...(log.some((line) => line.k === "set" && line.label?.startsWith("c") === true) ? ["timer:set-in-callback"] : []),
   ];

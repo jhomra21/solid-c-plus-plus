@@ -11,7 +11,7 @@ set(SCX_WASM_EXPORTS
   _malloc _free
   _scx_add_font _scx_create _scx_error _scx_protocol_version
   _scx_ops_ptr _scx_ops_words _scx_strings_ptr _scx_strings_bytes _scx_scratch_ptr
-  _scx_flush_chunk _scx_apply _scx_apply_reason _scx_apply_detail
+  _scx_flush_chunk _scx_discard_chunks _scx_apply _scx_apply_reason _scx_apply_detail
   _scx_events_ptr _scx_events_words _scx_events_pending _scx_events_check _scx_events_problem
   _scx_events_clear _scx_events_take_dropped _scx_pointer _scx_hit_test
   _scx_script_load _scx_script_next _scx_script_resume _scx_script_ms _scx_script_path _scx_script_error

@@ -49,6 +49,7 @@ export const INPUT_COVER = {
   "tap:off-node": 5,
   "tap:edge": 10,
   "tap:burst": 3,
+  "tap:flood": 5,
   "tap:overlap": 5,
   "tap:press-ends-elsewhere": 5,
   "tap:on-removed": 2,
@@ -62,6 +63,8 @@ export const INPUT_COVER = {
 };
 
 export const TIMER_COVER = {
+  "timer:frame-zero-interval": 5,
+  "timer:huge-delay-fired": 5,
   "timer:tie": 3,
   "timer:zero-delay": 10,
   "timer:interval": 5,

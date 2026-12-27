@@ -187,7 +187,7 @@ Timers: `timer-order`, `never-early`, `cleared-never-fires`, `nothing-overdue`, 
 | `press-is-the-hit` | `press-to-parent`: the press goes to the parent of the pressed node | TypeScript (`packages/solid/src/events.ts`) |
 | `removed-never-runs` | `removed-handler-runs`: the delivery does not check that the node is still in the tree | TypeScript (`events.ts`) |
 | `throw-once` | `throw-reported-twice`: every failed handler is reported, not only the first of a dispatch | TypeScript (`events.ts`) |
-| `backends-agree` | `wasm-clock-tie`: the WebAssembly clock runs a tie in the other order (changed in the code, see T3 results: `wasm-no-nesting-clamp`) | TypeScript (`engine/wasm/web/virtual-clock.ts`) |
+| `backends-agree` | `wasm-clock-tie`: the WebAssembly clock runs a tie in the other order (changed in the code, see T3 results: `wasm-no-nesting-clamp`, since T5 part 3 `wasm-nesting-clamp-differs`) | TypeScript (`engine/wasm/web/virtual-clock.ts`) |
 
 The list is the plan; the results section says which plant each rule really uses where it changed.
 
@@ -503,3 +503,79 @@ Measured on [the first run of `macos.yml`](https://github.com/jhomra21/solid-c-p
 | `models` | 54 s | 106 s |
 
 Before the split the Windows `rules` tear steps were 124 to 239 s against the 240 s limit. The gate script, run in bash with each event: a schedule at the tested commit skips; a new commit, a manual dispatch and a failed query run.
+
+## T5 part 3: reaching the bugs tear missed (D-65)
+
+Written before the code (D-18). The old tests stay. Each row is a way the rules can still miss the bug, or prove nothing. Every oracle is the real code: a fresh process, a full repaint, the checking mode or another backend (D-63).
+
+| # | Gap (old proofs) | How it can go wrong | Check |
+| --- | --- | --- | --- |
+| G1 | `damage-opacity-parent`, `damage-radius-clip`, `damage-bounds` | Edits pick any node and any prop, so a parent's opacity rarely changes over an unchanged child, a clipping node's radius rarely changes, and a culled node rarely comes back. [paint-reached] | Repaint apps (`gen/paint-gen.ts`) put a faded parent, a rounded clip or a culled box in the tree and then edit the one prop that matters. `retained-equals-full` fails when too few cases made each change. |
+| G2 | `writer-chunk-flush`, `writer-overflow` | Generated apps never fill the op buffer, so no rule sees a flush or a dropped batch. [buffer-full] | A rule runs apps on WebAssembly with small writer buffers (no change to the shipped sizes). The tree equals the same app with the shipped ones. A share of cases must flush. |
+| G2b | found while planning | A batch that fails after a flush is dropped in JavaScript only. The flushed chunks stay pending in the engine and the next commit applies them. [dropped-batch] | A batch that cannot fit is written after others have flushed. It must throw. A later write to a node of that batch must be refused as unknown, and the tree must not change. |
+| G2c | found in review | Batches that committed but have not been applied share the buffer with the next one. If that one must flush, the engine refuses the chunk (it holds a COMMIT) and empties the buffer. If it fails, the writer resets the buffer. Either way the earlier batches are lost and nothing says so. [earlier-batch-survives] | A rule commits batches from timers with no frame between, then a batch that fails without a flush, fails after one, or succeeds with one, with and without a read between or inside. The tree equals the same batches run with the shipped buffers, without the failed one. It runs on WebAssembly and on the native host. |
+| G2d | found while fixing G2c | The engine keeps a refused chunk (the batch passes the pending chunk limit) until the next apply. A fix that applies before the drop would report that chunk as a refused batch and stop the app, where only that batch should be lost. [refused-chunk-drops-one-batch] | A batch with more ops and text than the limit follows a committed batch and is followed by another. It must throw `chunk_rejected`. The engine reports no refused batch, and the tree equals the same batches without it. On WebAssembly and on the native host. |
+| G3 | `writer-cycle`, `writer-anchor`, `writer-dead-node` | No generated edit is one that must be refused. A refused edit that the model also leaves out could be accepted and still compare equal. [refused-edit] | The edits include an insert into its own subtree, an anchor of another parent and a removed node inserted again. The app fails if the call does not throw. Then `edits-equal-fresh` compares after the later edits. |
+| G4 | `events-buffer-full` | No burst is larger than the event buffer, and no model reads the dropped count. [events-counted] | The input model has a tap burst past the buffer. Presses the app ran plus events the host says it dropped equal the taps. |
+| G5 | `timers-starve` | A wait runs passes until nothing is due, so a bug that runs a timer twice in one frame looks the same. [one-frame] | The timer model has a `frame` action that runs one frame. No timer fires twice in it, and a timer armed in it does not fire in it. |
+| G5b | `timers-huge-delay` | No delay is near 2^31 ms and no wait is that long. [huge-delay] | The timer model draws 2^31 - 1 and 2^40 and waits 2^31 - 1 when no interval is live. |
+| G6 | `writer-virtual-marker` | A marker is made only for an empty dynamic slot beside other children. No generated app has one. [empty-slot] | A keyed View of the generated app has an empty slot beside its children. `valid-never-fails` sees the refused batch. |
+| G6b | `writer-frame-seq` | The engine only asks that frame numbers rise. A jump of two breaks no promise, and a rule that expects steps of one copies the writer. | No new rule. The old row `[frame-seq]` stays the check. |
+| G7 | `damage-insert`, `damage-text-node-swap`, `damage-mark-cap` | The plant may change nothing, because another mark covers it. Then neither test can catch it. [plant-is-a-bug] | For each, find the case where the mark is the only one. Make `retained-equals-full` reach it, or move the plant to a mark that matters and run the proof again. |
+| G7b | `dev-bundle-missing` | The plant only changes the reply of a reload check (`retry`, not `unchanged`), and no model removes the bundle. [bundle-gone] | The reload model removes the bundle, asks for a check and requires `unchanged` and an unchanged app. |
+| G8 | all of the above | A rule reaches the new case at seed 1 by luck. [other-seeds] | Each proof also runs five other seeds with the plant, and the number that caught it is reported. |
+| G9 | all of the above | The new cases push a tear step over 240 s, or push old cases under their shares. [budget] | Step times are measured again. No case count or share is lowered. |
+
+### Results
+
+Every planted bug of G1 to G5 and G7 is now caught by a tear rule at seed 1, shrinks, replays in a new process and passes without the plant (`bun tools/tear/replaced/run.ts <id>`). The number after each is the size of the shrunk app at seed 1. Each was also run with five other seeds (2 to 6). All five caught every one but `writer-anchor`, which four caught: at seed 5 none of the 27 cases made a bad anchor, and the run failed on the `edit:refused-anchor` share instead.
+
+| Old proof | Rule that catches it | Nodes |
+| --- | --- | --- |
+| `writer-chunk-flush` | `small-buffer-equals-default` | 3 |
+| `writer-overflow` | `dropped-batch-applies-nothing` | 4 |
+| `writer-cycle`, `writer-anchor` | `edits-equal-fresh` | 1 |
+| `writer-dead-node` | `edits-equal-fresh` | 2 |
+| `writer-virtual-marker` | `valid-never-fails` | 1 |
+| `events-buffer-full` | `overflow-counted` | 2 |
+| `timers-starve` | `once-per-frame` | 2 |
+| `timers-huge-delay` | `nothing-overdue` | 2 |
+| `dev-bundle-missing` | `reload-leaves-nothing` | 2 |
+| `damage-opacity-parent`, `damage-radius-clip`, `damage-bounds` | `retained-equals-full` | 3 |
+| `damage-insert` | `retained-equals-full` | 4 |
+| `damage-text-node-swap` | `retained-equals-full` | 2 |
+| `damage-mark-cap` | `retained-equals-full` | 1042 (the cap is 1024 marks, so it cannot shrink further) |
+
+What changed about the plants themselves:
+
+- `insert-unmarked` changed nothing: the new child's own marks already covered it. It now drops the mark of a move, which is a real stale picture.
+- `oversized-op-flushes-first` became harmless once a dropped batch also dropped its flushed chunks. `writer-overflow` now plants `oversized-op-skipped-silently`.
+- `wasm-no-nesting-clamp` is now `wasm-nesting-clamp-differs` (3 ms where the engine has 4). With no clamp at all, a zero-delay interval stops the model's clock and a different assertion fails first.
+- `damage-text-node-swap`, `damage-mark-cap` and `dev-bundle-missing` were always real bugs. The old rows do not catch them; the tear rules now do.
+
+The per-commit plant step runs `op-after-flush-dropped`, `dropped-batch-kept`, `committed-batches-not-applied-first`, `refused-chunk-rejects-early`, `cycle-check-removed`, `opacity-parent-unmarked`, `event-overflow-uncounted` and `timer-starves-frame`. The others stay proofs only.
+
+A product bug turned up (G2b). `OpWriter.discardBatch()` reset only its own cursors, so chunks already flushed to the engine applied with the next commit. The new `Host.discardChunks()` drops them. `pins/dropped-batch-keeps-chunks.ts` holds the shrunk case.
+
+Review then found that a dropped batch still lost more than its own ops (G2c). Batches that commit from timers with no frame between share the buffer with the next one. The rule `dropped-batch-keeps-earlier` failed on WebAssembly and on the native host before the fix:
+
+| Last batch | Read | Before the fix | After |
+| --- | --- | --- | --- |
+| fails with nothing flushed | none | earlier batches lost on both hosts | kept |
+| fails after a flush | none, inside | earlier batches lost on native; WebAssembly reported `chunk_rejected` for an overflow | kept, reported as overflow |
+| flushes and fits | none, inside | the batch that fits failed with `chunk_rejected` | applies, with the earlier ones |
+
+Both hosts now apply what has committed before they flush or discard. A cut of the buffer and the chunks alone could not do it, because the engine takes no COMMIT in a chunk. `pins/batch-loses-earlier.ts` holds the shrunk case.
+
+Applying first opened a second case (G2d). The engine kept a refused chunk until the next apply, and that apply reported a rejected batch, which stops the app. A `measure()` or `hitTest()` later in the same batch did this before the change too. Both hosts now apply nothing while a chunk of the batch being written is refused. A first fix made `apply_batch` wait, and the fuzz golden tree hash caught it: a raw writer then carried the refusal into its next batch. `pins/refused-chunk-stops-app.ts` holds the case.
+
+The plants `committed-batches-not-applied-first` (WebAssembly host) and `refused-chunk-rejects-early` (native host) run in the per-commit plant step. Each is caught with a 1-node app at seeds 1 to 6. `dropped-batch-keeps-earlier` runs 50 cases, because with 25 a coverage share missed its threshold on some seeds.
+
+The first CI runs showed two jobs over or near their 4 minutes, which local runs did not show. The planted-bug job took about 310 s since the new plants of this part. It is now two jobs, `plants` (the property tests' plants) and `model-plants`; every plant still runs on every commit. The batch rules took 103 s on Windows CI, so each case now runs WebAssembly and native at the same time.
+
+### What tear still cannot see
+
+- `writer-frame-seq`: no rule, by decision (G6b).
+- `writer-float-bits` and `writer-utf8-surrogate`: only the comparison with the C++ builder sees them.
+- `overflow-counted` runs on the native host only, because the web host does not report dropped events.
+- The thinnest new shares are `edit:refused-anchor`, `edit:refused-dead` and the `bundle-gone` reload (3%, 5% and 3% required). About one app in seven makes a bad anchor, so a seed can draw none in 27 cases, as seed 5 did.

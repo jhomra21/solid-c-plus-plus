@@ -46,6 +46,10 @@ export async function pixelFrames(spec: AppSpec): Promise<Frames> {
       snapMs += performance.now() - started;
     }
 
+    // An app that threw draws what it had before: two equal pictures of it would say nothing.
+    const { errors } = await host.state();
+
+    if (errors > 0) throw new Error("the app reported " + String(errors) + " error(s): " + JSON.stringify(host.takeConsole().slice(0, 5)));
     const started = performance.now();
     const cold = await host.snap({ cold: true });
     const noCull = await host.snap({ cold: true, cull: false });

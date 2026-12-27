@@ -188,6 +188,7 @@ New steps of `--drive` (headless):
 - `{"step":"snap"}` with no `path`: draws the current tree offscreen as `--snap` does and replies `{"type":"snap","n":N,"sha256":"<64 hex>","size":[w,h],"damage":"whole|incremental|full","batch":"none|rebuilt|patched|reused","kept":bool,"drawn":bool}`. Optional fields: `cold` (forget the kept frame first, as `--bench-cold` does), `cull` (default true), `png` (also write a PNG there) and `raw` (also write the raw RGBA bytes there). The hash is of the raw device pixels (RGBA8, row by row). The renderer is made on the first use and kept for the process (one adapter line).
 - `{"step":"hit","x":..,"y":..}`: the topmost node at a point (what `--hit` prints), as `{"type":"hit","n":N,"x":..,"y":..,"key":..|null,"id":N|null}`.
 - `state` gains `"handlers"`: the size of the reconciler's handler table for a C++ app, null for a JS app.
+- `{"step":"frame"}` (T5 part 3): one frame at the clock's time, as a window runs it, so the due timers run once. A `wait` runs passes until nothing is due and cannot show what one frame does. Reply: `{"type":"step","n":N,"step":"frame","ok":true}`.
 
 | # | Failure | Exit | Message names |
 | --- | --- | --- | --- |

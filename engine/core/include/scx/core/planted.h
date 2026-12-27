@@ -45,7 +45,8 @@ inline constexpr std::string_view kReloadKeepsRouter = "reload-keeps-router";
 inline constexpr std::string_view kReloadRunsOldBundle = "reload-runs-old-bundle";
 
 // Tear T5: planted bugs of the deletion proofs (plans/tear-replaced-tests.md). Each is of the kind
-// a failure-list row of an old test guards; none is run by the per-commit tear steps.
+// a failure-list row of an old test guards. The per-commit tear steps run the ones that
+// tools/tear/plants/plants.ts names.
 inline constexpr std::string_view kReconcileTextNotUpdated = "reconcile-text-not-updated";
 inline constexpr std::string_view kReconcileKeyedRecreates = "reconcile-keyed-recreates";
 inline constexpr std::string_view kReconcileTypeChangeKept = "reconcile-type-change-kept";
@@ -61,6 +62,7 @@ inline constexpr std::string_view kTimerStarvesFrame = "timer-starves-frame";
 inline constexpr std::string_view kTimerHugeDelayUnclamped = "timer-huge-delay-unclamped";
 inline constexpr std::string_view kStampIgnoresMtime = "stamp-ignores-mtime";
 inline constexpr std::string_view kMissingBundleReloads = "missing-bundle-reloads";
+inline constexpr std::string_view kRefusedChunkRejectsEarly = "refused-chunk-rejects-early";
 
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);

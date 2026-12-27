@@ -74,6 +74,7 @@ std::expected<void, std::string> check_environment() {
       kTimerHugeDelayUnclamped,
       kStampIgnoresMtime,
       kMissingBundleReloads,
+      kRefusedChunkRejectsEarly,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

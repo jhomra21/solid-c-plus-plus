@@ -62,10 +62,16 @@ void WebEngine::set_viewport(float width, float height, float scale) {
 
 tree::ApplyResult WebEngine::apply() { return document_.apply(); }
 
+void WebEngine::apply_for_read() {
+  // A refused chunk is of the batch being written, and the ones before it were applied before it
+  // was flushed: applying now would reject the batch the writer is about to drop.
+  if (document_.chunk_error().reason == tree::Reason::kNone) apply();
+}
+
 void WebEngine::layout() { document_.update_layout(font_, width_, height_); }
 
 bool WebEngine::measure(std::uint32_t id, std::array<double, 4>& rect) {
-  apply();
+  apply_for_read();
   layout();
   const tree::Tree& tree = document_.tree();
   const tree::Tree::Resolved found = tree.resolve(id);
@@ -89,7 +95,7 @@ bool WebEngine::measure(std::uint32_t id, std::array<double, 4>& rect) {
 }
 
 std::uint32_t WebEngine::hit_test(float x, float y) {
-  apply();
+  apply_for_read();
   layout();
   const auto hit = tree::hit_test(document_.tree(), document_.live_slots(), x, y);
 

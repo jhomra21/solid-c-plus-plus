@@ -16,10 +16,15 @@ import type { Json } from "./values.ts";
 
 export type Path = readonly number[];
 
-export type EditOp = "insert" | "remove" | "move" | "reorder" | "style" | "text" | "swap" | "press" | "undo";
+export type EditOp = "insert" | "remove" | "move" | "reorder" | "style" | "text" | "swap" | "press" | "refused" | "undo";
 
 /** The operations the edit generator draws. `undo` is only written by a rule that wants to return to where it started. */
-export const EDIT_OPS: readonly Exclude<EditOp, "undo">[] = ["insert", "remove", "move", "reorder", "style", "text", "swap", "press"];
+export const EDIT_OPS: readonly Exclude<EditOp, "undo">[] = ["insert", "remove", "move", "reorder", "style", "text", "swap", "press", "refused"];
+
+/** An insert the package has to refuse: into the node's own subtree, before an anchor of another parent, or of a removed node. */
+export type Refused = "cycle" | "anchor" | "dead";
+
+const REFUSALS: readonly Refused[] = ["cycle", "anchor", "dead"];
 
 /** A node to insert: a leaf (it has no children). */
 export type NodeInit = { readonly kind: Primitive; readonly key?: string; readonly style: readonly StyleEntry[]; readonly text?: string };
@@ -43,10 +48,19 @@ export type Edit =
   | { readonly op: "style"; readonly path: Path; readonly key: string; readonly value: Json; readonly set: boolean; readonly style: readonly StyleEntry[] }
   | { readonly op: "text"; readonly path: Path; readonly text: string }
   | { readonly op: "swap"; readonly path: Path; readonly kind: Primitive; readonly text?: string }
-  | { readonly op: "press"; readonly path: Path; readonly handler: boolean; readonly disabled: boolean };
+  | { readonly op: "press"; readonly path: Path; readonly handler: boolean; readonly disabled: boolean }
+  | { readonly op: "refused"; readonly kind: "cycle"; readonly parent: Path; readonly node: Path }
+  | { readonly op: "refused"; readonly kind: "anchor"; readonly parent: Path; readonly node: Path; readonly anchor: Path }
+  /** `dead` counts the nodes removed so far, oldest first. */
+  | { readonly op: "refused"; readonly kind: "dead"; readonly parent: Path; readonly dead: number };
 
 /** What the hosts run: the nodes as mounted, then the concrete edits in order. */
 export type Resolved = { readonly nodes: readonly NodeSpec[]; readonly edits: readonly Edit[] };
+
+/** One timer's work in an app whose edits run from timers: the next edit, or a hit test, which applies what has committed. */
+export type TimerWork = readonly ("edit" | "read")[];
+
+export type Launched = Resolved & { readonly timers?: readonly TimerWork[] };
 
 type Model = {
   kind: Primitive;
@@ -147,6 +161,13 @@ function insertEdit(root: Model, raw: RawEdit): Edit | undefined {
   return { op: "insert", parent: parent.path, at, node };
 }
 
+/** How many nodes the edits of a model have removed. */
+const REMOVED = new WeakMap<Model, number>();
+
+const removed = (root: Model): void => {
+  REMOVED.set(root, (REMOVED.get(root) ?? 0) + 1);
+};
+
 /** Removes the newest node an insert made and no edit has removed since: the way back to where the app was. */
 function undoEdit(root: Model): Edit | undefined {
   const stack = INSERTED.get(root) ?? [];
@@ -156,6 +177,7 @@ function undoEdit(root: Model): Edit | undefined {
 
     if (found === undefined || found.path.length === 0) continue;
     parentOf(root, found.path).children.splice(found.path.at(-1) ?? 0, 1);
+    removed(root);
 
     return { op: "remove", path: found.path };
   }
@@ -168,6 +190,7 @@ function removeEdit(root: Model, raw: RawEdit): Edit | undefined {
 
   if (target === undefined) return undefined;
   parentOf(root, target.path).children.splice(target.path.at(-1) ?? 0, 1);
+  removed(root);
 
   return { op: "remove", path: target.path };
 }
@@ -281,7 +304,49 @@ function pressEdit(root: Model, raw: RawEdit): Edit | undefined {
   return { op: "press", path: target.path, handler, disabled };
 }
 
-const RESOLVERS: Readonly<Record<EditOp, (root: Model, raw: RawEdit) => Edit | undefined>> = {
+/** With nothing removed yet, a removal comes first: left to the draws alone, few apps removed a node before they tried it again. */
+function removedThenRefused(root: Model, raw: RawEdit): readonly Edit[] | undefined {
+  const removal = removeEdit(root, raw);
+  const again = removal === undefined ? undefined : refusedEdit(root, raw);
+
+  return removal === undefined || again === undefined ? undefined : [removal, ...[again].flat()];
+}
+
+/** Changes nothing in the model: the tree after a refused edit is the tree before it. */
+function refusedEdit(root: Model, raw: RawEdit): Edit | readonly Edit[] | undefined {
+  const all = placed(root);
+
+  const parent = pick(
+    all.filter((entry) => entry.node.kind !== "Text"),
+    raw.a,
+  );
+
+  const kind = pick(REFUSALS, raw.c);
+
+  if (parent === undefined || kind === undefined) return undefined;
+
+  if (kind === "cycle") return { op: "refused", kind, parent: parent.path, node: parent.path.slice(0, raw.b % (parent.path.length + 1)) };
+
+  if (kind === "dead") {
+    const count = REMOVED.get(root) ?? 0;
+
+    return count === 0 ? removedThenRefused(root, raw) : { op: "refused", kind, parent: parent.path, dead: raw.b % count };
+  }
+
+  const node = pick(
+    all.filter((entry) => !startsWith(parent.path, entry.path)),
+    raw.b,
+  );
+
+  const anchor = pick(
+    all.filter((entry) => entry.node !== node?.node && (entry.path.length === 0 || entry.path.slice(0, -1).join(",") !== parent.path.join(","))),
+    Math.floor(raw.c / REFUSALS.length),
+  );
+
+  return node === undefined || anchor === undefined ? undefined : { op: "refused", kind, parent: parent.path, node: node.path, anchor: anchor.path };
+}
+
+const RESOLVERS: Readonly<Record<EditOp, (root: Model, raw: RawEdit) => Edit | readonly Edit[] | undefined>> = {
   undo: undoEdit,
   insert: insertEdit,
   remove: removeEdit,
@@ -291,6 +356,7 @@ const RESOLVERS: Readonly<Record<EditOp, (root: Model, raw: RawEdit) => Edit | u
   text: textEdit,
   swap: swapEdit,
   press: pressEdit,
+  refused: refusedEdit,
 };
 
 function flatten(root: Model): NodeSpec[] {
@@ -325,8 +391,12 @@ export function resolveSpec(spec: AppSpec): Resolution {
     const edit = RESOLVERS[raw.op](root, raw);
 
     if (edit === undefined) continue;
-    edits.push(edit);
-    states.push(flatten(root));
+
+    // A refusal changes nothing, so both states of a removal and a refusal are the tree after the removal.
+    for (const each of [edit].flat()) {
+      edits.push(each);
+      states.push(flatten(root));
+    }
   }
 
   return { resolved: { nodes: spec.nodes, edits }, final: { nodes: flatten(root) }, states };
@@ -370,6 +440,8 @@ export function cppSpec(spec: AppSpec): CppSpec {
   return { nodes: mountedNodes.map(cppNode), edits: after.map((nodes) => ({ nodes: nodes.map(cppNode) })) };
 }
 
+const refusalLabels = (edits: readonly Edit[]): readonly string[] => [...new Set(edits.flatMap((edit) => (edit.op === "refused" ? ["edit:refused-" + edit.kind] : [])))];
+
 /** The labels the resolved edits show (collect() in the rules). */
 export function editLabels(spec: AppSpec): readonly string[] {
   const { resolved } = resolveSpec(spec);
@@ -386,5 +458,5 @@ export function editLabels(spec: AppSpec): readonly string[] {
 
   if (keys.size === 0) labels.delete("edit:keyed-move");
 
-  return [...labels];
+  return [...labels, ...refusalLabels(resolved.edits)];
 }

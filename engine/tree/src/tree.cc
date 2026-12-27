@@ -349,7 +349,14 @@ PaintMark mark_of(PropId prop) {
 }  // namespace
 
 void Tree::insert(std::uint32_t parent, std::uint32_t child, std::uint32_t before) {
-  if (const std::uint32_t old_parent = node(child)->parent; old_parent != 0) {
+  const std::uint32_t old_parent = node(child)->parent;
+  // A planted bug: a move writes no paint mark, so a change of order alone is never repainted.
+  const bool unmarked = old_parent != 0 && planted::active(planted::kInsertUnmarked);
+
+  if (unmarked) {
+    std::erase(edit(old_parent).children, child);
+    mark_dirty(old_parent);
+  } else if (old_parent != 0) {
     remove(old_parent, child);
   }
 
@@ -362,7 +369,7 @@ void Tree::insert(std::uint32_t parent, std::uint32_t child, std::uint32_t befor
   edit(child).parent = parent;
   mark_dirty(parent);
 
-  if (!planted::active(planted::kInsertUnmarked)) mark_paint(child, PaintMark::kSubtree);
+  if (!unmarked) mark_paint(child, PaintMark::kSubtree);
   mark_text_parent(child);
 }
 

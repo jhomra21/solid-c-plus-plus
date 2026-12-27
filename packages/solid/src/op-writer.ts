@@ -191,7 +191,7 @@ export class OpWriter {
   private reserve(wordCount: number, stringBytes: number): boolean {
     if (this.fits(wordCount, stringBytes)) return true;
 
-    // An op that cannot fit an empty buffer must not flush the ops before it: the engine would keep them.
+    // An op that cannot fit even an empty buffer fails the batch here, without a flush.
     if (HEADER_WORDS + wordCount > this.words.length || stringBytes > this.strings.length) {
       this.failure = "overflow";
 
@@ -334,8 +334,9 @@ export class OpWriter {
     return seq;
   }
 
-  /** Drops the ops of a batch that failed to write, and forgets the failure. */
+  /** Drops the ops of a batch that failed to write, with the chunks already flushed, and forgets the failure. */
   discardBatch(): void {
+    this.host.discardChunks();
     this.ensureViews();
     this.words[HEADER_WRITE_CURSOR_WORD] = HEADER_WORDS;
     this.words[HEADER_STRING_CURSOR_WORD] = 0;

@@ -1,6 +1,6 @@
-import { createSignal } from "@scx/solid";
+import { createSignal, insertNode } from "@scx/solid";
 
-import type { Style } from "@scx/solid";
+import type { SceneNode, Style } from "@scx/solid";
 
 import type { Edit, Path } from "../gen/edits.ts";
 import type { NodeSpec, Primitive, StyleEntry } from "../gen/spec.ts";
@@ -21,6 +21,8 @@ export type Item = {
   readonly handler: Cell<boolean>;
   readonly disabled: Cell<boolean>;
   readonly kids: Cell<readonly Item[]>;
+  /** The node its primitive made last, from the ref. */
+  node?: SceneNode;
 };
 
 type Init = Pick<NodeSpec, "kind" | "key" | "style" | "text" | "handler" | "disabled">;
@@ -79,6 +81,26 @@ function take(root: Item, path: Path): Item {
   return taken;
 }
 
+/** The items taken out of the tree for good, oldest first; their nodes are destroyed by the commit that follows. */
+const dead: Item[] = [];
+
+const nodeOf = (found: Item): SceneNode => must(found.node, "a node");
+
+/** A refused insert has to throw at the call, so an app that gets past it says so. */
+function refused(root: Item, edit: Of<"refused">): void {
+  const parent = nodeOf(at(root, edit.parent));
+  const node = nodeOf(edit.kind === "dead" ? must(dead[edit.dead], "a removed node") : at(root, edit.node));
+  const anchor = edit.kind === "anchor" ? nodeOf(at(root, edit.anchor)) : undefined;
+
+  try {
+    insertNode(parent, node, anchor);
+  } catch {
+    return;
+  }
+
+  throw new Error("gen-app: the " + edit.kind + " insert the package has to refuse was accepted");
+}
+
 function reorder(root: Item, edit: Of<"reorder">): void {
   const holder = at(root, edit.parent);
   const before = holder.kids[0]();
@@ -102,7 +124,7 @@ export function apply(root: Item, edit: Edit): void {
       place(root, edit.parent, edit.at, item(edit.node, []));
       break;
     case "remove":
-      take(root, edit.path);
+      dead.push(take(root, edit.path));
       break;
     case "move":
       place(root, edit.parent, edit.at, take(root, edit.from));
@@ -121,6 +143,9 @@ export function apply(root: Item, edit: Edit): void {
       break;
     case "press":
       press(root, edit);
+      break;
+    case "refused":
+      refused(root, edit);
       break;
   }
 }

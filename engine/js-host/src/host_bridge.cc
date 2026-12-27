@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/tree/hit_test.h"
 #include "scx/tree/schema.h"
 
@@ -131,6 +132,7 @@ Result<void> HostBridge::define_all() {
   const std::pair<std::string_view, HostFunction> functions[] = {
       {"buffers", bind(&HostBridge::buffers)},
       {"flushChunk", bind(&HostBridge::flush_chunk)},
+      {"discardChunks", bind(&HostBridge::discard_chunks)},
       {"measure", bind(&HostBridge::measure)},
       {"hitTest", bind(&HostBridge::hit_test)},
       {"requestFrame", bind(&HostBridge::request_frame)},
@@ -220,6 +222,15 @@ Result<void> HostBridge::check_views() const {
   return {};
 }
 
+void HostBridge::apply_committed() {
+  if (document_->chunk_error().reason != tree::Reason::kNone &&
+      !planted::active(planted::kRefusedChunkRejectsEarly)) {
+    return;
+  }
+
+  if (hooks_.sync) hooks_.sync();
+}
+
 Result<Value> HostBridge::flush_chunk(std::span<const Value> /*args*/) {
   if (auto checked = check_views(); !checked) {
     const Error& problem = checked.error();
@@ -231,7 +242,18 @@ Result<Value> HostBridge::flush_chunk(std::span<const Value> /*args*/) {
 
   const BusyScope busy(busy_);
 
+  apply_committed();
+
   return Value::boolean(document_->flush_chunk(document_->buffer()));
+}
+
+Result<Value> HostBridge::discard_chunks(std::span<const Value> /*args*/) {
+  const BusyScope busy(busy_);
+
+  apply_committed();
+  document_->discard_chunks();
+
+  return Value();
 }
 
 Result<Value> HostBridge::request_frame(std::span<const Value> /*args*/) const {
@@ -243,7 +265,7 @@ Result<Value> HostBridge::request_frame(std::span<const Value> /*args*/) const {
 double HostBridge::measure_node(std::uint32_t id) {
   const BusyScope busy(busy_);
 
-  if (hooks_.sync) hooks_.sync();
+  apply_committed();
   const tree::Tree& tree = document_->tree();
   const tree::Tree::Resolved found = tree.resolve(id);
 
@@ -270,7 +292,7 @@ double HostBridge::measure_node(std::uint32_t id) {
 double HostBridge::hit_at(double x, double y) {
   const BusyScope busy(busy_);
 
-  if (hooks_.sync) hooks_.sync();
+  apply_committed();
 
   const auto hit = tree::hit_test(document_->tree(), document_->live_slots(), static_cast<float>(x),
                                   static_cast<float>(y));

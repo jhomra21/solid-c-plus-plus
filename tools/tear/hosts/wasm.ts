@@ -9,6 +9,7 @@ import { fontBytes, sharedFactory } from "./scene.ts";
 
 import { resolveSpec } from "../gen/edits.ts";
 
+import type { Launched } from "../gen/edits.ts";
 import type { AppSpec } from "../gen/spec.ts";
 
 /**
@@ -21,11 +22,17 @@ import type { AppSpec } from "../gen/spec.ts";
  */
 
 export const VIEWPORT = { width: 420, height: 400 } as const;
-const OP_WORDS = 65_536;
-const STRING_BYTES = 262_144;
+
+/** The sizes of the writer's buffers: what the hosts ship with, unless a rule asks for small ones. */
+export type Buffers = { readonly opWords: number; readonly stringBytes: number };
+
+const SHIPPED: Buffers = { opWords: 65_536, stringBytes: 262_144 };
 const ATLAS_SIDE = 512;
 const CLEAR = 0x121314ff;
 const SETTLE_ROUNDS = 6;
+
+/** Long enough for Bun to run every zero-delay timer of an app. */
+const TIMERS_MS = 20;
 
 export type Run = {
   /** The dump after layout, ids included. */
@@ -34,6 +41,8 @@ export type Run = {
   readonly errors: readonly string[];
   /** The first refusal the engine reported, or an empty string. */
   readonly refusal: string;
+  /** How often the writer handed a chunk over before its commit. */
+  readonly flushes: number;
 };
 
 let counter = 0;
@@ -63,8 +72,13 @@ let queue: Promise<void> = Promise.resolve();
  * One run at a time: the app under test reads `__scx_host`, `scxLaunch` and `scxNextEdit` from globalThis, so a second run that started
  * before the first ended would write and edit through the first one's globals ([one-wasm-run]).
  */
-export function runOnWasm(bundle: string, spec: AppSpec): Promise<Run> {
-  const run = queue.then(() => runAlone(bundle, spec));
+export function runOnWasm(bundle: string, spec: AppSpec, buffers: Buffers = SHIPPED): Promise<Run> {
+  return runLaunched(bundle, resolveSpec(spec).resolved, buffers);
+}
+
+/** The same for concrete edits, which with `timers` run from the app's timers, with no frame between them. */
+export function runLaunched(bundle: string, launch: Launched, buffers: Buffers): Promise<Run> {
+  const run = queue.then(() => runAlone(bundle, launch, buffers));
 
   queue = run.then(
     () => undefined,
@@ -74,7 +88,28 @@ export function runOnWasm(bundle: string, spec: AppSpec): Promise<Run> {
   return run;
 }
 
-async function runAlone(bundle: string, spec: AppSpec): Promise<Run> {
+/** Each edit is its own batch, as it is on the native host: the engine applies the mount, then each edit. */
+async function runEdits(engine: WasmEngine, sent: Launched): Promise<void> {
+  if (sent.timers !== undefined) {
+    engine.apply();
+    // SAFETY: gen-app.tsx puts scxSchedule on globalThis when it runs.
+    (globalThis as { scxSchedule?: () => void }).scxSchedule?.();
+    await Bun.sleep(TIMERS_MS);
+    await settle();
+
+    return;
+  }
+
+  for (let edit = 0; edit < sent.edits.length; edit += 1) {
+    engine.apply();
+    // SAFETY: gen-app.tsx puts scxNextEdit on globalThis when it runs.
+    (globalThis as { scxNextEdit?: () => void }).scxNextEdit?.();
+    await settle();
+    await Bun.sleep(0);
+  }
+}
+
+async function runAlone(bundle: string, launch: Launched, buffers: Buffers): Promise<Run> {
   const create = await sharedFactory();
   const site = resolve(SITE);
   const module = await create({ locateFile: (file: string) => join(site, file) });
@@ -84,14 +119,22 @@ async function runAlone(bundle: string, spec: AppSpec): Promise<Run> {
     ["Inter-Regular.ttf", 400],
     ["Inter-SemiBold.ttf", 600],
   ] as const) engine.addFont(await fontBytes(site, file), weight);
-  engine.create(OP_WORDS, STRING_BYTES, ATLAS_SIDE, CLEAR, false, VIEWPORT.width, VIEWPORT.height);
+  engine.create(buffers.opWords, buffers.stringBytes, ATLAS_SIDE, CLEAR, false, VIEWPORT.width, VIEWPORT.height);
   engine.setViewport(VIEWPORT.width, VIEWPORT.height, 1);
   // The spec goes through JSON as it does to the native host and into the printed app (-0 becomes 0), so every side runs the same values.
-  const resolved = resolveSpec(spec).resolved;
-  // SAFETY: JSON.parse of the resolved spec's own JSON is a resolved spec.
-  const sent = JSON.parse(JSON.stringify(resolved)) as typeof resolved;
+  // SAFETY: JSON.parse of a launch's own JSON is that launch.
+  const sent = JSON.parse(JSON.stringify(launch)) as Launched;
 
-  Object.assign(globalThis, { __scx_host: engine.host(), scxLaunch: { spec: sent } });
+  const host = engine.host();
+  let flushes = 0;
+
+  const counted = (): boolean => {
+    flushes += 1;
+
+    return host.flushChunk();
+  };
+
+  Object.assign(globalThis, { __scx_host: { ...host, flushChunk: counted }, scxLaunch: { spec: sent } });
 
   const errors: string[] = [];
 
@@ -106,26 +149,32 @@ async function runAlone(bundle: string, spec: AppSpec): Promise<Run> {
   const onRejection = (reason: Error | string): void => caught(String(reason));
 
   globalThis.reportError = onError;
+  // The writer throws from the microtask that commits; queued under a timer, that would reach the test runner and not this run.
+  const queueTask = globalThis.queueMicrotask;
+
+  globalThis.queueMicrotask = (task) =>
+    queueTask(() => {
+      try {
+        task();
+      } catch (thrown) {
+        caught(thrown instanceof Error ? thrown.message : String(thrown));
+      }
+    });
   process.on("uncaughtException", onError);
   process.on("unhandledRejection", onRejection);
 
   try {
-    await importScript(bundle);
+    // A mount that throws still leaves the app and its edits: what a later batch does is what some rules look at.
+    await importScript(bundle).catch((thrown: Error) => caught(thrown.message));
     await settle();
     await Bun.sleep(0);
 
-    // Each edit is its own batch, as it is on the native host: the engine applies the mount, then each edit.
-    for (let edit = 0; edit < sent.edits.length; edit += 1) {
-      engine.apply();
-      // SAFETY: gen-app.tsx puts scxNextEdit on globalThis when it runs.
-      (globalThis as { scxNextEdit?: () => void }).scxNextEdit?.();
-      await settle();
-      await Bun.sleep(0);
-    }
+    await runEdits(engine, sent);
   } catch (thrown) {
     caught(thrown instanceof Error ? thrown.message : String(thrown));
   } finally {
     globalThis.reportError = reportError;
+    globalThis.queueMicrotask = queueTask;
     process.off("uncaughtException", onError);
     process.off("unhandledRejection", onRejection);
   }
@@ -135,5 +184,5 @@ async function runAlone(bundle: string, spec: AppSpec): Promise<Run> {
   engine.layout();
   const refusal = engine.refusal() ?? (applied.reason === "none" ? undefined : applied);
 
-  return { tree: engine.dump(), errors, refusal: refusal === undefined ? "" : `${refusal.reason} ${refusal.detail}` };
+  return { tree: engine.dump(), errors, refusal: refusal === undefined ? "" : `${refusal.reason} ${refusal.detail}`, flushes };
 }

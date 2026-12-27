@@ -21,6 +21,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { editedAppGen } from "../gen/edit-gen.ts";
+import { paintLabels, paintAppGen } from "../gen/paint-gen.ts";
 import { SCHEMA_TABLES } from "../gen/tables.ts";
 import { killStrays } from "../hosts/native.ts";
 import { PIXEL_VIEWPORT, pixelFrames } from "../hosts/pixels.ts";
@@ -32,6 +33,9 @@ import type { Frames } from "../hosts/pixels.ts";
 
 /** A snapshot case is slow by nature (a CI runner draws on a software adapter), so the slow-case check is off and shrinking stops after 60 trials (each costs a whole case). Pixel cases a commit runs: one snapshot costs ~0.15 s in the debug build (see artifacts/tear/t2/cost.json), a case of up to 8 snapshots about 1 s. */
 registerProfile("pixels", { maxRuns: 20, maxShrinkTrials: 60, slowCaseMs: null, totalGenerationTimeoutMs: TIMEOUT_MS }, "pr");
+
+/** Twice the cases for the rule whose apps are half general and half repaint apps (gen/paint-gen.ts). */
+registerProfile("repaint", { maxRuns: 40, maxShrinkTrials: 60, slowCaseMs: null, totalGenerationTimeoutMs: TIMEOUT_MS }, "pr");
 
 let blank: Promise<string> | undefined;
 
@@ -79,13 +83,19 @@ const TALLY = tallyOf([
   ["primitive:Text", 20],
   ["edit:style", 10],
   ["edit:remove", 5],
+  ["paint:parent-opacity", 3],
+  ["paint:clip-radius", 3],
+  ["paint:bounds", 3],
+  ["paint:text", 3],
+  ["paint:restack", 3],
+  ["paint:many", 3],
 ]);
 
 /** The picture the retained path kept equals the picture a full repaint makes, and culling off changes none of it. */
 propTest(
   "retained-equals-full",
-  { seed: SEED, timeout: TIMEOUT_MS, profile: "pixels" },
-  over(editedAppGen(SCHEMA_TABLES).map(visible), TALLY, async (spec) => {
+  { seed: SEED, timeout: TIMEOUT_MS, profile: "repaint" },
+  over(gen.frequency<AppSpec>([[1, editedAppGen(SCHEMA_TABLES).map(visible)], [1, paintAppGen()]]), TALLY, async (spec) => {
     const frames = await framesOf("retained-equals-full", spec);
 
     if (frames === undefined) return;
@@ -109,7 +119,7 @@ propTest(
     if (frames.noCull.sha256 !== frames.cold.sha256) problems.push("culling off changes the picture");
 
     if (problems.length > 0) throw failure("retained-equals-full", spec, problems.join("; ") + " (" + describe(frames) + ")");
-  }),
+  }, paintLabels),
 );
 
 /** A clipped box of fixed size, a Text hanging out of its right side. More of the same text past the edge is more of the same picture. */

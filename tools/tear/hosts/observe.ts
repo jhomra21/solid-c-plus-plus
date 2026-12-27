@@ -156,13 +156,15 @@ function problemsOf(state: State): string[] {
   return problems;
 }
 
-async function observeHost(open: () => Promise<NativeHost>, run: (host: NativeHost) => Promise<void>): Promise<{ readonly tree: string; readonly state: State }> {
+async function observeHost(open: () => Promise<NativeHost>, run: (host: NativeHost) => Promise<void>): Promise<{ readonly tree: string; readonly state: State; readonly stopped: readonly string[] }> {
   const host = await open();
+  const stopped: string[] = [];
 
   try {
-    await run(host);
+    // A step the app failed is a finding of the rule that ran it, so it is reported with the rest and not thrown here.
+    await run(host).catch((thrown: Error) => stopped.push(thrown.message));
 
-    return { tree: await host.tree(), state: await host.state() };
+    return { tree: await host.tree(), state: await host.state(), stopped };
   } finally {
     await host.close();
   }
@@ -187,7 +189,7 @@ async function editedNative(backendName: string, spec: AppSpec): Promise<Edited>
   const edited = await observeHost(() => openNative(backend, bundle, spec), (host) => runEdits(host, spec));
   const fresh = await observeHost(() => openNative(backend, bundle, finalSpec(spec)), () => Promise.resolve());
 
-  return { name: `native-${backendName}`, edited: edited.tree, fresh: fresh.tree, problems: [...problemsOf(edited.state), ...problemsOf(fresh.state)], counts: edited.state, freshCounts: fresh.state };
+  return { name: `native-${backendName}`, edited: edited.tree, fresh: fresh.tree, problems: [...edited.stopped, ...problemsOf(edited.state), ...problemsOf(fresh.state)], counts: edited.state, freshCounts: fresh.state };
 }
 
 async function editedGen(spec: AppSpec): Promise<Edited> {
@@ -197,7 +199,7 @@ async function editedGen(spec: AppSpec): Promise<Edited> {
   const edited = await observeHost(() => openGen(backend, spec), (host) => runGenEdits(host, spec));
   const fresh = await observeHost(() => openGen(backend, finalSpec(spec)), () => Promise.resolve());
 
-  return { name: "gen", edited: edited.tree, fresh: fresh.tree, problems: [...problemsOf(edited.state), ...problemsOf(fresh.state)], counts: edited.state, freshCounts: fresh.state };
+  return { name: "gen", edited: edited.tree, fresh: fresh.tree, problems: [...edited.stopped, ...problemsOf(edited.state), ...problemsOf(fresh.state)], counts: edited.state, freshCounts: fresh.state };
 }
 
 /** The app with its edits on WebAssembly, on every native backend and on scx-gen, each next to a fresh mount of the tree the edits end at. */

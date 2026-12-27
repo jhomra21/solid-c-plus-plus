@@ -125,6 +125,8 @@ class Drive {
       state(parsed);
     } else if (name == "call") {
       call(parsed);
+    } else if (name == "frame") {
+      frame(parsed);
     } else if (name == "hit") {
       hit(parsed);
     } else if (name == "reload-check") {
@@ -304,6 +306,20 @@ class Drive {
     *out_ << std::format(R"({{"type":"step","n":{},"step":{},"ok":true}})", step_,
                          tree::json_string("call " + *name))
           << '\n';
+  }
+
+  /** One frame at the clock's time, as a window runs it: the due timers run once, then the batch is
+   * applied. A `wait` runs passes until nothing is due, so it cannot show what one frame does. */
+  void frame(const json::Value& value) {
+    if (!only_fields(value, "frame", {"step"})) return;
+
+    if (const Outcome ran = env_.script.runtime->frame_begin(); !ran) {
+      fail(std::format("script step {} (frame): {}", step_, ran.error()));
+
+      return;
+    }
+
+    *out_ << std::format(R"({{"type":"step","n":{},"step":"frame","ok":true}})", step_) << '\n';
   }
 
   static const char* poll_name(DevPoll poll) {

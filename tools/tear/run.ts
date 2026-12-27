@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-core | plant-reload | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -399,11 +399,18 @@ async function proveOnePlant(plant: Plant): Promise<void> {
   console.log(log.join("\n"));
 }
 
-/** Which plants a run proves: all of them, the reload model's six, or the rest (the reload plants run on every engine of the machine, so CI gives them a job part of their own). */
-type PlantSet = "all" | "reload" | "core";
+/**
+ * Which plants a run proves: all of them, or one of the three CI job parts that keep each part's tear steps under 4 minutes: the
+ * property tests' plants, the other models' plants, and the reload model's six, which run on every engine of the machine.
+ */
+type PlantSet = "all" | "props" | "models" | "reload";
 
 function inSet(plant: Plant, set: PlantSet): boolean {
-  return set === "all" || (set === "reload") === plant.test.endsWith("reload.tear.ts");
+  if (set === "all") return true;
+
+  if (plant.test.endsWith("reload.tear.ts")) return set === "reload";
+
+  return set === (isModel(plant) ? "models" : "props");
 }
 
 async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void> {
@@ -480,14 +487,17 @@ async function main(mode: string | undefined): Promise<void> {
     case "plant":
       await plantStep(false);
       break;
-    case "plant-core":
-      await plantStep(false, "core");
+    case "plant-props":
+      await plantStep(false, "props");
+      break;
+    case "plant-models":
+      await plantStep(false, "models");
       break;
     case "plant-reload":
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-core | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });

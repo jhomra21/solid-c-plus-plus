@@ -13,6 +13,9 @@ import type { AppLine } from "./input-spec.ts";
 const NESTED_MIN_MS = 4;
 const INTERVAL_CLAMP_FIRES = 5;
 
+/** A longer delay waits this long (engine/runtime/include/scx/runtime/timers.h). */
+const MAX_DELAY_MS = 2_147_483_647;
+
 function describe(line: AppLine): string {
   return `#${line.n} ${line.k} ${line.label ?? ""} id ${line.id ?? "?"} at ${line.t}`;
 }
@@ -63,7 +66,9 @@ export function neverEarly(log: readonly AppLine[]): string | undefined {
 
     if (set === undefined || from === undefined) return `never-early: ${describe(line)} has no arming line #${line.arm}`;
 
-    if (line.t < from.t + set.delay) return `never-early: ${describe(line)} ran ${from.t + set.delay - line.t} ms early (armed at ${from.t} for ${set.delay} ms)`;
+    const due = from.t + Math.min(set.delay, MAX_DELAY_MS);
+
+    if (line.t < due) return `never-early: ${describe(line)} ran ${due - line.t} ms early (armed at ${from.t} for ${set.delay} ms)`;
   }
 
   return undefined;
@@ -124,7 +129,8 @@ function maybeClamped(log: readonly AppLine[], timer: Live): boolean {
 /** After a wait that ended at `clock`, no timer the log says is live is due at or before it. */
 export function nothingOverdue(log: readonly AppLine[], clock: number): string | undefined {
   for (const timer of liveTimers(log)) {
-    const wait = maybeClamped(log, timer) ? Math.max(timer.armed.delay, NESTED_MIN_MS) : timer.armed.delay;
+    const asked = Math.min(timer.armed.delay, MAX_DELAY_MS);
+    const wait = maybeClamped(log, timer) ? Math.max(asked, NESTED_MIN_MS) : asked;
 
     if (timer.from.t + wait <= clock) return `nothing-overdue: timer ${timer.armed.id} armed at ${timer.from.t} for ${timer.armed.delay} ms was left unrun with the clock at ${clock}`;
   }
@@ -145,6 +151,25 @@ export function removedNeverRuns(log: readonly AppLine[]): string | undefined {
     for (const key of line.k === "removed" ? (line.keys ?? []) : []) gone.add(key);
 
     if (line.k === "press" && gone.has(line.key ?? "")) return `removed-never-runs: the handler of ${line.key} ran at #${line.n}, after the node was removed`;
+  }
+
+  return undefined;
+}
+
+/** In the lines of one frame, no timer runs twice and none armed in the frame runs. */
+export function oncePerFrame(fresh: readonly AppLine[]): string | undefined {
+  const ran = new Set<number>();
+  const armed = new Set<number>();
+
+  for (const line of fresh) {
+    if (line.k === "set") armed.add(line.id ?? -1);
+
+    if (line.k !== "fire") continue;
+
+    if (ran.has(line.id ?? -1)) return `once-per-frame: ${describe(line)} ran twice in one frame`;
+
+    if (armed.has(line.id ?? -1)) return `once-per-frame: ${describe(line)} ran in the frame that armed it`;
+    ran.add(line.id ?? -1);
   }
 
   return undefined;

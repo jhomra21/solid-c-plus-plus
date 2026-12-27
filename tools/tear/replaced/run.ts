@@ -120,7 +120,7 @@ async function planted<T>(proof: Proof, body: (env: Readonly<Record<string, stri
   writeFileSync(patch.file, applyPlant(patch, patch.file, original));
 
   try {
-    return await body({});
+    return await body({ SCX_PLANT_PROOF: "1" });
   } finally {
     writeFileSync(patch.file, original);
   }

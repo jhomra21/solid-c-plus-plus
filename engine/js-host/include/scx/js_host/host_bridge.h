@@ -46,11 +46,13 @@ inline constexpr std::size_t kScratchEventsDropped = 8;
 inline constexpr std::size_t kScratchBroken = 9;
 
 /**
- * The five-function Host of plan section 2, exposed to JS as `globalThis.__scx_host`:
+ * The Host of plan section 2, exposed to JS as `globalThis.__scx_host`:
  *
  *   buffers()        { ops, strings, scratch, events: ArrayBuffer, version }
  *   flushChunk()     moves the written ops into a pending chunk and empties the buffer; true or
  *                    false
+ *   discardChunks()  drops the pending chunks of a batch JS gave up on. It and
+ *                    flushChunk() first apply the batches that committed before that one
  *   requestFrame()   hooks.request_frame
  *   measure(id)      the node's rect in window coordinates into scratch[0..3]; 1, or 0 when the id
  *                    is not a live node
@@ -123,7 +125,14 @@ class HostBridge {
   static Result<HostBridge*> live(const std::weak_ptr<HostBridge*>& anchor);
   Result<void> check_views() const;
   Result<Value> buffers(std::span<const Value> args);
+  /** Applies the batches that committed and wait for a frame: before a read, and before the
+   * writer's next batch is flushed or dropped, since the engine takes no COMMIT in a chunk and both
+   * of those empty the buffer. Nothing to do once a chunk of that batch was refused, and applying
+   * then would reject the batch the writer is about to drop.
+   */
+  void apply_committed();
   Result<Value> flush_chunk(std::span<const Value> args);
+  Result<Value> discard_chunks(std::span<const Value> args);
   Result<Value> request_frame(std::span<const Value> args) const;
   Result<Value> measure(std::span<const Value> args);
   Result<Value> hit_test(std::span<const Value> args);
