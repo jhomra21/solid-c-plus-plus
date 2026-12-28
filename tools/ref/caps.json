@@ -46,17 +46,6 @@
       "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de; OPEN: 3 apps over the cap, worst 4", "histogram": [308034777, 1190292, 6408, 523] }
     },
     {
-      "backend": "metal",
-      "kind": "integrated",
-      "vendor": "0x106b",
-      "cap": 2,
-      "date": "2026-12-27",
-      "adapter": "Apple Paravirtual device [apple] (hosted macOS)",
-      "driver": "pictures of CI run 52191891328; the vendor id is Apple's, not read from that run",
-      "goldens": { "pictures": 35, "histogram": [6242241, 199389, 130, 0] },
-      "corpus": { "what": "not measured", "histogram": null }
-    },
-    {
       "backend": "webgpu",
       "kind": "unknown",
       "vendor": "0x10de",

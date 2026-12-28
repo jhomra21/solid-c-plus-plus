@@ -53,6 +53,8 @@ Pixels at a delta of 0, 1, 2 and more. Goldens are against the checked-in pictur
 
 Chromium's WebGPU (`webgpu/unknown/0x10de`) against native D3D11 on the eight script snaps of `wasm.test.ts`: worst 0 (1088000, 0, 0, 0).
 
+Metal has no row in `caps.json` yet: the run above did not record the vendor id, so it uses the ceiling. `measure.ts --goldens` on a Mac prints the key.
+
 Not measured: the M3 Pro, the hosted runners' corpus, and Chromium on the corpus.
 
 ## Findings: three apps over 2 on WARP
