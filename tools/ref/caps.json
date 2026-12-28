@@ -1,5 +1,5 @@
 {
-  "note": "Measured 2026-12-27 (D-64, tear T5). Not yet gating: tools/e2e/golden.ts keeps D-57's rule until the WARP corpus findings are decided (tools/ref/README.md). Histograms count pixels at 0, 1, 2 and more levels.",
+  "note": "Measured 2026-12-27 (D-64, tear T5). Gating since the golden switch: tools/e2e/golden.ts allows no golden pixel further off than the adapter's cap. Two WARP corpus findings stay open (tools/ref/README.md). Histograms count pixels at 0, 1, 2 and more levels.",
   "rows": [
     {
       "backend": "d3d11",

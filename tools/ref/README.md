@@ -2,26 +2,28 @@
 
 A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64, later) reuses them; it is not built.
 
-## State (2026-12-27): the golden switch is not made
+## State (2026-12-28): the goldens use the cap
 
-The goldens still use D-57's rule (2 levels, at most 0.5% of the pixels, `tools/e2e/golden.ts`). Every golden is within 2 levels with no pixel over on every adapter measured, but the generated corpus on WARP has three apps over 2 (worst 4). D-64 says the cap is not raised to hide a mismatch, so the owner decides first. The findings are below.
+No pixel of a checked-in golden may be further off than the cap of the adapter that drew the picture (`tools/e2e/golden.ts`): 0 on the RTX, 2 on WARP, and the ceiling 2 on an adapter with no row, which the run says. D-57's share of 0.5% is gone. It covers `goldens.test.ts`, `paint-lab.test.ts` and, under Chromium's row, `wasm.test.ts`'s script pictures against native. Two runs on one machine stay byte-exact.
+
+The owner switched with findings still open in the generated corpus on WARP (below). The cap is not raised for them.
 
 ## Ways this can fail
 
-Written before the code (D-18). "goldens" is `tools/e2e/goldens.test.ts`. Rows marked "switch" bind the golden check once it moves to the cap.
+Written before the code (D-18). "goldens" is `tools/e2e/goldens.test.ts`. Rows marked "switch" bind the golden check.
 
 | # | How it can go wrong | Check |
 | --- | --- | --- |
 | 1 | The adapter key is wrong, so another adapter's cap is used. [key-read] | goldens `[adapter-key]`: the key is read from a run's own adapter line and the shader cache's `key.txt` (backend, vendor and device id); a missing line or `key.txt` is an error, never a default. |
 | 2 | A fallback to WARP is reported as hardware (hosted Windows says `integrated`). [warp-is-software] | goldens `[adapter-key]`: vendor 0x1414, device 0x8c is `software` whatever the line says. `measure.ts` fails when the adapter is not the one asked for. |
-| 3 | An adapter with no row passes without anyone knowing. [no-row-said] | goldens `[caps-file]`: the lookup says the ceiling stands in; `measure.ts --goldens` prints it. Switch: the golden check prints it. |
+| 3 | An adapter with no row passes without anyone knowing. [no-row-said] | goldens `[caps-file]`: the lookup says the ceiling stands in; `measure.ts --goldens` prints it. Switch: the golden check prints it (goldens `[no-row-said]`). |
 | 4 | A cap above 2 gets into the file. [ceiling] | goldens `[caps-file]`: loading `caps.json` fails on any cap above 2. |
 | 5 | The rule is an average or a share. [zero-over] | goldens `[cap-compare]`: one pixel one level over the cap is counted; a delta equal to the cap on every pixel is not. |
 | 6 | Two pictures of different sizes are compared over their common part. [sizes] | goldens `[cap-compare]`: different sizes are refused. |
-| 7 | The rule is too loose to see a real bug. [real-bug] | goldens `[cap-compare]`: the `translate-half-pixel` plant and one altered pixel are over the cap. D-57's share passes both (0.104% of the pixels for the plant). |
-| 8 | A failure does not say how bad it is. [delta-said] | `measure.ts` names the picture, both pixel values, the worst delta and the count. Switch: the golden check's message has the picture, adapter, cap, worst delta, position and count. |
+| 7 | The rule is too loose to see a real bug. [real-bug] | goldens `[cap-compare]`: the `translate-half-pixel` plant and one altered pixel are over the cap. D-57's share passed both (0.104% of the pixels for the plant). Switch: both fail `expectGolden` (goldens `[real-bug]`). |
+| 8 | A failure does not say how bad it is. [delta-said] | `measure.ts` names the picture, both pixel values, the worst delta and the count. Switch: the golden check's message has the picture, adapter, cap, worst delta, position and count (goldens `[delta-said]`). |
 | 9 | The shared comparison changes what the tear rules do. [tear-same] | `test:props:pictures` and `test:tear:plant`; `compare` in `shots.ts` keeps cap 0 and `compareMoved` keeps `MOVED_CAP` 2. |
-| 10 | An update of goldens hides a change. [update-said] | `expectGolden` prints the delta of every golden it rewrites. The PNG diff is still reviewed in git. Switch: no golden is written from a software adapter. |
+| 10 | An update of goldens hides a change. [update-said] | `expectGolden` prints the delta of every golden it rewrites. The PNG diff is still reviewed in git. Switch: no golden is written from a software adapter (goldens `[update-said]`). |
 | 11 | An empty or truncated corpus file passes. [file-whole] | goldens `[corpus-file]`: the reader refuses zero apps, a cut file, a changed byte and a picture of the wrong length. |
 | 12 | Corpus files of different generators or commits are compared. [same-corpus] | `measure.ts --against`: the drawing sources' hash and each app's spec hash must be equal; uncommitted drawing sources are refused. goldens `[corpus-file]`. |
 | 13 | The corpus is blank or one adapter draws part of it. [all-drawn] | `measure.ts`: every child's adapter must equal the first; the share of blank pictures is printed and must be under half. |
@@ -31,7 +33,7 @@ Written before the code (D-18). "goldens" is `tools/e2e/goldens.test.ts`. Rows m
 | 17 | The hardware scenario falls back to WARP (hosted Windows), and gets the hardware cap or writes goldens. [fallback-cap] | Switch: the cap and the refusal follow the run's key, never the scenario's name. goldens `[golden-run]` on the WARP run; `[update-said]`. |
 | 18 | An executable prints no adapter line, and its picture passes under a default cap. [no-line] | Switch: the check fails. goldens `[golden-run]`: a run that draws nothing is an error. |
 | 19 | A picture left by an earlier run is compared, because this run wrote none. [stale-picture] | Switch: the file is removed before the run. goldens `[golden-run]`: it is gone after a run that writes none. |
-| 20 | The WASM comparison takes the native run's cap, or a default, for the browser's picture. [browser-cap] | Switch: `wasm.test.ts` `[png-parity]` builds the key from the page's own adapter report; a page that reports no device is an error, and a vendor with no row is said. |
+| 20 | The WASM comparison takes the native run's cap, or a default, for the browser's picture. [browser-cap] | Switch: `wasm.test.ts` `[png-parity]` builds the key from the page's own adapter report; a page that reports no device is an error, and a vendor with no row is said. The native side is drawn on the hardware adapter, the one the browser's row was measured against, whatever `SCX_GPU_ADAPTER` says. |
 
 ## Measuring
 
