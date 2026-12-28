@@ -15,6 +15,8 @@
  *  6. Two files write the same path and one deletes or overwrites what the other is reading -> each file writes into its own folder.
  *  7. A file that measures time, CPU, memory, frames or wake-ups, sends real input or counts on its window runs beside others ->
  *     it is listed below, with the reason.
+ *  8. The parallel group takes every core of a developer machine, which other work also runs on (D-69) -> at most 8 workers there
+ *     and no more than half of the cores; CI uses every core.
  */
 import { join } from "node:path";
 
