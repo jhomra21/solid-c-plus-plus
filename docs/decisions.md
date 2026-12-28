@@ -688,3 +688,11 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Limit:** everything we run on the Windows PC uses at most 8 of its 24 logical cores together, also when it looks idle, and at most 4 while the owner is using it. This covers lint, builds, tests and all workers, so heavy jobs run one after another.
 - **Defaults:** on a developer machine the tools start at most 8 processes and never more than half of the logical cores. CI uses all the cores it has. The Mac keeps its own sharing rules (one heavy job at a time).
 - **Cost:** checks take longer than they could. Move heavy checking to CI where that gives the same proof.
+
+**D-70. Lint checks what changed before a commit, and everything before a merge.** (2026-12-28)
+- **Owner:** approved after seeing where lint spends its time. This changes the rule that the full lint passes locally before every commit (D-24, D-25).
+- **Before a commit:** `bun run lint:changed` must exit 0. clang-tidy checks the changed C++ files and every file that includes a changed header; the other linters take seconds and still check everything. A change to the lint or build configuration runs the full clang-tidy.
+- **Before a merge to master:** the full `bun run lint` must have passed in CI on exactly the commit that is merged. Commits that change only Markdown need no CI run (D-68).
+- **Until the command exists on master**, the full local lint stays the rule.
+- **Why:** clang-tidy is nearly all of the 10 minutes. In a sample of 18 source files its deep analyzer (`clang-analyzer-*`) took about 70% of the time (60.5 s with it, 18.9 s without; one file failed in both). No check is switched off.
+- **Rejected:** clangd-tidy as the main check, because it silently leaves out checks that clangd does not support; `bun lint` instead of Oxlint, because it covers only JS and TS, where Oxlint already takes under a second, and it follows Oxlint 1.87's rules while we use 1.97.
