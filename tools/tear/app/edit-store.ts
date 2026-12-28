@@ -136,7 +136,7 @@ export function apply(root: Item, edit: Edit): void {
       at(root, edit.path).style[1](styleOf(edit.style));
       break;
     case "text":
-      at(root, edit.path).text[1](edit.text);
+      at(root, edit.path).text[1](edit.times === undefined ? edit.text : edit.text.repeat(edit.times));
       break;
     case "swap":
       swap(root, edit);

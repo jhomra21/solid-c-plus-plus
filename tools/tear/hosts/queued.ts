@@ -26,8 +26,8 @@ const TOO_BIG = { wasm: SMALL.stringBytes + 1, native: 262_145 } as const;
 
 const SHIPPED: Buffers = { opWords: 65_536, stringBytes: 262_144 };
 
-/** Each one nearly fills the shipped string buffer, and together they pass the engine's 16 MiB of pending chunks. */
-const PAST_THE_CHUNK_LIMIT: readonly string[] = Array.from({ length: 70 }, (_, index) => (index % 2 === 0 ? "a" : "b").repeat(250_000));
+/** Each text nearly fills the shipped string buffer, and together they pass the engine's 16 MiB of pending chunks. Two letters in turn, so each write changes the text. */
+const PAST_THE_CHUNK_LIMIT: readonly Edit[] = Array.from({ length: 70 }, (_, index): Edit => ({ op: "text", path: [0], text: index % 2 === 0 ? "a" : "b", times: 250_000 }));
 
 /**
  * The write to the root that the batch rules make after everything else. It has to send an op and show in the dump whatever style the
@@ -76,7 +76,7 @@ async function onNative(backend: (typeof BACKENDS)[number], launch: Launched, op
 function refusedLaunch(spec: AppSpec, failed: boolean): Launched {
   const { nodes, edits } = resolveSpec(spec).resolved;
   const earlier = [...edits, insert("held")];
-  const big = failed ? PAST_THE_CHUNK_LIMIT.map((text): Edit => ({ op: "text", path: [0], text })) : [];
+  const big = failed ? PAST_THE_CHUNK_LIMIT : [];
   // The read at its end comes after the refused chunk and before the writer drops the batch. The run without that batch keeps the
   // read: a read lays out, and both runs of a comparison need the same layouts.
   const refused: TimerWork = [...big.map(() => "edit" as const), "read"];

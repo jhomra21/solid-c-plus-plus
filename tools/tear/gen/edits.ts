@@ -46,7 +46,8 @@ export type Edit =
   | { readonly op: "move"; readonly from: Path; readonly parent: Path; readonly at: number }
   | { readonly op: "reorder"; readonly parent: Path; readonly order: readonly number[] }
   | { readonly op: "style"; readonly path: Path; readonly key: string; readonly value: Json; readonly set: boolean; readonly style: readonly StyleEntry[] }
-  | { readonly op: "text"; readonly path: Path; readonly text: string }
+  /** `times`: the node takes `text` that many times over. The app makes a long text itself, because a host that sends it spends seconds on the launch script. */
+  | { readonly op: "text"; readonly path: Path; readonly text: string; readonly times?: number }
   | { readonly op: "swap"; readonly path: Path; readonly kind: Primitive; readonly text?: string }
   | { readonly op: "press"; readonly path: Path; readonly handler: boolean; readonly disabled: boolean }
   | { readonly op: "refused"; readonly kind: "cycle"; readonly parent: Path; readonly node: Path }

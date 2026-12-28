@@ -578,6 +578,8 @@ Applying first opened a second case (G2d). The engine kept a refused chunk until
 
 The plants `committed-batches-not-applied-first` (WebAssembly host) and `refused-chunk-rejects-early` (native host) run in the per-commit plant step. Each is caught with a 1-node app at seeds 1 to 6. `dropped-batch-keeps-earlier` runs 50 cases, because with 25 a coverage share missed its threshold on some seeds.
 
+`refused-chunk-drops-one-batch` passes the real chunk limit with 70 text writes of 250,000 letters. A host sends each as one letter and a count (`times`), and the app repeats it, so the writer and the engine get the same ops as before. Until 2026-12-28 the hosts sent the text itself: a launch script of about 17.5 MB. A debug `scx-app` took about 1.2 s to read it, because `read_file` (`engine/scx/src/js_app.cc`) reads one character at a time, and the rule once passed its hour in a nightly run. Measured on Windows with the nightly profile, 50 cases, seeds 20261228 and 20261229, two runs each, alternating: 63.0 to 72.5 s before and 21.1 to 30.3 s after (medians 1.28 and 0.43 s a case). 1,000 cases with seed 20261228 took 439 s. Keep megabytes out of a launch script.
+
 The first CI runs showed two jobs over or near their 4 minutes, which local runs did not show. The planted-bug job took about 310 s since the new plants of this part. It is now two jobs, `plants` (the property tests' plants) and `model-plants`; every plant still runs on every commit. The batch rules took 103 s on Windows CI, so each case now runs WebAssembly and native at the same time.
 
 ### What tear still cannot see
