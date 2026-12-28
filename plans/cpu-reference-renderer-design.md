@@ -358,4 +358,4 @@ Settled in review (2026-12-27), because an earlier decision already answers them
 - macOS `pictures` and current `plants` step times after the job split.
 - That Bun's `Math.exp` and `Math.sin` give the same bits on Windows and macOS (row 18 tests it).
 - Rune's `rune-ref` was read in part: `compare.rs`, `gpu.rs` tolerance code, the raster loop of `lib.rs:331-351`, the test names of `tests/differential.rs`, `Cargo.toml`, and `research/24`. I did not read `shader.rs`, `layer.rs`, `generate.rs` or `validate.rs` line by line.
-- `drive.cc` line numbers are from the checkout; the file differs on `origin/ci/tear-nightly-fix` (16 lines added), so they may be off by a few lines there.
+- `drive.cc` line numbers are from the checkout; the file differs at e1066d9 (16 lines added), so they may be off by a few lines there.
