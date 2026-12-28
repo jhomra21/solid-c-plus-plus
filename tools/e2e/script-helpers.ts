@@ -32,6 +32,18 @@ export function writeFile(path: string, content: string): string {
   return path;
 }
 
+const TAP_FIXTURE = join("tools", "e2e", "fixtures", "hello-script", "tap.json");
+
+/**
+ * A copy of the hello tap script that writes its dumps and pictures into `directory`. The fixture names
+ * artifacts/e2e/hello-script, which hello-script.test.ts empties, so a file that runs beside it needs its own copy.
+ */
+export function tapScriptInto(directory: string): string {
+  const script = readFileSync(TAP_FIXTURE, "utf8").replaceAll("artifacts/e2e/hello-script", directory.replaceAll("\\", "/"));
+
+  return writeFile(join(directory, "tap.script.json"), script);
+}
+
 export type Scripted = {
   readonly run: Run;
   readonly trace: readonly TraceLine[];

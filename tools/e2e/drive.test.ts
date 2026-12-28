@@ -20,12 +20,12 @@ import { join } from "node:path";
 import { bundleApp } from "../../packages/solid/bundle.ts";
 
 import { binary, DEFAULT_BACKEND } from "./js.ts";
+import { tapScriptInto } from "./script-helpers.ts";
 
 /** Outputs sit in artifacts/e2e/drive/. The host is scx-app with a Solid bundle; the tap script is Phase 1's tap.json. */
 const DIRECTORY = join("artifacts", "e2e", "drive");
 const HELLO = join(DIRECTORY, "hello.js");
 const TIMER = join(DIRECTORY, "timer.js");
-const TAP = join("tools", "e2e", "fixtures", "hello-script", "tap.json");
 const TIMEOUT_MS = 60_000;
 
 /** A reply line of --drive or --script: the fields the cases read. */
@@ -155,11 +155,11 @@ describe("--drive", () => {
   }, TIMEOUT_MS);
 
   test("[drive-equals-script] tap.json fed line by line gives the same step lines, trace and tree as --script", async () => {
-    const steps: object[] = JSON.parse(readFileSync(TAP, "utf8"));
+    const script = tapScriptInto(DIRECTORY);
+    const steps: object[] = JSON.parse(readFileSync(script, "utf8"));
     const names = ["script", "drive"];
     const paths = (name: string) => ({ trace: join(DIRECTORY, `${name}.trace.jsonl`), tree: join(DIRECTORY, `${name}.tree.json`) });
     // The script's tree and snap steps write where the file says; the run writes its final tree where --tree says.
-    mkdirSync(join("artifacts", "e2e", "hello-script"), { recursive: true });
     const ran: Done[] = [];
 
     for (const name of names) {
@@ -167,7 +167,7 @@ describe("--drive", () => {
         const { trace, tree } = paths(name);
 
         if (name === "script") {
-          const child = Bun.spawn([binary("scx-app", DEFAULT_BACKEND), ...hello, "--script", TAP, "--trace", trace, "--tree", tree], { stdout: "pipe", stderr: "pipe" });
+          const child = Bun.spawn([binary("scx-app", DEFAULT_BACKEND), ...hello, "--script", script, "--trace", trace, "--tree", tree], { stdout: "pipe", stderr: "pipe" });
           const [out, , code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 
           return { code, out, err: "", lines: parse(out) };

@@ -205,9 +205,11 @@ for (const target of targets) {
     }, TIMEOUT_MS);
 
     test("[determinism] one seed gives one report, another seed gives another", async () => {
-      const first = await fuzz(target, "determinism-a.json", SEED, SHORT_BATCHES);
-      const second = await fuzz(target, "determinism-b.json", SEED, SHORT_BATCHES);
-      const other = await fuzz(target, "determinism-c.json", SEED + 1, SHORT_BATCHES);
+      const [first, second, other] = await Promise.all([
+        fuzz(target, "determinism-a.json", SEED, SHORT_BATCHES),
+        fuzz(target, "determinism-b.json", SEED, SHORT_BATCHES),
+        fuzz(target, "determinism-c.json", SEED + 1, SHORT_BATCHES),
+      ]);
 
       expect(withoutWall(second)).toEqual(withoutWall(first));
       expect(other.finalHash).not.toBe(first.finalHash);
@@ -221,8 +223,10 @@ for (const target of targets) {
     }, TIMEOUT_MS);
 
     test("[no-growth] the tree and the largest batch are bounded, and a longer run does not raise them", async () => {
-      const short = await fuzz(target, "growth-short.json", SEED, SHORT_BATCHES);
-      const long = await fuzz(target, "growth-long.json", SEED, SHORT_BATCHES * 5);
+      const [short, long] = await Promise.all([
+        fuzz(target, "growth-short.json", SEED, SHORT_BATCHES),
+        fuzz(target, "growth-long.json", SEED, SHORT_BATCHES * 5),
+      ]);
 
       expect(long.tree.peakNodes).toBeLessThan(PEAK_NODES_LIMIT);
       expect(long.tree.peakBatchWords).toBeLessThanOrEqual(LIMITS.maxPendingChunkWords);
