@@ -98,6 +98,8 @@ export type NativeHost = {
   takeConsole(): ConsoleLine[];
   /** The records the event buffer counted as dropped since the last take (a child started with `trace`). */
   takeDropped(): number;
+  /** What the child wrote to stderr besides console lines; all of it once close() has resolved. */
+  stderrText(): string;
   close(): Promise<void>;
 };
 
@@ -156,6 +158,7 @@ class Child implements NativeHost {
   private readonly decoder = new TextDecoder();
   private buffered = "";
   private stderr = "";
+  private readonly drained: Promise<void>;
   /** The lines the app wrote with console.log since they were last taken (the drive loop prints them as `console` replies). */
   private readonly console: ConsoleLine[] = [];
   private steps = 0;
@@ -171,7 +174,7 @@ class Child implements NativeHost {
     children.add(child.pid);
     this.chunks = child.stdout[Symbol.asyncIterator]();
     // The app's console.log goes to stderr as {"type":"console",...} lines (engine/scx/src/js_app.cc); the rest is kept for messages.
-    void (async () => {
+    this.drained = (async () => {
       let pending = "";
 
       for await (const chunk of child.stderr) {
@@ -283,6 +286,10 @@ class Child implements NativeHost {
     return this.send(line, true);
   }
 
+  stderrText(): string {
+    return this.stderr;
+  }
+
   takeConsole(): ConsoleLine[] {
     return this.console.splice(0);
   }
@@ -317,6 +324,8 @@ class Child implements NativeHost {
         this.process.kill();
         await this.process.exited;
       }
+
+      await this.drained;
     } finally {
       children.delete(pid);
       rmSync(this.directory, { recursive: true, force: true });

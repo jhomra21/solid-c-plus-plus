@@ -3,8 +3,10 @@ import { dirname } from "node:path";
 
 import { expect } from "bun:test";
 
+import { comparePictures } from "../ref/compare.ts";
 import { loadPng } from "./examples.ts";
 
+import type { Histogram } from "../ref/compare.ts";
 import type { Image } from "./png.ts";
 
 /**
@@ -20,26 +22,14 @@ export const LEVELS = 2;
 /** At most this share of the pixels may differ (half a percent). */
 export const SHARE = 0.005;
 
-export type GoldenDiff = { readonly differing: number; readonly share: number; readonly worst: number };
+export type GoldenDiff = { readonly differing: number; readonly share: number; readonly worst: number; readonly worstAt: string; /** Pixels at 0, 1, 2 and more levels (D-64's measurement reads this). */ readonly histogram: Histogram };
 
 export function compareToGolden(actual: Image, golden: Image): GoldenDiff {
   if (actual.width !== golden.width || actual.height !== golden.height) throw new Error(`image sizes differ: ${actual.width}x${actual.height} vs ${golden.width}x${golden.height}`);
-  let differing = 0;
-  let worst = 0;
+  const { over, maxDelta, worstAt, histogram } = comparePictures(golden, actual, LEVELS);
+  const at = worstAt === undefined ? "" : `(${worstAt.x}, ${worstAt.y})`;
 
-  for (let pixel = 0; pixel < actual.width * actual.height; pixel += 1) {
-    let largest = 0;
-
-    for (let channel = 0; channel < 4; channel += 1) {
-      largest = Math.max(largest, Math.abs((actual.rgba[pixel * 4 + channel] ?? 0) - (golden.rgba[pixel * 4 + channel] ?? 0)));
-    }
-
-    worst = Math.max(worst, largest);
-
-    if (largest > LEVELS) differing += 1;
-  }
-
-  return { differing, share: differing / (actual.width * actual.height), worst };
+  return { differing: over, share: over / (actual.width * actual.height), worst: maxDelta, worstAt: at, histogram };
 }
 
 /** SCX_UPDATE_GOLDENS=1 rewrites the goldens from the run that is allowed to (the hardware adapter): review the diff before you commit it. */
@@ -58,6 +48,13 @@ export function goldenName(scene: string, scale: number): string {
  */
 export function expectGolden(actualPath: string, goldenPath: string, mayUpdate: boolean, label: string): GoldenDiff {
   if (updatingGoldens() && mayUpdate) {
+    // Said before the file is replaced, so an update cannot hide a change.
+    if (existsSync(goldenPath)) {
+      const old = compareToGolden(loadPng(actualPath), loadPng(goldenPath));
+
+      if (old.worst > 0) console.log(`[golden rewritten] ${goldenPath}: worst delta ${old.worst} at ${old.worstAt}, pixels at 0, 1, 2, more: ${old.histogram.join(", ")}`);
+    }
+
     mkdirSync(dirname(goldenPath), { recursive: true });
     copyFileSync(actualPath, goldenPath);
   }

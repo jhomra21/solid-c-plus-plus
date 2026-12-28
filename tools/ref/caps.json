@@ -1,0 +1,60 @@
+{
+  "note": "Measured 2026-12-27 (D-64, tear T5). Not yet gating: tools/e2e/golden.ts keeps D-57's rule until the WARP corpus findings are decided (tools/ref/README.md). Histograms count pixels at 0, 1, 2 and more levels.",
+  "rows": [
+    {
+      "backend": "d3d11",
+      "kind": "discrete",
+      "vendor": "0x10de",
+      "cap": 0,
+      "date": "2026-12-27",
+      "adapter": "NVIDIA GeForce RTX 5070 Ti [nvidia]",
+      "driver": "D3D11 driver version 32.0.16.2101",
+      "goldens": { "pictures": 35, "histogram": [6441760, 0, 0, 0] },
+      "corpus": { "what": "2000 apps at seed 1, a second run against the first", "histogram": [309232000, 0, 0, 0] }
+    },
+    {
+      "backend": "d3d12",
+      "kind": "discrete",
+      "vendor": "0x10de",
+      "cap": 0,
+      "date": "2026-12-27",
+      "adapter": "NVIDIA GeForce RTX 5070 Ti [nvidia]",
+      "driver": "D3D12 driver version 32.0.16.2101",
+      "goldens": { "pictures": 35, "histogram": [6441760, 0, 0, 0] },
+      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de", "histogram": [309232000, 0, 0, 0] }
+    },
+    {
+      "backend": "d3d11",
+      "kind": "software",
+      "vendor": "0x1414",
+      "cap": 2,
+      "date": "2026-12-27",
+      "adapter": "Microsoft Basic Render Driver [microsoft]",
+      "driver": "D3D11 driver version 10.0.26100.9818; hosted Windows goldens (CI run 52192245745) have the same histogram",
+      "goldens": { "pictures": 35, "histogram": [6299031, 142728, 1, 0] },
+      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de; OPEN: 3 apps over the cap, worst 4", "histogram": [308034777, 1190292, 6408, 523] }
+    },
+    {
+      "backend": "d3d12",
+      "kind": "software",
+      "vendor": "0x1414",
+      "cap": 2,
+      "date": "2026-12-27",
+      "adapter": "Microsoft Basic Render Driver [microsoft]",
+      "driver": "D3D12 driver version 10.0.26100.9818",
+      "goldens": { "pictures": 35, "histogram": [6299031, 142728, 1, 0] },
+      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de; OPEN: 3 apps over the cap, worst 4", "histogram": [308034777, 1190292, 6408, 523] }
+    },
+    {
+      "backend": "metal",
+      "kind": "integrated",
+      "vendor": "0x106b",
+      "cap": 2,
+      "date": "2026-12-27",
+      "adapter": "Apple Paravirtual device [apple] (hosted macOS)",
+      "driver": "pictures of CI run 52191891328; the vendor id is Apple's, not read from that run",
+      "goldens": { "pictures": 35, "histogram": [6242241, 199389, 130, 0] },
+      "corpus": { "what": "not measured", "histogram": null }
+    }
+  ]
+}

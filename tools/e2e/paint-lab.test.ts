@@ -28,6 +28,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ensureDirectory, loadPng, PRIMARY, readDump, runExecutable, SCENARIOS } from "./examples.ts";
+import { PAINT_SCALES as SCALES, PAINT_SCENES as SCENES } from "./golden-cases.ts";
 import { goldenName, expectGolden, writeReport } from "./golden.ts";
 import { encodePng, pixelAt } from "./png.ts";
 
@@ -38,8 +39,6 @@ import type { Image, Pixel } from "./png.ts";
 const TIMEOUT_MS = 120_000;
 const ARTIFACT_DIR = join("artifacts", "e2e", "paint-lab");
 const GOLDEN_DIR = join("tools", "e2e", "fixtures", "paint-lab");
-const SCENES = ["border", "radius", "gradient", "shadow", "opacity", "combined", "edges", "alpha", "clip", "clip-nested", "clip-transform", "transform"] as const;
-const SCALES = [1, 2] as const;
 const REPEATS = 10;
 
 const PAGE: Pixel = [27, 29, 34, 255];

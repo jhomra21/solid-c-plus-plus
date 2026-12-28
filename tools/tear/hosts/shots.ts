@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { BACKENDS } from "../../e2e/js.ts";
+import { comparePictures } from "../../ref/compare.ts";
 import { resolveSpec } from "../gen/edits.ts";
 import { genAppBundle } from "./bundle.ts";
 import { nextEdit, openNative } from "./native.ts";
@@ -83,15 +84,6 @@ function inside(rect: Rect, x: number, y: number): boolean {
   return x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
 }
 
-/** The largest difference of one channel between pixel `from` of a and pixel `to` of b (byte offsets). */
-function pixelDelta(a: Shot, from: number, b: Shot, to: number): number {
-  let worst = 0;
-
-  for (let channel = 0; channel < 4; channel += 1) worst = Math.max(worst, Math.abs((a.rgba[from + channel] ?? 0) - (b.rgba[to + channel] ?? 0)));
-
-  return worst;
-}
-
 type Offset = { readonly dx: number; readonly dy: number; readonly cap: number };
 
 const SAME_PLACE: Offset = { dx: 0, dy: 0, cap: 0 };
@@ -101,23 +93,9 @@ const SAME_PLACE: Offset = { dx: 0, dy: 0, cap: 0 };
  * (x, y); both must be in their pictures. With no offset given the comparison is byte-exact.
  */
 export function compare(a: Shot, b: Shot, wanted: (x: number, y: number) => boolean = () => true, { dx, dy, cap }: Offset = SAME_PLACE): Delta {
-  let maxDelta = 0;
-  let differing = 0;
-  let worstAt = "";
+  const { maxDelta, worstAt, over } = comparePictures(a, b, cap, { wanted, dx, dy });
 
-  for (let y = Math.max(0, -dy); y < Math.min(a.height, b.height - dy); y += 1) {
-    for (let x = Math.max(0, -dx); x < Math.min(a.width, b.width - dx); x += 1) {
-      const delta = wanted(x, y) ? pixelDelta(a, (y * a.width + x) * 4, b, ((y + dy) * b.width + (x + dx)) * 4) : 0;
-
-      if (delta > cap) differing += 1;
-
-      if (delta <= maxDelta) continue;
-      maxDelta = delta;
-      worstAt = "(" + String(x + dx) + ", " + String(y + dy) + ")";
-    }
-  }
-
-  return { maxDelta, differing, worstAt, cap };
+  return { maxDelta, differing: over, worstAt: worstAt === undefined ? "" : "(" + String(worstAt.x) + ", " + String(worstAt.y) + ")", cap };
 }
 
 /** The pixels of `area` in a, against the same pixels moved by (dx, dy) in b, within MOVED_CAP. */

@@ -74,6 +74,7 @@ import { buildSite, SITE } from "../web/build.ts";
 import { Cdp, findBrowser, launch, openBlank, stop } from "../web/browser.ts";
 import { runInBun, runScriptInBun } from "../web/node-run.ts";
 import { startServer } from "../web/serve.ts";
+import { browserAdapter, keyName } from "../ref/adapter.ts";
 import { compareToGolden, LEVELS, SHARE } from "./golden.ts";
 import { decodePng, encodePng } from "./png.ts";
 import type { Image } from "./png.ts";
@@ -161,7 +162,7 @@ function pixelParity(name: string, ours: ScriptPicture | undefined, theirs: stri
   const exact = comparePixels(left, right).pixels;
   const of = left.width * left.height;
 
-  report.set(`script-png-${name}`, { differingOverRule: rule.differing, exactlyDifferent: exact, share: rule.share, worstChannel: rule.worst, of });
+  report.set(`script-png-${name}`, { differingOverRule: rule.differing, exactlyDifferent: exact, share: rule.share, worstChannel: rule.worst, histogram: rule.histogram, of });
   saveReport();
   console.log(`[png-parity] ${name}: ${rule.differing} of ${of} pixels differ by more than ${LEVELS} levels (${(rule.share * 100).toFixed(4)}%), ${exact} differ at all, worst channel ${rule.worst}`);
 
@@ -536,6 +537,9 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
         const info = await page.json<BootInfo>("scxPage.info()");
 
         report.set("boot", info);
+
+        // The key of this browser's cap row (D-64, tools/ref/caps.json).
+        if (info.device) report.set("adapter-key", { key: keyName(browserAdapter(info.device).key) });
         saveReport();
         console.log(`[device-order] ${JSON.stringify(info.device)} ${info.adapterLine}`);
         expect(info.device?.software).toBe(false);
