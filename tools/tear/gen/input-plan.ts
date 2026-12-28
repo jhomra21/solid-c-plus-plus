@@ -184,7 +184,8 @@ function planTap(ctx: Ctx, at: Point, burst: number, edge: boolean): Plan {
   const step: Step = { step: "pointer", action: "tap", x: at.x, y: at.y };
 
   // A tap is a down and an up: its down replaces the press that was held (engine/tree/src/pointer_router.cc), so nothing is held after it.
-  return { steps: [burst > 1 ? { ...step, burst } : step], last: { ...ctx.base, presses, cover }, held: null };
+  // Every Pressable listens, with or without a handler (packages/primitives), so only a tap with no Pressable at or above it makes no record.
+  return { steps: [burst > 1 ? { ...step, burst } : step], last: { ...ctx.base, presses, idle: key === null, cover }, held: null };
 }
 
 /** The handlers that can run a thousand times over: they neither throw, remove, add nodes nor arm timers. */

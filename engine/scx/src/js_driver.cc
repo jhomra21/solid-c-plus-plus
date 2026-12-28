@@ -86,7 +86,10 @@ class JsDriver final : public Driver {
 
   Outcome settle() override {
     dispatch_pending();
-    trace_batch(app_->pump());
+
+    // As a window frame does (JsApp::frame): dispatched records and requestFrame() want a pump, and
+    // input that did neither enters JS zero times.
+    if (app_->frame_wanted()) trace_batch(app_->pump());
 
     return {};
   }

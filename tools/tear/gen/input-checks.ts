@@ -71,7 +71,7 @@ function clockIsDriven(ctx: Ctx): string | undefined {
 }
 
 function idleNoJs(ctx: Ctx): string | undefined {
-  return ctx.model.last.idle && ctx.view.jsDelta !== 0 ? `a wait with nothing due entered JS ${ctx.view.jsDelta} time(s)` : undefined;
+  return ctx.model.last.idle && ctx.view.jsDelta !== 0 ? `an idle ${ctx.model.last.op} (nothing due, no record) entered JS ${ctx.view.jsDelta} time(s)` : undefined;
 }
 
 function pendingCount(ctx: Ctx): string | undefined {

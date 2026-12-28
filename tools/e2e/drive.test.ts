@@ -284,13 +284,24 @@ describe("--drive snap and hit", () => {
     expect(String(run.lines[2]?.message)).toContain('"x"');
   }, TIMEOUT_MS);
 
-  test("[drive-js-entries] a wait with nothing due enters JS zero times, and a wait that runs a timer enters it", async () => {
+  test("[drive-js-entries] a wait or a tap with nothing to do enters JS zero times, and a timer or a press enters it", async () => {
     const run = await drive(["--bundle", TIMER], '{"step":"state"}\n{"step":"wait","ms":399}\n{"step":"state"}\n{"step":"wait","ms":1}\n{"step":"state"}\n');
     const entries = run.lines.filter((line) => line.type === "state").map((line) => line.jsEntries ?? -1);
 
     expect(run.code).toBe(0);
     expect(entries[1]).toBe(entries[0]);
     expect(entries[2]).toBeGreaterThan(entries[1] ?? 0);
+
+    const taps = await drive(hello, '{"step":"state"}\n{"step":"pointer","action":"tap","x":5,"y":5}\n{"step":"state"}\n{"step":"pointer","action":"tap","key":"switch"}\n{"step":"state"}\n');
+    const states = taps.lines.filter((line) => line.type === "state");
+    const [mounted, missed, pressed] = states.map((line) => line.jsEntries ?? -1);
+
+    console.log(`[drive-js-entries] a tap on nothing entered JS ${missed! - mounted!} time(s), a tap on a Pressable ${pressed! - missed!}`);
+    expect(taps.code).toBe(0);
+    expect(missed! - mounted!).toBe(0);
+    expect(pressed! - missed!).toBeGreaterThan(0);
+    expect(states[2]?.treeHash).not.toBe(states[1]?.treeHash);
+    expect(states[2]).toMatchObject({ pendingBatch: false });
   }, TIMEOUT_MS);
 
   test("[drive-js-entries-cpp] a C++ app reports no count", async () => {
