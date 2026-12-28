@@ -125,18 +125,18 @@ Written before the code. The paint instance has had a clip rectangle, a clip rad
 
 ## Edges of very large boxes: what can break
 
-Written before the code (D-18). The box shader measures the distance to an edge from the box's center, in 32-bit floats. On a box of 300,000 px the center is 150,000 px away, where a float's step is 1/64 px, so an edge on the screen is drawn at the wrong place. The rows are about changing that. The cases are in `tools/e2e/large-box.test.ts` unless another file is named; the size of a box there is 2,000, 20,000, 100,000 and 300,000 px, on the hardware adapter and on WARP.
+Written before the code (D-18). The box shader measures the distance to an edge from the box's center, in 32-bit floats. On a box of 300,000 px the center is 150,000 px away, where a float's step is 1/64 px, so an edge on the screen is drawn at the wrong place. The rows are about changing that. Paint fixes it (`engine/tree/src/box_cut.h`): it works out the edges of a box that goes more than 4,096 px off the window in 64-bit floats and writes an instance without the part far off the window, so the shader never sees a large number. The shader and the instance did not change. The cases are in `tools/e2e/large-box.test.ts` unless another file is named; the size of a box there is 2,000, 20,000, 100,000 and 300,000 px, on the hardware adapter and on WARP.
 
 | # | How it fails | What stops it, and the test |
 | --- | --- | --- |
 | 1 | **An edge moves with the size of the box.** Its coverage differs from the same edge of a small box. | `[sides]`: the top, bottom, left and right edge at a fractional position, each against the value worked out from the coverage by arithmetic, and against a 100 px box. |
 | 2 | **Only the near edge is right.** The far edge is `y + height`, and with `y` near -300,000 the sum has lost up to 1/32 px before the shader reads it. | `[sides]` puts the bottom and the right edge on the screen with the rest of the box off it. |
 | 3 | **Large and small agree and both are wrong.** | The expected value comes from the position of the edge and the colors, never from another picture. |
-| 4 | **The parts that share the distance are forgotten**: the border's inner edge, the rounded corners, the shadow, the clip of a box and the clip of a glyph. | `[border]`, `[corner]`, `[shadow]`, `[clip]`: each at every size. The clip function is shared with the glyph shader. |
+| 4 | **The parts that share the distance are forgotten**: the border's inner edge, the rounded corners, the shadow, the clip of a box and the clip of a glyph. | `[border]`, `[corner]`, `[shadow]`, `[clip]`, `[level]` (a fill level) and `[flip]` (a mirrored box): each at every size. The clip function is shared with the glyph shader. |
 | 5 | **An ordinary picture changes.** New arithmetic rounds another way. | Every golden stays byte-identical on hardware D3D11 (`bun tools/ref/measure.ts --goldens`, worst delta 0). |
 | 6 | **If paint cuts the part of a box that cannot be seen, the cut shows**: a border, a corner or a shadow's fade at the cut, or a radius clamped to the smaller box. | The cut is farther off the screen than any of them reaches. `[corner]`, `[border]` and `[shadow]` see a stray edge. |
 | 7 | **A cut changes a gradient.** Its line runs over the whole box. | The stops are moved to the same places on the cut box. `[gradient]`: colors on a large box against arithmetic. |
-| 8 | **A cut depends on the window**, so a kept frame and a full repaint disagree after a resize. | The cut uses fixed positions, not the viewport. `retained-equals-full` (tear) and `SCX_DAMAGE_CHECK=1`. |
+| 8 | **A cut depends on the window**, so a kept frame and a full repaint disagree after a resize. | Paint makes every instance again each frame, and a frame with another viewport than the kept one is damaged whole (`engine/tree/src/damage.cc`). `retained-equals-full` (tear), and `SCX_DAMAGE_CHECK=1` in every case here. |
 | 9 | **The instance grows, or C++ and WGSL disagree.** | Neither struct changes. `[layout]` in `paint-lab.test.ts`. |
 | 10 | **Backends differ**, because the fragment position is used where an interpolated value was. | D3D12 equals D3D11 (`measure.ts --backend d3d12`), and Chromium equals native (`wasm.test.ts`). |
 
