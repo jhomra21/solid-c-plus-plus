@@ -120,7 +120,8 @@ class JsApp {
   void set_frame_requester(std::function<void()> requester) {
     frame_requester_ = std::move(requester);
   }
-  /** What a JS read calls before it looks at the tree: apply, then lay out at the window's size. */
+  /** What a JS read calls after the apply and before it looks at the tree: lay out at the window's
+   * size. */
   void set_layout_sync(std::function<void()> sync) { layout_sync_ = std::move(sync); }
 
   /** Reads and evaluates the app script, then applies what it committed. False when it cannot be

@@ -108,6 +108,15 @@
  *     a capped allocator that refuses one allocation, and the sum of live ones, above the heap
  *     limit (2 GB when none is set), so the script gets a catchable RangeError on every OS, and
  *     the process is never killed by a signal. [huge-array-buffer]
+ *
+ * Added after a nightly tear run (tools/tear/README.md, row G2f), written before the code.
+ *
+ * 19. flushChunk or discardChunks lays the tree out. Both apply the batches that committed before
+ *     they empty the buffer, and only a read needs a layout: one here is wasted, and it gives the
+ *     app another layout history than the same app in a browser. [flush-no-layout]
+ * 20. A read after a refused chunk gives an old rect. The batch before that chunk was applied by
+ *     the flush, which does not lay out, so the read has to, although it must apply nothing until
+ *     the writer drops the refused batch. [read-after-refused-chunk]
  */
 namespace scx::js {
 

@@ -25,8 +25,10 @@ using runtime::ConsoleSink;
 
 /** What the bridge needs from the app that owns the window and the frame loop. */
 struct BridgeHooks {
-  /** Applies the committed ops and lays the tree out, so a read sees the current tree. */
-  std::function<void()> sync;
+  /** Applies the committed ops. */
+  std::function<void()> apply;
+  /** Lays the tree out, so a read sees current rects. Only a read calls it. */
+  std::function<void()> layout;
   /** Asks for a frame: the window's invalidate(), so JS changes get drawn. */
   std::function<void()> request_frame;
 };
@@ -60,12 +62,13 @@ inline constexpr std::size_t kScratchBroken = 9;
  *   onDispatch(fn)   keeps the event callback; the session calls it once per frame that has
  *                    records waiting, and it reads the `events` words itself
  *
- * measure and hitTest first apply the committed ops and lay out (hooks.sync), so they see every
- * write. They are plain host functions: the V8 Fast API variant was measured and removed (D-61 Q1).
+ * measure and hitTest first apply the committed ops (hooks.apply) and lay out (hooks.layout), so
+ * they see every write. flushChunk and discardChunks apply and never lay out, as on WebAssembly.
+ * The reads are plain host functions: the V8 Fast API variant was measured and removed (D-61 Q1).
  *
  * JS writes ops into the same buffers the C++ OpWriter uses and the app applies them with
  * Document::apply(): one mutation path. The bridge never applies a batch itself, except through
- * hooks.sync for a read.
+ * hooks.apply before a read, a flush or a drop.
  *
  * Ways the bridge can fail (items 6 and 7 of the list in runtime.h, with the checks here):
  *  - A view of the op buffer outlives the buffer: replace_buffers() detaches the JS views first,
@@ -131,6 +134,9 @@ class HostBridge {
    * then would reject the batch the writer is about to drop.
    */
   void apply_committed();
+  /** What a read does first. It lays out even when nothing may be applied: the flush before a
+   * refused chunk applied the batches before it and left the layout to the next read or frame. */
+  void prepare_read();
   Result<Value> flush_chunk(std::span<const Value> args);
   Result<Value> discard_chunks(std::span<const Value> args);
   Result<Value> request_frame(std::span<const Value> args) const;

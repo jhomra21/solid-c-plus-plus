@@ -1,7 +1,7 @@
 /**
  * Rules: [small-buffer-equals-default], [dropped-batch-applies-nothing], [earlier-batch-survives] and
  * [refused-chunk-drops-one-batch] (D-65), over generated apps on the WebAssembly module,
- * whose writer buffers a caller can size. The failure list is the "T5 part 3" table of tools/tear/README.md, rows G2 to G2d,
+ * whose writer buffers a caller can size. The failure list is the "T5 part 3" table of tools/tear/README.md, rows G2 to G2f,
  * written before the rules. The shipped buffers hold 65,536 words and no generated app fills them, so the flush and overflow paths
  * run only with small ones. The oracle is the engine itself: the same app with the shipped sizes, or with nothing after the drop.
  */
@@ -19,6 +19,7 @@ import { keptOnNative, keptOnWasm, LATER_WRITE, onBothHosts, refusedChunkOnNativ
 import { runOnWasm } from "../hosts/wasm.ts";
 import { BATCH_LOSES_EARLIER } from "../pins/batch-loses-earlier.ts";
 import type { LastBatch, Read } from "../pins/batch-loses-earlier.ts";
+import { FLUSH_LAYS_OUT } from "../pins/flush-lays-out.ts";
 import { LATER_WRITE_OVERRIDDEN } from "../pins/later-write-overridden-by-shorthand.ts";
 import { READ_ON_ONE_SIDE } from "../pins/read-on-one-side-only.ts";
 import { DROPPED_BATCH_KEEPS_CHUNKS } from "../pins/dropped-batch-keeps-chunks.ts";
@@ -125,23 +126,26 @@ propTest(
   "dropped-batch-keeps-earlier",
   { seed: SEED, timeout: TIMEOUT_MS, profile: "kept-batches" },
   pinned(
-    property(
-      gen.record({
-        spec: editedAppGen(SCHEMA_TABLES),
-        last: gen.constantFrom<LastBatch>("fails", "fails-after-flush", "applies-after-flush"),
-        read: gen.constantFrom<Read>("none", "between", "inside"),
-      }),
-      async (queued) => {
-        KEPT.cases += 1;
-        seen(KEPT, "keeps:" + queued.last);
+    pinned(
+      property(
+        gen.record({
+          spec: editedAppGen(SCHEMA_TABLES),
+          last: gen.constantFrom<LastBatch>("fails", "fails-after-flush", "applies-after-flush"),
+          read: gen.constantFrom<Read>("none", "between", "inside"),
+        }),
+        async (queued) => {
+          KEPT.cases += 1;
+          seen(KEPT, "keeps:" + queued.last);
 
-        if (queued.read !== "none") seen(KEPT, "keeps:read-" + queued.read);
-        const problem = await onBothHosts(keptOnWasm(queued), keptOnNative(queued));
+          if (queued.read !== "none") seen(KEPT, "keeps:read-" + queued.read);
+          const problem = await onBothHosts(keptOnWasm(queued), keptOnNative(queued));
 
-        if (problem !== "") throw failure("dropped-batch-keeps-earlier", queued.spec, "last batch " + queued.last + ", read " + queued.read + ": " + problem);
-      },
+          if (problem !== "") throw failure("dropped-batch-keeps-earlier", queued.spec, "last batch " + queued.last + ", read " + queued.read + ": " + problem);
+        },
+      ),
+      BATCH_LOSES_EARLIER,
     ),
-    BATCH_LOSES_EARLIER,
+    FLUSH_LAYS_OUT,
   ),
 );
 

@@ -48,6 +48,7 @@ export type JsLine = {
   readonly aliveBefore?: boolean;
   readonly aliveAfter?: boolean;
   readonly shutdown?: boolean;
+  readonly bridgeLayouts?: number;
   readonly listenerErrors?: number;
   readonly listenerError?: string;
   readonly backend?: string;

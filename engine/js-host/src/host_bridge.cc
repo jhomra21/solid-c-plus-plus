@@ -228,7 +228,13 @@ void HostBridge::apply_committed() {
     return;
   }
 
-  if (hooks_.sync) hooks_.sync();
+  if (hooks_.apply) hooks_.apply();
+}
+
+void HostBridge::prepare_read() {
+  apply_committed();
+
+  if (hooks_.layout) hooks_.layout();
 }
 
 Result<Value> HostBridge::flush_chunk(std::span<const Value> /*args*/) {
@@ -265,7 +271,7 @@ Result<Value> HostBridge::request_frame(std::span<const Value> /*args*/) const {
 double HostBridge::measure_node(std::uint32_t id) {
   const BusyScope busy(busy_);
 
-  apply_committed();
+  prepare_read();
   const tree::Tree& tree = document_->tree();
   const tree::Tree::Resolved found = tree.resolve(id);
 
@@ -292,7 +298,7 @@ double HostBridge::measure_node(std::uint32_t id) {
 double HostBridge::hit_at(double x, double y) {
   const BusyScope busy(busy_);
 
-  apply_committed();
+  prepare_read();
 
   const auto hit = tree::hit_test(document_->tree(), document_->live_slots(), static_cast<float>(x),
                                   static_cast<float>(y));

@@ -20,6 +20,22 @@ const TIMEOUT_MS = 60_000;
 /** Header words 0..4 are magic, version, write cursor, string cursor, frameSeq; ops start at word 5. */
 const CREATE_AND_COMMIT = "u[5]=(3<<8)|1; u[6]=2; u[7]=1; u[8]=(2<<8)|17; u[9]=1; u[2]=10;";
 
+/**
+ * Raw ops by hand: `put` appends words at the write cursor. `mount` makes view 2 in the root (id 1), 50 wide, and `widen` makes it
+ * 80 wide; each commits. `width` reads it back through measure().
+ */
+const RAW_OPS = `
+  const host = __scx_host;
+  const { ops, scratch } = host.buffers();
+  const u = new Uint32Array(ops);
+  const f = new Float32Array(1);
+  function put(...words) { for (const word of words) u[u[2]++] = word; }
+  function setWidth(points) { f[0] = points; put((4 << 8) | 6, 2, 1, new Uint32Array(f.buffer)[0]); }
+  function mount() { put((3 << 8) | 1, 2, 1, (4 << 8) | 4, 1, 2, 0); setWidth(50); put((2 << 8) | 17, 1); }
+  function widen() { setWidth(80); put((2 << 8) | 17, 2); }
+  function width() { return host.measure(2) === 1 ? new Float64Array(scratch)[2] : -1; }
+`;
+
 describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("scx-js-run on %s", (_name, backend) => {
   const v8 = backend.name === "v8";
   // V8's stack starts with the error's own line; JavaScriptCore's stack is only the frames ("@inline:1:7").
@@ -151,6 +167,27 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("scx-
       expect(stepOf(run, "apply")).toMatchObject({ ok: true, status: "applied", frameSeq: 1, nodes: 2 });
       expect(summary.listenerErrors).toBe(1);
       expect(summary.listenerError).toContain("busy");
+    }, TIMEOUT_MS);
+
+    test("[flush-no-layout] a flush and a discard apply the batches that committed and lay nothing out; a read lays out once", async () => {
+      const writes = `${RAW_OPS} mount(); const flushed = host.flushChunk(); widen(); host.discardChunks();`;
+      const wrote = await go("flush-no-layout", ["--code", `${writes} String(flushed)`]);
+      const read = await go("flush-no-layout-read", ["--code", `${writes} String(width())`]);
+
+      expect(stepOf(wrote, "code")).toMatchObject({ ok: true, value: "true" });
+      expect(summaryOf(wrote)).toMatchObject({ bridgeLayouts: 0, nodes: 2, frameSeq: 2 });
+      expect(stepOf(read, "code")).toMatchObject({ ok: true, value: "80" });
+      expect(summaryOf(read)).toMatchObject({ bridgeLayouts: 1, nodes: 2, frameSeq: 2 });
+    }, TIMEOUT_MS);
+
+    test("[read-after-refused-chunk] a read between a refused chunk and its drop sees the batch the flush applied", async () => {
+      // Chunks of a batch that never commits, until the engine refuses one for passing its limit of pending words.
+      const source = `${RAW_OPS} mount(); const before = width(); widen(); let taken = host.flushChunk(); for (let chunk = 0; taken && chunk < 100; chunk++) { while (u[2] + 4 <= u.length) setWidth(10); taken = host.flushChunk(); } const after = width(); host.discardChunks(); [before, taken, after, width()].join()`;
+      const run = await go("read-after-refused-chunk", ["--code", source, "--apply"]);
+
+      expect(stepOf(run, "code")).toMatchObject({ ok: true, value: "50,false,80,80" });
+      expect(stepOf(run, "apply")).toMatchObject({ ok: true, reason: "no_commit" });
+      expect(summaryOf(run)).toMatchObject({ nodes: 2, frameSeq: 2 });
     }, TIMEOUT_MS);
 
     test("[microtasks-explicit] queueMicrotask runs only when the host drains, never by itself", async () => {

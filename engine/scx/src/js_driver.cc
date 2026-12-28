@@ -48,7 +48,7 @@ class JsDriver final : public Driver {
     font_ = font;
     width_ = width;
     height_ = height;
-    // A JS read of the tree first applies what JS wrote, then lays out at the window's size.
+    // A JS read of the tree lays out at the window's size, after what JS wrote is applied.
     app_->set_layout_sync([this] {
       if (font_ != nullptr) app_->document().update_layout(*font_, width_, height_);
     });

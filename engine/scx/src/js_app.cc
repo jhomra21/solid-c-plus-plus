@@ -101,10 +101,9 @@ std::expected<void, std::string> JsApp::start(tree::Document& document) {
   document_ = &document;
 
   js_host::BridgeHooks hooks{
-      .sync =
+      .apply = [this] { session_->apply_batch(); },
+      .layout =
           [this] {
-            session_->apply_batch();
-
             if (layout_sync_) layout_sync_();
           },
       .request_frame =

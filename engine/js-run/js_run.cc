@@ -293,7 +293,8 @@ class Harness {
 
   bool start() {
     scx::js_host::BridgeHooks hooks{
-        .sync = [this] { sync(); },
+        .apply = [this] { session_->bridge().apply(); },
+        .layout = [this] { lay_out(); },
         .request_frame = [this] { ++frame_requests_; },
     };
 
@@ -352,8 +353,8 @@ class Harness {
         .has_value();
   }
 
-  void sync() {
-    session_->bridge().apply();
+  void lay_out() {
+    ++bridge_layouts_;
     document_.update_layout(font_, options_->width, options_->height);
   }
 
@@ -398,6 +399,8 @@ class Harness {
   scx::VirtualClock virtual_clock_;
   scx::SystemClock real_clock_;
   std::uint32_t frame_requests_ = 0;
+  /** How often the bridge asked for a layout. */
+  std::uint32_t bridge_layouts_ = 0;
   std::size_t listener_errors_ = 0;
   std::string listener_error_;
 };
@@ -812,8 +815,8 @@ void Harness::finish() {
 
   std::cout
       << std::format(
-             R"({{"type":"summary","frameRequests":{},"listenerErrors":{},"listenerError":"{}","nodes":{},"frameSeq":{},"treeHash":"{}"}})",
-             frame_requests_, listener_errors_, escape(listener_error_),
+             R"({{"type":"summary","frameRequests":{},"bridgeLayouts":{},"listenerErrors":{},"listenerError":"{}","nodes":{},"frameSeq":{},"treeHash":"{}"}})",
+             frame_requests_, bridge_layouts_, listener_errors_, escape(listener_error_),
              document_.tree().node_count(), document_.tree().frame_seq(), fnv1a(tree))
       << '\n';
 }
