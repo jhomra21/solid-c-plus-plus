@@ -48,7 +48,7 @@ plans/
 
 - CMake 3.28+ with Ninja. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`, `headless`, `wasm-release`, `spike-jsc`. macOS builds are arm64 only, macOS 26 or newer for now (D-32); Windows builds are x64 with MSVC.
 - `deps.lock.json` records one version, URL and SHA-256 per dependency. `cmake/Deps.cmake` refuses a hash mismatch.
-- **V8:** never built in the app build. A separate CI workflow builds `v8_monolith` (static, pointer compression on, no i18n at first) with GN for macOS `arm64` and Windows `x64` at one pinned tag, and publishes a tarball to this repository's GitHub Releases. The app build downloads it by hash. The snapshot blob is built in-tree with a small `mksnapshot`-style tool against that same library.
+- **V8:** never built in the app build. A separate CI workflow builds `v8_monolith` (static, pointer compression on, no i18n at first) with GN for macOS `arm64` and Windows `x64` at one pinned tag, and publishes a tarball to this repository's GitHub Releases. The app build downloads it by hash. There is no startup snapshot (D-56).
 - **Dawn:** pinned commit through `FetchContent` for native, with a prebuilt cache in CI. The WASM build uses Dawn's `emdawnwebgpu` port, so both builds compile against the same `webgpu.h`.
 - **Yoga, HarfBuzz, FreeType, SheenBidi, libunibreak, stb/Wuffs image decoders:** `FetchContent` at pinned tags, built from source for both native and WASM.
 - **AccessKit C, Sparkle 2, WinSparkle, Crashpad:** pinned prebuilt releases, verified by hash.
@@ -181,7 +181,7 @@ The sections above left these open; `schema/ops.json` and `engine/tree/README.md
 
 ### Sync read API
 
-Reads write results into a shared scratch `Float64Array`, so they return no objects. On V8 they are Fast API functions. In WASM they are direct exports.
+Reads write results into a shared scratch `Float64Array`, so they return no objects. On V8 they are plain native functions: the Fast API variant was measured in Phase 2 M3, was less than 2x cheaper and was removed (D-61). In WASM they are direct exports.
 
 ```ts
 measure(id): Rect            // layout rect, window coordinates
@@ -203,7 +203,7 @@ Frame times are measured on an Apple Silicon Mac at 2x scale, 1440x900 points, 1
 **Goal:** prove the bridge and choose the JS engine with numbers.
 
 **Deliverables:**
-- Cocoa and Win32 windows, Dawn swapchain (Metal and D3D12), rounded-rect and glyph-atlas pipelines, Yoga layout. Text is Latin-only, shaped once.
+- Cocoa and Win32 windows, Dawn swapchain (Metal, and Direct3D 11 by default on Windows since D-41; D3D12 stays selectable), rounded-rect and glyph-atlas pipelines, Yoga layout. Text is Latin-only, shaped once.
 - Op, event and live-slot buffers as specified above.
 - `scx-js` interface with **both** `scx-js-v8` and `scx-js-jsc` (system JavaScriptCore) behind it.
 - `@scx/solid` on Solid 2 with `@solidjs/universal`.
@@ -215,7 +215,7 @@ Frame times are measured on an Apple Silicon Mac at 2x scale, 1440x900 points, 1
 - Signal-driven meters: total frame p50 under 4 ms, p95 under 6 ms, p99 under 8.3 ms. JS time p95 under 2 ms.
 - Live-slot meters: zero JS time per frame while idle, frame p99 under 3 ms.
 - Applying a 10,000-op batch: under 1.5 ms.
-- Cold start to first frame: under 150 ms with a V8 snapshot, measured over 20 launches.
+- Cold start to first frame: under 150 ms, median of 20 launches of the small apps, with no V8 snapshot (D-55, D-56).
 - Resident memory with the stress scene open: under 150 MB.
 - Chrome WASM: p95 under 8.3 ms at 120 Hz or under 16.6 ms at 60 Hz, same script, same tree dump.
 - **Decision rule:** V8 stays if its p95 JS time is no more than 15% worse than JSC and it meets the startup and memory limits. If JSC wins on p99 frame time, startup and memory together, stop and ask the user. Record binary size and devtools quality for both either way.
@@ -232,7 +232,7 @@ Frame times are measured on an Apple Silicon Mac at 2x scale, 1440x900 points, 1
 
 **Goal:** the production path from Solid to pixels on desktop and web.
 
-**Deliverables:** hardened decoder, schema code generation, Fast API reads, V8 snapshot of the bundled app, `scx-runtime` basics (timers, microtasks, `console`, `queueMicrotask`, `performance.now`), `@scx/solid`, `@scx/primitives` (`View`, `Text`, `Pressable`), `@scx/tokens`, `scx-wasm`, `scx dev` with reload on save.
+**Deliverables:** hardened decoder, schema code generation, reads (`measure`, `hitTest`), `scx-runtime` basics (timers, microtasks, `console`, `queueMicrotask`, `performance.now`), `@scx/solid`, `@scx/primitives` (`View`, `Text`, `Pressable`), `@scx/tokens`, `scx-wasm`, `scx dev` with reload on save.
 
 **Exit criteria:** the same `hello.tsx` bundle yields the same tree dump on V8 and WASM, and PNGs within 0.5%. WASM payload under 3 MB compressed. Phase 0 performance numbers still hold. A fuzzed op stream (1 million random batches) never crashes the decoder.
 
@@ -318,7 +318,7 @@ E2E and headless come first, matching the user's preference. No unit tests are w
 - **Three runners, same scripts:** the C++ headless runner, the bundled Solid app on V8 headless, and the WASM build in headless Chrome driven through `@scx/testing`.
 - **Artifacts every run:** `artifacts/e2e/<suite>/<case>/` holds `*.png`, `tree.json` (elements, layout rects, styles, accessibility tree), `trace.jsonl`, `perf.json` and a contact-sheet `strip.png`. CI uploads the folder. A single command replays any case.
 - **Checks:** prefer numbers from the tree dump (rects, text, states) over pixels. PNG goldens are compared with a small tolerance and kept few.
-- **Determinism:** virtual clock, bundled fonts, fixed scale, software GPU adapter in CI (SwiftShader) with one hardware job on a Mac runner.
+- **Determinism:** virtual clock, bundled fonts, fixed scale, the runner's own adapter in CI (WARP on Windows, paravirtual Metal on macOS); hardware adapters are checked on the owner's PC and Mac.
 - **Performance gates:** `--bench` on `stress-daw` writes percentiles. CI fails on a regression above 10% against the stored baseline.
 - **Isolated parts** (op decoder, text edit model, spring solver): write the list of ways each can fail first, then the code, then fuzz the decoder and the edit model.
 - **Shell tests** (install, update, crash, deep link, VoiceOver and Narrator) run on a real Mac and a real Windows machine.
