@@ -26,7 +26,7 @@ export const VIEWPORT = { width: 420, height: 400 } as const;
 /** The sizes of the writer's buffers: what the hosts ship with, unless a rule asks for small ones. */
 export type Buffers = { readonly opWords: number; readonly stringBytes: number };
 
-const SHIPPED: Buffers = { opWords: 65_536, stringBytes: 262_144 };
+export const SHIPPED: Buffers = { opWords: 65_536, stringBytes: 262_144 };
 const ATLAS_SIDE = 512;
 const CLEAR = 0x121314ff;
 const SETTLE_ROUNDS = 6;
