@@ -1,26 +1,25 @@
 /**
- * Goldens for hello, the reconcile lab and the 5,000-node scene (Phase 1 M5, D-57 Q5): every picture is checked with the shared
- * tolerance of golden.ts against a checked-in image made on the hardware adapter, on the hardware adapter and on WARP. Paint-lab's
- * own goldens (which hold the clip and transform scenes of M3) use the same helper.
+ * Goldens for hello, the reconcile lab and the 5,000-node scene (Phase 1 M5, D-57 Q5): every picture is checked by golden.ts
+ * against a checked-in image made on the hardware adapter, on the hardware adapter and on WARP, with the adapter's per-channel cap
+ * and no pixel over it (D-64). Paint-lab's own goldens (which hold the clip and transform scenes of M3) use the same helper.
  *
  * Ways this can fail, written before the code (D-18), and the check that catches each:
  *
- *  1. A picture changes with no one meaning it to -> its golden differs by more than 2 levels in more than 0.5% of the pixels.
- *  2. WARP and the hardware adapter draw a scene differently in a way that is not rounding -> the WARP run fails against the hardware golden.
+ *  1. A picture changes with no one meaning it to -> one pixel further off than the adapter's cap fails its golden.
+ *  2. WARP and the hardware adapter draw a scene differently by more than WARP's cap -> the WARP run fails against the hardware golden.
  *  3. A second run on one machine is not the same picture -> expectIdentical, byte for byte, on the adapter of the run.
- *  4. The tolerance helper accepts too much or too little -> its own cases: a one-level change on every pixel passes, three levels on 1% does not.
+ *  4. The golden check accepts too much or too little -> [golden-check]: the cap on every pixel passes, one pixel one level more fails.
  *  5. The tapped hello is not the "on" scene -> the after-tap snapshot of tap.json is checked against the golden of --scene on.
  *  6. Run batching (batch.h) changes a picture -> the 5,000-node golden was made with batching off and is checked with it on.
  *  7. A kept batch is patched or reused and draws another picture than a fresh process would -> hello after its tap, with batching forced on
  *     (a fill patched, the knob rebuilt) and off, is identical, byte for byte, to a fresh process started in that state.
  *
- * The shared pieces of the per-channel cap (D-64, tools/ref/README.md has their failure list) are checked here too; the golden
- * check itself is still the rule above.
+ * The ways the cap and the adapter key can fail are numbered in tools/ref/README.md; their checks are below.
  *
  * Goldens: tools/e2e/fixtures/{hello,reconcile-lab,bench-static}/. SCX_UPDATE_GOLDENS=1 rewrites them from the hardware adapter.
  */
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -30,10 +29,12 @@ import { comparePictures } from "../ref/compare.ts";
 import { assertSameCorpus, decodeCorpus, encodeCorpus } from "../ref/corpus.ts";
 import { loadPng, PRIMARY, runExecutable, SCENARIOS } from "./examples.ts";
 import { CASES, goldenPath, snapArguments } from "./golden-cases.ts";
-import { compareToGolden, expectGolden, expectIdentical, goldenName, LEVELS, SHARE, writeReport } from "./golden.ts";
+import { compareWithCap, expectGolden, expectIdentical, goldenName, runForGolden, writeReport } from "./golden.ts";
+import { encodePng } from "./png.ts";
 
+import type { Adapter } from "../ref/adapter.ts";
 import type { GoldenCase } from "./golden-cases.ts";
-import type { GoldenDiff } from "./golden.ts";
+import type { Drawn, GoldenDiff } from "./golden.ts";
 import type { Image } from "./png.ts";
 
 const ARTIFACT_DIR = join("artifacts", "e2e", "goldens");
@@ -42,40 +43,134 @@ const TIMEOUT_MS = 90_000;
 
 mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-async function snap(slug: string, environment: Readonly<Record<string, string>>, entry: GoldenCase, tag: string): Promise<string> {
+async function snap(slug: string, environment: Readonly<Record<string, string>>, entry: GoldenCase, tag: string): Promise<Drawn> {
   const name = entry.scene ?? "scene";
   const path = join(ARTIFACT_DIR, `${slug}-${entry.directory}-${tag}-${goldenName(name, entry.scale)}`);
-  const run = await runExecutable(entry.executable, snapArguments(entry, path), environment);
 
-  expect(run.code, run.stderr).toBe(0);
-  expect(run.stderr.toLowerCase()).not.toContain("gpu error");
-
-  return path;
+  return await runForGolden(entry.executable, snapArguments(entry, path), path, environment);
 }
 
 function flat(value: number, level: number): Image {
   return { width: 100, height: 100, rgba: new Uint8Array(100 * 100 * 4).fill(level + value) };
 }
 
-describe("[tolerance] the shared helper", () => {
-  test("a one-level change on every pixel passes, three levels on every pixel and two on none do not", () => {
-    expect(compareToGolden(flat(1, 100), flat(0, 100)).share).toBe(0);
-    expect(compareToGolden(flat(2, 100), flat(0, 100)).share).toBe(0);
-    expect(compareToGolden(flat(3, 100), flat(0, 100)).share).toBe(1);
-    expect(LEVELS).toBe(2);
-    expect(SHARE).toBe(0.005);
+function pngFile(name: string, image: Image): string {
+  const path = join(mkdtempSync(join(tmpdir(), "scx-golden-test-")), name);
+
+  writeFileSync(path, encodePng(image));
+
+  return path;
+}
+
+/** An adapter of caps.json's rows, or of none, without a GPU. */
+function adapterOf(backend: string, kind: string, vendor: number): Adapter {
+  return { key: { backend, kind, vendor }, name: `test ${kind}`, driver: "" };
+}
+
+const RTX = adapterOf("d3d11", "discrete", 0x10de);
+const WARP_D3D11 = adapterOf("d3d11", "software", 0x1414);
+const NO_ROW = adapterOf("vulkan", "discrete", 0x1002);
+
+function failureOf(check: () => void): string {
+  try {
+    check();
+  } catch (thrown) {
+    return thrown instanceof Error ? thrown.message : String(thrown);
+  }
+
+  throw new Error("the check passed");
+}
+
+/** The golden with one channel of the pixel at (3, 7) moved by `levels`. */
+function altered(golden: Image, levels: number): Image {
+  const rgba = golden.rgba.slice();
+  const at = (7 * golden.width + 3) * 4;
+  const level = rgba[at] ?? 0;
+
+  rgba[at] = level < 128 ? level + levels : level - levels;
+
+  return { ...golden, rgba };
+}
+
+describe("[golden-check] the cap of the run's adapter, and no pixel over it", () => {
+  const golden = pngFile("golden.png", flat(0, 100));
+
+  for (const [adapter, cap] of [[RTX, 0], [WARP_D3D11, 2], [NO_ROW, CEILING]] as const) {
+    test(`the cap ${cap} of ${keyName(adapter.key)} on every pixel passes, one pixel one level more does not`, () => {
+      const every = pngFile("every.png", flat(cap, 100));
+      const one = pngFile("one.png", altered(flat(0, 100), cap + 1));
+
+      expect(expectGolden({ picture: every, adapter }, golden, false, "flat")).toMatchObject({ cap, over: 0, worst: cap });
+      expect(() => expectGolden({ picture: one, adapter }, golden, false, "flat")).toThrow(`1 pixels over the cap ${cap}`);
+    });
+  }
+
+  test("[delta-said] a failure names the picture, adapter, cap, worst delta, position and count", () => {
+    const one = pngFile("one.png", altered(flat(0, 100), 9));
+    const message = failureOf(() => expectGolden({ picture: one, adapter: WARP_D3D11 }, golden, false, "scene x1"));
+
+    expect(message).toContain(`scene x1 against ${golden}: 1 pixels over the cap 2 of d3d11/software/0x1414 (test software); worst delta 9 at (3, 7)`);
   });
 
-  test("0.5% of the pixels may differ and 0.6% may not", () => {
-    const golden = flat(0, 100);
-    const actual = flat(0, 100);
+  test("[no-row-said] an adapter with no row is said at the check, a measured one is not", () => {
+    const said = spyOn(console, "log");
 
-    for (let pixel = 0; pixel < 50; pixel += 1) actual.rgba[pixel * 4] = 200;
-    expect(compareToGolden(actual, golden).share).toBeLessThanOrEqual(SHARE);
-
-    for (let pixel = 0; pixel < 60; pixel += 1) actual.rgba[pixel * 4] = 200;
-    expect(compareToGolden(actual, golden).share).toBeGreaterThan(SHARE);
+    try {
+      expectGolden({ picture: golden, adapter: RTX }, golden, false, "measured");
+      expect(said).not.toHaveBeenCalled();
+      expectGolden({ picture: golden, adapter: NO_ROW }, golden, false, "unmeasured");
+      expect(said.mock.calls.join("\n")).toContain("no cap row for vulkan/discrete/0x1002 (test discrete)");
+    } finally {
+      said.mockRestore();
+    }
   });
+
+  test("[update-said] a rewrite prints its delta; a software adapter writes nothing", () => {
+    const before = Bun.env["SCX_UPDATE_GOLDENS"];
+    const target = pngFile("target.png", flat(0, 100));
+    const changed = pngFile("changed.png", altered(flat(0, 100), 9));
+    const said = spyOn(console, "log");
+
+    Bun.env["SCX_UPDATE_GOLDENS"] = "1";
+
+    try {
+      expect(() => expectGolden({ picture: changed, adapter: WARP_D3D11 }, target, true, "software")).toThrow("not written from a software adapter");
+      expect(loadPng(target).rgba).toEqual(flat(0, 100).rgba);
+      expectGolden({ picture: changed, adapter: RTX }, target, true, "hardware");
+      expect(said.mock.calls.join("\n")).toContain(`[golden rewritten] ${target}: worst delta 9 at (3, 7)`);
+      expect(loadPng(target).rgba).toEqual(loadPng(changed).rgba);
+    } finally {
+      said.mockRestore();
+
+      if (before === undefined) delete Bun.env["SCX_UPDATE_GOLDENS"];
+      else Bun.env["SCX_UPDATE_GOLDENS"] = before;
+    }
+  });
+});
+
+describe("[golden-run] the adapter key is this run's own", () => {
+  test("[own-run] [no-race] two runs at once each read their own adapter, whatever cache the caller names", async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "scx-other-cache-"));
+    const entry: GoldenCase = { executable: "scx-hello", directory: "hello", scene: "off", scale: 1 };
+    const environment = { SCX_CACHE_DIR: elsewhere, SCX_SHADER_CACHE: "off" };
+    const runs = await Promise.all(SCENARIOS.map(async (scenario) => await snap(`own-${scenario.slug}`, { ...environment, ...scenario.environment }, entry, "a")));
+
+    expect(readdirSync(elsewhere)).toEqual([]);
+
+    for (const [index, scenario] of SCENARIOS.entries()) {
+      const adapter = runs[index]?.adapter;
+
+      if (scenario.slug === "warp") expect(adapter?.key).toMatchObject({ kind: "software", vendor: 0x1414 });
+      else expect(adapter?.name).toBeTruthy();
+    }
+  }, TIMEOUT_MS);
+
+  test("[no-line] [stale-picture] a run that draws nothing is an error, and leaves no old picture to compare", async () => {
+    const stale = pngFile("stale.png", flat(0, 100));
+
+    await expect(runForGolden("scx-hello", ["--list-scenes"], stale, PRIMARY.environment)).rejects.toThrow("no adapter line");
+    expect(existsSync(stale)).toBe(false);
+  }, TIMEOUT_MS);
 });
 
 /** A cache directory with one key.txt as engine/gpu/src/device.cc writes it. */
@@ -129,21 +224,20 @@ describe("[cap-compare] no share and no average: one pixel over the cap is count
     expect(comparePictures(golden, flat(CEILING, 100), CEILING).over).toBe(0);
     one.rgba[(7 * 100 + 3) * 4] = 100 + CEILING + 1;
     expect(comparePictures(golden, one, CEILING)).toMatchObject({ over: 1, maxDelta: CEILING + 1, worstAt: { x: 3, y: 7 }, histogram: [9999, 0, 0, 1] });
-    expect(() => compareToGolden({ width: 1, height: 1, rgba: new Uint8Array(4) }, golden)).toThrow("sizes differ");
+    expect(() => compareWithCap({ width: 1, height: 1, rgba: new Uint8Array(4) }, golden, RTX, "small")).toThrow("sizes differ");
   });
 
-  test("[real-bug] a half pixel move (translate-half-pixel) and one wrong pixel are over the cap", async () => {
+  test("[real-bug] a half pixel move (translate-half-pixel) and one wrong pixel fail the golden check", async () => {
     const entry: GoldenCase = { executable: "scx-paint-lab", directory: "paint-lab", scene: "transform", scale: 1 };
-    const png = await snap("planted", { SCX_PLANT_BUG: "translate-half-pixel" }, entry, "a");
-    const golden = loadPng(goldenPath(entry));
-    const moved = comparePictures(golden, loadPng(png), CEILING);
-    const wrong = { ...golden, rgba: golden.rgba.slice() };
+    const planted = await snap("planted", { SCX_PLANT_BUG: "translate-half-pixel" }, entry, "a");
+    const moved = failureOf(() => expectGolden(planted, goldenPath(entry), false, "planted"));
+    const { cap } = capFor(planted.adapter.key);
+    const picture = pngFile("altered.png", altered(loadPng(goldenPath(entry)), cap + 1));
+    const one = failureOf(() => expectGolden({ picture, adapter: planted.adapter }, goldenPath(entry), false, "altered"));
 
-    wrong.rgba[0] = (wrong.rgba[0] ?? 0) ^ 0x80;
-    console.log(`[real-bug] half pixel: ${moved.over} pixels over ${CEILING}, worst ${moved.maxDelta}; under D-57's share: ${(compareToGolden(loadPng(png), golden).share * 100).toFixed(3)}% (limit ${SHARE * 100}%)`);
-    expect(moved.over).toBeGreaterThan(0);
-    expect(comparePictures(golden, wrong, CEILING).over).toBe(1);
-    expect(compareToGolden(wrong, golden).share).toBeLessThanOrEqual(SHARE);
+    console.log(`[real-bug] ${moved.split("\n")[0]}\n[real-bug] ${one.split("\n")[0]}`);
+    expect(moved).toMatch(/[1-9]\d* pixels over the cap/u);
+    expect(one).toContain(`1 pixels over the cap ${cap}`);
   }, TIMEOUT_MS);
 });
 
@@ -191,7 +285,7 @@ describe("[golden] hello, the reconcile lab and the 5,000-node scene against the
 
         report[label] = expectGolden(first, golden, scenario === PRIMARY, label);
         writeReport(join(ARTIFACT_DIR, "golden-diff.json"), report);
-        expectIdentical(first, second, label);
+        expectIdentical(first.picture, second.picture, label);
       }, TIMEOUT_MS);
     }
   }
@@ -212,9 +306,9 @@ describe("[golden] hello, the reconcile lab and the 5,000-node scene against the
 
   test("the picture after the tap of hello-script is the golden of --scene on", async () => {
     mkdirSync(join("artifacts", "e2e", "hello-script"), { recursive: true });
-    const run = await runExecutable("scx-hello", ["--script", join(FIXTURES, "hello-script", "tap.json")], PRIMARY.environment);
+    const after = join("artifacts", "e2e", "hello-script", "after.png");
+    const drawn = await runForGolden("scx-hello", ["--script", join(FIXTURES, "hello-script", "tap.json")], after, PRIMARY.environment);
 
-    expect(run.code, run.stderr).toBe(0);
-    expectGolden(join("artifacts", "e2e", "hello-script", "after.png"), join(FIXTURES, "hello", goldenName("on", 1)), false, "tapped hello");
+    expectGolden(drawn, join(FIXTURES, "hello", goldenName("on", 1)), false, "tapped hello");
   }, TIMEOUT_MS);
 });

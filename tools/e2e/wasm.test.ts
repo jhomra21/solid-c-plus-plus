@@ -50,8 +50,8 @@
  *     real CDP mouse click flips the switch at ratios 1, 1.25 and 2, with the canvas offset in the page and the page scrolled.
  * 19. The tree differs from V8's -> [three-dumps]: the dumps equal native's with ids at the first frame, after one tap and after two
  *     (the ids are compared among the two JS hosts, and with native's ids stripped as D-43 says).
- * 20. The picture differs from V8's -> [png-parity]: render-target pixels against native --snap under D-57's rule (a channel off by
- *     more than 2 levels); the exact count is reported and at most 0.5% may differ.
+ * 20. The picture differs from V8's -> [png-parity]: render-target pixels against native --snap under the browser adapter's cap (D-64: no pixel further off than
+ *     its row of tools/ref/caps.json, the ceiling when it has none); the exact count is reported.
  * 21. Browser timers make the run depend on wall time -> [virtual-clock]: the E2E page installs a TS virtual clock; script
  *     "wait 500" with a 400 ms timer gives the same dump as native --at 500, and without the wait the timer has not run.
  * 22. A size flag breaks behavior (closure renames an export, -Oz changes float results) -> each flag is its own commit, and after
@@ -75,7 +75,7 @@ import { Cdp, findBrowser, launch, openBlank, stop } from "../web/browser.ts";
 import { runInBun, runScriptInBun } from "../web/node-run.ts";
 import { startServer } from "../web/serve.ts";
 import { browserAdapter, keyName } from "../ref/adapter.ts";
-import { compareToGolden, LEVELS, SHARE } from "./golden.ts";
+import { compareWithCap, expectWithinCap } from "./golden.ts";
 import { decodePng, encodePng } from "./png.ts";
 import type { Image } from "./png.ts";
 import { comparePixels, ensureDirectory, find, flatten, loadPng, readDump, readText, runExecutable, withoutIds } from "./examples.ts";
@@ -95,6 +95,9 @@ const NATIVE = existsSync(binary("scx-hello-solid")) && existsSync(binary("scx-s
 
 /** The native run that the browser picture is compared with. Empty: the default backend. */
 const NATIVE_ENVIRONMENT: Readonly<Record<string, string>> = {};
+
+/** The browser's cap row was measured against the hardware adapter (D-64), so [png-parity]'s native side is drawn on it. */
+const PARITY_ENVIRONMENT = { ...NATIVE_ENVIRONMENT, SCX_GPU_ADAPTER: "" };
 const PHASE_2_BROTLI_BYTES = 3 * 1024 * 1024;
 const HELLO = "width=320&height=200&scale=1";
 
@@ -153,20 +156,27 @@ function pictureOf(snap: ScriptPicture): Image {
   return { width: snap.width, height: snap.height, rgba: new Uint8Array(Buffer.from(snap.rgba, "base64")) };
 }
 
-/** The D-57 rule (a channel off by more than 2 levels) and the plain byte-for-byte count, for the report. */
-function pixelParity(name: string, ours: ScriptPicture | undefined, theirs: string) {
+/**
+ * The page's picture against native's under the cap of the browser's adapter (D-64), keyed by the page's own report; the plain
+ * byte-for-byte count goes in the report too. Returns that count.
+ */
+function pixelParity(name: string, ours: ScriptPicture | undefined, theirs: string, info: BootInfo): number {
   if (ours === undefined) throw new Error(`${name}: the page returned no picture`);
+
+  if (!info.device) throw new Error(`${name}: the page reports no adapter, so no cap applies`);
   const left = pictureOf(ours);
   const right = loadPng(theirs);
-  const rule = compareToGolden(left, right);
+  const label = `${name} against ${theirs}`;
+  const diff = compareWithCap(left, right, browserAdapter(info.device), label);
   const exact = comparePixels(left, right).pixels;
   const of = left.width * left.height;
 
-  report.set(`script-png-${name}`, { differingOverRule: rule.differing, exactlyDifferent: exact, share: rule.share, worstChannel: rule.worst, histogram: rule.histogram, of });
+  report.set(`script-png-${name}`, { ...diff, exactlyDifferent: exact, of });
   saveReport();
-  console.log(`[png-parity] ${name}: ${rule.differing} of ${of} pixels differ by more than ${LEVELS} levels (${(rule.share * 100).toFixed(4)}%), ${exact} differ at all, worst channel ${rule.worst}`);
+  console.log(`[png-parity] ${name}: ${diff.over} of ${of} pixels over the cap ${diff.cap} of ${diff.adapter}, ${exact} differ at all, worst channel ${diff.worst}`);
+  expectWithinCap(diff, label);
 
-  return { over: rule.differing, exact, share: rule.share, of };
+  return exact;
 }
 
 type PageSize = { raw: number; gzip: number; brotli: number };
@@ -688,7 +698,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
     for (const scale of [1, 2] as const) {
       test(`[script-snap] [three-dumps] [png-parity] taps.json at ${scale}x: native V8 and WebAssembly give the same dumps, step lines and pictures`, async () => {
         const script = scriptFor("taps.json", `parity-x${scale}`, true);
-        const native = await runExecutable("scx-hello-solid", ["--script", script.file, "--scale", String(scale)], NATIVE_ENVIRONMENT);
+        const native = await runExecutable("scx-hello-solid", ["--script", script.file, "--scale", String(scale)], PARITY_ENVIRONMENT);
 
         expect(native.code, native.stderr).toBe(0);
         const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&clock=virtual&width=320&height=200&scale=${scale}`);
@@ -696,6 +706,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
         try {
           expect(message).toBe("ok");
           const ours = await page.json<ScriptReport>(`scxPage.runScript(${JSON.stringify(script.text)})`);
+          const info = await page.json<BootInfo>("scxPage.info()");
 
           expect(ours.error).toBe("");
           expect(ours.log).toEqual(stepLines(native.stdout));
@@ -703,10 +714,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
           for (const name of ["first", "one", "two"]) {
             expect(ours.trees[`${script.dir}/${name}.tree.json`], `${name} dump`).toBe(readText(`${script.dir}/${name}.tree.json`));
-            const parity = pixelParity(`${name}-x${scale}`, ours.snaps[`${script.dir}/${name}.png`], `${script.dir}/${name}.png`);
-
-            counts[name] = parity.exact;
-            expect(parity.share, `${name} at ${scale}x`).toBeLessThanOrEqual(SHARE);
+            counts[name] = pixelParity(`${name}-x${scale}`, ours.snaps[`${script.dir}/${name}.png`], `${script.dir}/${name}.png`, info);
           }
 
           report.set(`script-parity-x${scale}`, { exactDifferingPixels: counts });
@@ -719,7 +727,7 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
 
     test("[one-script] the Phase 1 tap.json runs unchanged on native V8 and on the page, with equal step lines, dumps and pictures", async () => {
       const script = scriptFor("tap.json", "tap", true);
-      const native = await runExecutable("scx-hello-solid", ["--script", script.file], NATIVE_ENVIRONMENT);
+      const native = await runExecutable("scx-hello-solid", ["--script", script.file], PARITY_ENVIRONMENT);
 
       expect(native.code, native.stderr).toBe(0);
       const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&clock=virtual&${HELLO}`);
@@ -727,13 +735,14 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
       try {
         expect(message).toBe("ok");
         const ours = await page.json<ScriptReport>(`scxPage.runScript(${JSON.stringify(script.text)})`);
+        const info = await page.json<BootInfo>("scxPage.info()");
 
         expect(ours.error).toBe("");
         expect(ours.log).toEqual(stepLines(native.stdout));
 
         for (const name of ["before", "after"]) {
           expect(ours.trees[`${script.dir}/${name}.tree.json`]).toBe(readText(`${script.dir}/${name}.tree.json`));
-          expect(pixelParity(`tap-${name}`, ours.snaps[`${script.dir}/${name}.png`], `${script.dir}/${name}.png`).share).toBeLessThanOrEqual(SHARE);
+          pixelParity(`tap-${name}`, ours.snaps[`${script.dir}/${name}.png`], `${script.dir}/${name}.png`, info);
         }
       } finally {
         page.close();

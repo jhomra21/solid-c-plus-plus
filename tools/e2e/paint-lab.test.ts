@@ -13,7 +13,7 @@
  *  [alpha]           premultiplied blend on encoded values; a gradient to a transparent stop does not tint (row 8)
  *  [shadow-falloff]  the shadow fades outward and the box covers it (row 9)
  *  [border-edge]     border color at the edge, fill at the center, one instance (row 10)
- *  [golden]          every scene (the four of M3 included: tools/e2e/clip-transform.test.ts has their probes and hits) at 1x and 2x against the checked-in image (D-57 tolerance), on the hardware adapter and on WARP
+ *  [golden]          every scene (the four of M3 included: tools/e2e/clip-transform.test.ts has their probes and hits) at 1x and 2x against the checked-in image (the adapter's cap, D-64), on the hardware adapter and on WARP
  *  [repeat]          ten runs of one scene give one SHA-256 per adapter
  *  [capture-option]  a windowed run without a capture draws, and one with --window-snap captures (row 14)
  *
@@ -29,7 +29,7 @@ import { join } from "node:path";
 
 import { ensureDirectory, loadPng, PRIMARY, readDump, runExecutable, SCENARIOS } from "./examples.ts";
 import { PAINT_SCALES as SCALES, PAINT_SCENES as SCENES } from "./golden-cases.ts";
-import { goldenName, expectGolden, writeReport } from "./golden.ts";
+import { goldenName, expectGolden, runForGolden, writeReport } from "./golden.ts";
 import { encodePng, pixelAt } from "./png.ts";
 
 import type { Dump } from "./examples.ts";
@@ -332,9 +332,11 @@ describe("[golden] every scene against the checked-in picture", () => {
     for (const scene of SCENES) {
       for (const scale of SCALES) {
         test(scenario.slug + " " + scene + " x" + String(scale), async () => {
-          await draw(scenario, scene, scale);
+          const base = stem(scenario.slug, scene, scale);
+          const args = ["--scene", scene, "--scale", String(scale), "--snap", base + ".png", "--tree", base + ".tree.json"];
+          const drawn = await runForGolden("scx-paint-lab", args, base + ".png", scenario.environment);
           const golden = join(GOLDEN_DIR, goldenName(scene, scale));
-          const diff = expectGolden(stem(scenario.slug, scene, scale) + ".png", golden, scenario === PRIMARY, scenario.slug + " " + scene + " x" + String(scale));
+          const diff = expectGolden(drawn, golden, scenario === PRIMARY, scenario.slug + " " + scene + " x" + String(scale));
 
           report[scenario.slug + "/" + scene + "-x" + String(scale)] = diff;
           writeReport(join(ARTIFACT_DIR, "golden-diff.json"), report);
