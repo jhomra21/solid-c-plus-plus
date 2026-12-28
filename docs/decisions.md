@@ -682,3 +682,9 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Changes:** clang-tidy runs in parallel; lint and the release builds leave the `check` job; a push that changes only Markdown starts no CI run; E2E files run in parallel, except those that measure speed or memory.
 - **Timing:** every change to shipped runtime code is still timed on the PC before it merges. The Mac is timed at milestones, not for every change. This replaces the rule of timing both machines before a merge, for this project only.
 - **Tall boxes are parked:** the fix for edges of boxes that go more than 4,096 px off the window (one of 2,000 generated apps, app 1855) is correct but slows paint, so it is not merged. The last version costs about 3% on the 5,000-node scene (0.413 to 0.428 ms p50, 12 rounds, slower in 11), down from 11%. The work is on the branch `ci/tall-box-edges`. It comes back before the DAW needs long scrolled content.
+
+**D-69. Our work never takes the whole PC.** (2026-12-28)
+- **Owner:** all 24 cores is too much, "maybe 12 or 8", because other things run on the machine too. Weigh every decision about builds, tests and workers with this in mind.
+- **Limit:** everything we run on the Windows PC uses at most 8 of its 24 logical cores together, also when it looks idle, and at most 4 while the owner is using it. This covers lint, builds, tests and all workers, so heavy jobs run one after another.
+- **Defaults:** on a developer machine the tools start at most 8 processes and never more than half of the logical cores. CI uses all the cores it has. The Mac keeps its own sharing rules (one heavy job at a time).
+- **Cost:** checks take longer than they could. Move heavy checking to CI where that gives the same proof.
