@@ -24,7 +24,7 @@
  * the pictures before committing them.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ensureDirectory, loadPng, PRIMARY, readDump, runExecutable, SCENARIOS } from "./examples.ts";
@@ -151,11 +151,20 @@ describe("[layout] one source for the C++ and the WGSL instance", () => {
   });
 
   test("schema:check passes, and fails when the JSON is edited without regenerating", async () => {
-    const path = join("schema", "instance.json");
-    const original = readFileSync(path, "utf8");
-    const check = async (): Promise<number> => await Bun.spawn(["bun", "tools/schema/generate.ts", "--check"], { stdout: "pipe", stderr: "pipe" }).exited;
+    const generate = async (root: string, ...flags: string[]): Promise<number> =>
+      await Bun.spawn(["bun", "tools/schema/generate.ts", ...flags], { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_SCHEMA_ROOT: root } }).exited;
 
-    expect(await check()).toBe(0);
+    expect(await generate(".", "--check")).toBe(0);
+
+    // The edit goes to a copy: other test files read and copy schema/ while this one runs.
+    const root = join(ARTIFACT_DIR, "schema");
+
+    rmSync(root, { recursive: true, force: true });
+    cpSync("schema", join(root, "schema"), { recursive: true, filter: (source) => !source.includes("generated") });
+    expect(await generate(root)).toBe(0);
+
+    const path = join(root, "schema", "instance.json");
+    const original = readFileSync(path, "utf8");
 
     // Move opacity ahead of the first field: every later offset in the C++ and the WGSL would change.
     // SAFETY: same shape as above; only the order of the fields is changed here.
@@ -167,14 +176,11 @@ describe("[layout] one source for the C++ and the WGSL instance", () => {
     // SAFETY: the index came from findIndex on a field that exists, so splice returned it.
     fields.unshift(moved as Field);
 
-    try {
-      writeFileSync(path, JSON.stringify(edited, null, 2) + "\n");
-      expect(await check()).toBe(1);
-    } finally {
-      writeFileSync(path, original);
-    }
+    writeFileSync(path, JSON.stringify(edited, null, 2) + "\n");
+    expect(await generate(root, "--check")).toBe(1);
 
-    expect(await check()).toBe(0);
+    writeFileSync(path, original);
+    expect(await generate(root, "--check")).toBe(0);
   }, TIMEOUT_MS);
 });
 
