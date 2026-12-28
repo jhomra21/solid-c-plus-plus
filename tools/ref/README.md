@@ -51,7 +51,9 @@ Pixels at a delta of 0, 1, 2 and more. Goldens are against the checked-in pictur
 | Hosted Windows WARP (CI 52192245745, pictures) | worst 2: 6299031, 142728, 1, 0 | not measured |
 | Hosted macOS Metal (CI 52191891328, pictures) | worst 2: 6242241, 199389, 130, 0 | not measured |
 
-Not measured: the M3 Pro, the hosted runners' corpus, and Chromium's D3D12 on the corpus (no `webgpu` row in `caps.json`).
+Chromium's WebGPU (`webgpu/unknown/0x10de`) against native D3D11 on the eight script snaps of `wasm.test.ts`: worst 0 (1088000, 0, 0, 0).
+
+Not measured: the M3 Pro, the hosted runners' corpus, and Chromium on the corpus.
 
 ## Findings: three apps over 2 on WARP
 

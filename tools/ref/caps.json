@@ -55,6 +55,17 @@
       "driver": "pictures of CI run 52191891328; the vendor id is Apple's, not read from that run",
       "goldens": { "pictures": 35, "histogram": [6242241, 199389, 130, 0] },
       "corpus": { "what": "not measured", "histogram": null }
+    },
+    {
+      "backend": "webgpu",
+      "kind": "unknown",
+      "vendor": "0x10de",
+      "cap": 0,
+      "date": "2026-12-27",
+      "adapter": "Helium (Chromium WebGPU, D3D12) on the RTX 5070 Ti; the browser reports no backend and no driver",
+      "driver": "not reported",
+      "goldens": { "pictures": 8, "histogram": [1088000, 0, 0, 0] },
+      "corpus": { "what": "not measured; the 8 pictures are wasm.test.ts's script snaps against native", "histogram": null }
     }
   ]
 }
