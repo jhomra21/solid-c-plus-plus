@@ -49,6 +49,30 @@ Failure modes, and what each one does:
 
 When a download succeeds, the configure log says which URL the file came from: `scx_dependency: 'freetype' 2.15.0 downloaded from <url>`.
 
+### Carrying a patch (D-67)
+
+How carrying a patch can go wrong, and the check for each. Written before the code (D-18). The name in brackets is the title of the case that proves the row, in `deps.test.ts` unless the row says otherwise.
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| P1 | The patch no longer applies, for example after an upgrade. [patch-rejected] | Configure fails, names the dependency, its version, the patch file and what to do, and leaves no source folder a later configure would accept. |
+| P2 | The patch is applied twice. [patch-once] | Configuring again leaves the source as it was. |
+| P3 | Configure stops halfway, so the source is unpacked and not patched, or partly patched. [patch-interrupted] | The folder counts only once a marker is written, after the patch. Without the marker it is deleted and made again from the archive. |
+| P4 | A build folder configured before the patch existed keeps the unpatched source. [patch-added-later] | A patched source has a folder of its own. `cmake --build` alone configures again, because the lock file is a configure input. |
+| P5 | The patch file changes and the old source stays in use. [patch-edited] | The folder's name holds the hash of the patch, and the patch is a configure input, so `cmake --build` alone picks up the change. |
+| P6 | The dependency's archive changes and the source patched from the old one stays in use. [patch-new-archive] | The folder's name also holds the hash of the archive. |
+| P7 | The patch is dropped from the lock file and the patched source stays in use. [patch-dropped] | The entry without a patch uses the unpatched folder again. |
+| P8 | The patch file has CRLF line endings, so it applies on no machine or only on some. [patch-crlf] | `.gitattributes` checks it out with LF. Configure refuses a CRLF patch and says so. |
+| P9 | Git's own settings change what is written: Git for Windows sets `core.autocrlf=true`, which turned the patched files to CRLF in the prototype. [patch-git-settings] | Git runs without the system and user configuration. The patched file is byte for byte the expected one. |
+| P10 | `git apply` inside another repository skips files of an ignored folder and reports success. [patch-inside-repository] | Git may not look for a repository above the source, and a `GIT_DIR` of the caller is not passed on. |
+| P11 | `git apply` reports success and changed nothing, for any other reason. [patch-changed-nothing] | Every file the patch names must differ from the archive's afterwards, or configure fails. |
+| P12 | There is no git. [patch-no-git] | Configure fails and says which dependency needs it. A dependency with no patch does not need git. |
+| P13 | The patch path is missing, a folder, absolute, not a string, or leaves the repository. [patch-path] | Configure fails before any download and names the entry and the path. |
+| P14 | The archive's SHA-256 is no longer checked once a patch is involved. [patch-hash-checked] | A wrong hash fails as before, also when a patched source already exists. |
+| P15 | A CI cache brings back an old source. [patch-old-cache] [cache-holds-no-source] | The workflows cache only downloaded archives and emsdk, never `_deps`. A restored archive is hashed and patched with the patch of the commit. |
+| P16 | One preset gets the patch and another does not. [layout-is-exact] in `tools/e2e/layout-exact.test.ts` | Every preset reads the same lock entry. The behaviour the patch gives is tested on the native build and on the WebAssembly module, and on macOS by its scheduled run. |
+| P17 | The patch applies after an upgrade but no longer does its job, because the new version compares in a new place. [layout-is-exact] | The same test checks what the patch is for, not its text. |
+
 ### Pins added in M1
 
 | Entry | Version | What it is |
