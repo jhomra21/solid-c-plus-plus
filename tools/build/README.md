@@ -9,7 +9,7 @@
 | `bun run schema` | regenerates `engine/tree/include/scx/tree/schema.h` and `schema/generated/schema.ts` from `schema/*.json` (needs clang-format: `PATH` or `SCX_LLVM_BIN`) |
 | `bun run schema:check` | exits 1 when a generated schema file is stale; CI runs it before the build |
 | `bun run test:e2e` | every `tools/e2e/*.test.ts`: `stress-daw` (the 32k-node scene in both variants: counts, bench fields, zero idle JS calls, stall, determinism, `artifacts/e2e/stress-daw/`), `hello` (Phase 1 M1, `examples/hello` on `scx::run`: Rune's captures, ten byte-identical snapshots per adapter, the tree dump against `schema/generated/tree-dump.schema.json`, `--list-scenes`, every failure in `engine/scx/README.md`, the startup marks; `artifacts/e2e/hello/`), `hello-script` and `reconcile` (Phase 1 M4: `hello --script` taps and the failure list of the script runner; the reconciler, event buffer and virtual clock on `examples/reconcile-lab`; `artifacts/e2e/hello-script/`, `.../reconcile/`), `pointer-window` (Windows only: a posted press and release in `scx-hello`'s window; `artifacts/e2e/pointer-window/`), `hello-window` (window screenshot and pixel probes, `artifacts/e2e/hello-window/`), `hello-tree` (tree dump, offscreen PNGs at 1x and 2x on hardware and WARP, `artifacts/e2e/hello-tree/`), `ops-replay` (every bad op buffer is refused and leaves the tree unchanged, `artifacts/e2e/ops-replay/`) and `schema` (the stale check), plus `js-bridge`, `solid-writer`, `cards-solid` and `hello-solid` (M3a: every failure of the JS bridge and of `@scx/solid`'s writer, and the two Solid examples against their C++ twins; `artifacts/e2e/js-bridge/`, `.../solid-writer/`, `.../cards-solid/`, `.../hello-solid/`). Needs a window and a GPU session; on macOS it runs on Metal and skips the WARP cases |
-| `bun run test:e2e` (its `hello-solid`, `cards-solid`, `primitives`, `tokens` and `shorthands` files are the Phase 2 M4 ones) also runs `startup` (the shader cache cold, warm, corrupt and unwritable; the GPU worker thread; the D3D11 default and WARP on both backends; `artifacts/e2e/startup/`). `bun run bench:startup -- --exe <path> [--cold-cache]` prints the median of every startup mark over 20 launches (D-41). `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, ...) |
+| `bun run test:e2e` (its `hello-solid`, `cards-solid`, `primitives`, `tokens` and `shorthands` files are the Phase 2 M4 ones) also runs `startup` (the shader cache cold, warm, corrupt and unwritable; the GPU worker thread; the D3D11 default and WARP on both backends; `artifacts/e2e/startup/`). `bun run bench:startup -- --exe <path> [--cold-cache]` prints the median of every startup mark over 20 launches (D-41). `bun run test:build` | end-to-end tests of `cmake/Deps.cmake` (wrong hash, missing entry, malformed JSON, download failure, a dependency with a patch, ...) |
 
 The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: `mac-debug`, `mac-release`, `mac-asan`, `win-debug`, `win-release`, `win-asan`, and the JavaScriptCore ones `mac-debug-jsc`, `mac-release-jsc` and `spike-jsc` (the release one, named in the plan). `wasm-release` (M4c) builds the engine for the browser with Emscripten: the first `configure wasm-release` installs the pinned emsdk (`deps.lock.json` entry `emsdk`, SHA-256 checked) into the ignored `build/emsdk`, runs `emsdk construct_env` for the environment, and CMake downloads the emdawnwebgpu port (entry `emdawnwebgpu`, the same Dawn release as the native pin). It writes `build/wasm-release/bin/scx.js` and `scx.wasm`, does not touch `build/compile_commands.json`, and has no `smoke`. See `engine/wasm/README.md`. Presets set `SCX_JS_BACKEND` (`v8` by default; `jsc` is macOS only and does not download V8). Every executable is built by either backend's preset into its own `build/<preset>/bin/`; the E2E tests run each JS case on every backend whose folder they find (`SCX_PRESET` and `SCX_JSC_PRESET` name them, `SCX_BACKENDS=v8` or `jsc` limits a run). `bun run configure <preset>` overwrites `build/compile_commands.json`: configure the default preset last, before `bun run lint`. M2 added no `headless` preset: `scx-hello --snap` and `scx-ops-replay` are built by every preset and need no window.
 
@@ -51,7 +51,24 @@ When a download succeeds, the configure log says which URL the file came from: `
 
 ### Carrying a patch (D-67)
 
-How carrying a patch can go wrong, and the check for each. Written before the code (D-18). The name in brackets is the title of the case that proves the row, in `deps.test.ts` unless the row says otherwise.
+An entry of `deps.lock.json` may name one patch: `"patch": "third_party/patches/<name>.patch"`, a path from the folder of the lock file. `scx_dependency` unpacks the verified archive into `build/<preset>/_deps/scx_<name>-patched-<archive hash>-<patch hash>/`, applies the patch there with `git apply`, and gives that folder to the build. Every preset does this, because all of them read the same entry. A patched dependency needs git at configure time; the others do not.
+
+Carried today: `yoga`, with `yoga-exact-cache.patch` (D-67). The layout cache compares sizes exactly, so a tree laid out after an edit equals the same tree laid out fresh.
+
+- **Add a patch.** Unpack the archive, run `git init` and commit everything in the unpacked folder, make the change, and write `git diff > <name>.patch`. In PowerShell 7 or `cmd` check that the file has LF line endings. Above the first `diff --git` line, say which version it is for, what it changes and why, and that the source is a modified copy under its own license: the patch file is where this repository says so. Put it in `third_party/patches/`, name it in the entry, and record the decision in `docs/decisions.md`. A test has to show what goes wrong without it.
+- **Change a patch.** Edit the file. The next `bun run build` configures again and builds from a new folder. Old patched folders stay in `_deps` until you delete the build folder; nothing reads them.
+- **Drop a patch.** Remove the `"patch"` line and the file. The build goes back to the archive's own source.
+- **Not supported:** more than one patch for a dependency, and a patch for a source file with CRLF line endings.
+
+**When you upgrade Yoga:**
+
+1. Change `version`, `url` and `sha256`, and run `bun run configure`. It fails when the patch does not apply.
+2. Search the new source for `inexactEquals`. `yoga/algorithm/Cache.cpp` and `calculateLayoutInternal` in `yoga/algorithm/CalculateLayout.cpp` must have none left. Yoga's main branch (d2023f7) also has one pair in `isCachedForOwnerSize`, which belongs to the cache and needs the same change. In 3.2.1 the other uses that run read only the current style, so they give an edited tree and a fresh one the same answer; check that again for a new version.
+3. Make the patch again for the new version, also when it still applies.
+4. Run `bun test tools/e2e/layout-exact.test.ts`, `bun run test:props`, and `edits-equal-fresh` with the nightly profile. They fail when the cache takes a small change as none.
+5. If Yoga compares exactly by itself, drop the patch and keep the tests.
+
+How carrying a patch can go wrong, and the check for each. Written before the code (D-18). The name in brackets is the title of the case that proves the row, in `deps-patch.test.ts` unless the row says otherwise.
 
 | # | How it can go wrong | Check |
 | --- | --- | --- |
@@ -93,7 +110,7 @@ clang-tidy skips sources written for the other operating system (`platform-win/`
 
 **Floating point (D-58).** Every clang build (macOS and the Emscripten build) compiles with `-ffp-contract=off`: set in the top `CMakeLists.txt`, and again in `third_party/CMakeLists.txt`, which clears the directory's options, so Yoga, HarfBuzz and FreeType get it too. Clang's default (`on`) fuses `a*b+c` into an FMA on arm64, which would make layout and paint floats differ from Windows. MSVC x64 (SSE2, default `/fp:precise`) does not fuse, and has no flag to set. No fast-math flag is allowed anywhere (rule C).
 
-`SCX_GPU_ADAPTER=warp` (Windows only) makes `scx-hello-window` use the D3D12 software adapter. CI caches `build/<preset>/scx-downloads` keyed on the hash of `deps.lock.json`.
+`SCX_GPU_ADAPTER=warp` (Windows only) makes `scx-hello-window` use the D3D12 software adapter. CI caches `build/<preset>/scx-downloads` keyed on the hash of `deps.lock.json`. That folder holds only the archives as downloaded, and each configure checks their SHA-256 again. Unpacked and patched sources are in `_deps`, which no workflow caches, so a changed patch needs no new key.
 
 ## macOS export list (D-58)
 
