@@ -27,7 +27,8 @@ jobs:
       - uses: ./.github/actions/setup-native
 
       # The Windows Dawn archive is 110 MB (the macOS one is 12 MB). The key is the hash of deps.lock.json, so a
-      # changed pin downloads again. configure still checks the SHA-256 of whatever is restored.
+      # changed pin downloads again. configure still checks the SHA-256 of whatever is restored. A patch (D-67) is not in the key:
+      # the cache holds the archives as downloaded, and configure unpacks and patches them in _deps, which is not cached.
       - name: Cache dependency downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

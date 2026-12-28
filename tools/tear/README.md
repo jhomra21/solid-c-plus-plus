@@ -533,6 +533,8 @@ Written before the code (D-18). The old tests stay. Each row is a way the rules 
 | G8 | all of the above | A rule reaches the new case at seed 1 by luck. [other-seeds] | Each proof also runs five other seeds with the plant, and the number that caught it is reported. |
 | G9 | all of the above | The new cases push a tear step over 240 s, or push old cases under their shares. [budget] | Step times are measured again. No case count or share is lowered. |
 
+Since D-67 Yoga's cache compares sizes exactly (`third_party/patches/yoga-exact-cache.patch`), so the tolerance of G2e and G2f is gone: an extra layout no longer changes a tree. Both pins stay, because the rules must still read at the same places and a flush must still not lay out. `edits-equal-fresh` found the tolerance itself with nightly seed 20261229 (558 cases, shrunk to 3 nodes and one insert). Pin: `size-within-yoga-tolerance.ts`. `tools/e2e/layout-exact.test.ts` holds the visible form of it, 2,000 rows.
+
 ### Results
 
 Every planted bug of G1 to G5 and G7 is now caught by a tear rule at seed 1, shrinks, replays in a new process and passes without the plant (`bun tools/tear/replaced/run.ts <id>`). The number after each is the size of the shrunk app at seed 1. Each was also run with five other seeds (2 to 6). All five caught every one but `writer-anchor`, which four caught: at seed 5 none of the 27 cases made a bad anchor, and the run failed on the `edit:refused-anchor` share instead.
