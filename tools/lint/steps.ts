@@ -6,6 +6,7 @@ import { msvcEnvironment } from "../build/msvc.ts";
 import { LLVM_BIN_ENV, requireLlvmTool } from "./llvm.ts";
 
 import { checkBuildFlags } from "./build-flags.ts";
+import { lintJobs, runPerFile } from "./pool.ts";
 
 import type { Environment } from "../build/msvc.ts";
 import type { LlvmTool } from "./llvm.ts";
@@ -41,6 +42,19 @@ async function runInChunks(prefix: readonly string[], files: readonly string[], 
   }
 
   return outcomeOf(worst);
+}
+
+async function tidyInParallel(command: readonly string[], files: readonly string[], environment?: Environment): Promise<StepOutcome> {
+  const jobs = lintJobs();
+  // The pool reads clang-tidy through a pipe, where it would drop the color it uses on a terminal.
+  const color = process.stdout.isTTY ? ["--use-color"] : [];
+  const { checked, failed } = await runPerFile([...command, ...color], files, jobs, environment);
+
+  console.log(`checked ${checked} of ${files.length} files, ${jobs} at a time`);
+
+  if (failed === 0 && checked === files.length) return { ok: true, detail: "passed" };
+
+  return { ok: false, detail: `${failed} of ${files.length} files failed, ${checked} checked` };
 }
 
 const NO_CPP: StepOutcome = { ok: true, detail: "no C++ files" };
@@ -137,7 +151,7 @@ export function clangTidyStep(allFiles: readonly string[]): Step {
 
       const path = await requireLlvmTool("clang-tidy");
 
-      return runInChunks([path, "-p", directory, "--quiet"], files, await tidyEnvironment());
+      return tidyInParallel([path, "-p", directory, "--quiet"], files, await tidyEnvironment());
     },
   };
 }
@@ -230,7 +244,7 @@ export function wasmClangTidyStep(allFiles: readonly string[]): Step {
       writeFileSync(join(WASM_TIDY_DIR, "compile_commands.json"), JSON.stringify(entries.map(withoutEmccFlags), null, 2));
       const path = await requireLlvmTool("clang-tidy");
 
-      return runInChunks([path, "-p", WASM_TIDY_DIR, "--quiet", ...wasmTidyArguments(sysroot)], files);
+      return tidyInParallel([path, "-p", WASM_TIDY_DIR, "--quiet", ...wasmTidyArguments(sysroot)], files);
     },
   };
 }
