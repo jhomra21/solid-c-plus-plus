@@ -15,10 +15,12 @@ import { editedAppGen } from "../gen/edit-gen.ts";
 import type { AppSpec } from "../gen/spec.ts";
 import { SCHEMA_TABLES } from "../gen/tables.ts";
 import { genAppBundle } from "../hosts/bundle.ts";
-import { keptOnNative, keptOnWasm, onBothHosts, refusedChunkOnNative, refusedChunkOnWasm, SMALL } from "../hosts/queued.ts";
+import { keptOnNative, keptOnWasm, LATER_WRITE, onBothHosts, refusedChunkOnNative, refusedChunkOnWasm, SMALL } from "../hosts/queued.ts";
 import { runOnWasm } from "../hosts/wasm.ts";
 import { BATCH_LOSES_EARLIER } from "../pins/batch-loses-earlier.ts";
 import type { LastBatch, Read } from "../pins/batch-loses-earlier.ts";
+import { LATER_WRITE_OVERRIDDEN } from "../pins/later-write-overridden-by-shorthand.ts";
+import { READ_ON_ONE_SIDE } from "../pins/read-on-one-side-only.ts";
 import { DROPPED_BATCH_KEEPS_CHUNKS } from "../pins/dropped-batch-keeps-chunks.ts";
 import { REFUSED_CHUNK_STOPS_APP } from "../pins/refused-chunk-stops-app.ts";
 import { assertShares, failure, over, SEED, tallyOf, TIMEOUT_MS } from "./support.ts";
@@ -68,14 +70,11 @@ propTest(
   }),
 );
 
-/** An app whose last node's text cannot fit the small string buffer, then a later batch: a style write on the root, which the engine
- * never got and so has to refuse. */
+/** An app whose last node's text cannot fit the small string buffer. The rule adds a later batch: a style write on the root (LATER_WRITE),
+ * which the engine never got and so has to refuse. The rule owns that write, so a pin cannot carry an older one. */
 function tooBigGen() {
   return gen.record({ spec: appGen(SCHEMA_TABLES), length: gen.int({ min: SMALL.stringBytes + 1, max: 3 * SMALL.stringBytes }) }).map(
-    ({ spec, length }): AppSpec => ({
-      nodes: [...spec.nodes, ...fillers(), textNode("x".repeat(length))],
-      edits: [{ op: "style", a: 0, b: 0, c: 0, entry: { key: "width", value: 4321 }, flag: true }],
-    }),
+    ({ spec, length }): AppSpec => ({ nodes: [...spec.nodes, ...fillers(), textNode("x".repeat(length))] }),
   );
 }
 
@@ -87,25 +86,26 @@ propTest(
     DROPPED,
     async (spec) => {
       const bundle = await genAppBundle();
+      const app: AppSpec = { nodes: spec.nodes, edits: [LATER_WRITE] };
       const nothingAfter = await runOnWasm(bundle, { nodes: spec.nodes }, SMALL);
-      const later = await runOnWasm(bundle, spec, SMALL);
+      const later = await runOnWasm(bundle, app, SMALL);
 
       if (later.flushes > 0) seen(DROPPED, "batch:dropped-after-flush");
 
       if (!later.errors.some((message) => message.includes("(overflow)"))) {
-        throw failure("dropped-batch-applies-nothing", spec, "a text too big for the buffer was not reported as an overflow: " + (later.errors[0] ?? "no error"));
+        throw failure("dropped-batch-applies-nothing", app, "a text too big for the buffer was not reported as an overflow: " + (later.errors[0] ?? "no error"));
       }
 
       if (!later.refusal.startsWith("unknown_id")) {
-        throw failure("dropped-batch-applies-nothing", spec, "a later batch brought in nodes of the dropped one: the write to its root was not refused (" + (later.refusal || "applied") + ")");
+        throw failure("dropped-batch-applies-nothing", app, "a later batch brought in nodes of the dropped one: the write to its root was not refused (" + (later.refusal || "applied") + ")");
       }
 
-      if (later.tree !== nothingAfter.tree) throw failure("dropped-batch-applies-nothing", spec, "a later batch brought part of the dropped one into the tree");
+      if (later.tree !== nothingAfter.tree) throw failure("dropped-batch-applies-nothing", app, "a later batch brought part of the dropped one into the tree");
     },
     () => [],
     null,
     // A plant run has to find its bug with a generated case, which has a replay token; an example that fails has none.
-    Bun.env["SCX_PLANT_BUG"] === undefined && Bun.env["SCX_PLANT_PROOF"] === undefined ? [DROPPED_BATCH_KEEPS_CHUNKS] : [],
+    Bun.env["SCX_PLANT_BUG"] === undefined && Bun.env["SCX_PLANT_PROOF"] === undefined ? [DROPPED_BATCH_KEEPS_CHUNKS, LATER_WRITE_OVERRIDDEN] : [],
   ),
 );
 
@@ -153,12 +153,15 @@ propTest(
   "refused-chunk-drops-one-batch",
   { seed: SEED, timeout: TIMEOUT_MS, profile: "refused-chunk" },
   pinned(
-    property(editedAppGen(SCHEMA_TABLES), async (spec) => {
-      const problem = await onBothHosts(refusedChunkOnWasm(spec), refusedChunkOnNative(spec));
+    pinned(
+      property(editedAppGen(SCHEMA_TABLES), async (spec) => {
+        const problem = await onBothHosts(refusedChunkOnWasm(spec), refusedChunkOnNative(spec));
 
-      if (problem !== "") throw failure("refused-chunk-drops-one-batch", spec, problem);
-    }),
-    REFUSED_CHUNK_STOPS_APP,
+        if (problem !== "") throw failure("refused-chunk-drops-one-batch", spec, problem);
+      }),
+      REFUSED_CHUNK_STOPS_APP,
+    ),
+    READ_ON_ONE_SIDE,
   ),
 );
 

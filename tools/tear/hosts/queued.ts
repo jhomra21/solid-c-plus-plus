@@ -13,7 +13,7 @@ import { sidesAvailable } from "./observe.ts";
 import { runLaunched } from "./wasm.ts";
 import type { Buffers } from "./wasm.ts";
 import { resolveSpec } from "../gen/edits.ts";
-import type { Edit, Launched, TimerWork } from "../gen/edits.ts";
+import type { Edit, Launched, RawEdit, TimerWork } from "../gen/edits.ts";
 
 /** Small enough that an app of a few nodes flushes, large enough that each op of a generated app fits. */
 export const SMALL: Buffers = { opWords: 64, stringBytes: 1024 };
@@ -29,6 +29,13 @@ const SHIPPED: Buffers = { opWords: 65_536, stringBytes: 262_144 };
 /** Each one nearly fills the shipped string buffer, and together they pass the engine's 16 MiB of pending chunks. */
 const PAST_THE_CHUNK_LIMIT: readonly string[] = Array.from({ length: 70 }, (_, index) => (index % 2 === 0 ? "a" : "b").repeat(250_000));
 
+/**
+ * The write to the root that the batch rules make after everything else. It has to send an op and show in the dump whatever style the
+ * app has: a `width` write does neither under a later `size`. No shorthand or other prop overrides `minWidth`, and no generated
+ * number reaches 4321.
+ */
+export const LATER_WRITE: RawEdit = { op: "style", a: 0, b: 0, c: 0, entry: { key: "minWidth", value: 4321 }, flag: true };
+
 const insert = (text: string): Edit => ({ op: "insert", parent: [], at: 0, node: { kind: "Text", style: [], text } });
 
 /** Ten short inserts are more words than the small op buffer holds, so a batch of them flushes. */
@@ -36,13 +43,15 @@ const SHORT_INSERTS: readonly Edit[] = Array.from({ length: 10 }, () => insert("
 
 function launchOf({ spec, last, read }: Queued, tooBig: number, failed: boolean): Launched {
   // The last earlier batch changes the root, so losing the earlier batches always shows in the tree.
-  const marker = { op: "style" as const, a: 0, b: 0, c: 0, entry: { key: "width", value: 4321 }, flag: true };
-  const { nodes, edits } = resolveSpec({ nodes: spec.nodes, edits: [...(spec.edits ?? []), marker] }).resolved;
+  const { nodes, edits } = resolveSpec({ nodes: spec.nodes, edits: [...(spec.edits ?? []), LATER_WRITE] }).resolved;
   const sentLast = [...(last === "fails" ? [] : SHORT_INSERTS), ...(last === "applies-after-flush" ? [] : [insert("x".repeat(tooBig))])];
-  const sent = failed || last === "applies-after-flush" ? sentLast : [];
-  const work: ("edit" | "read")[] = sent.map(() => "edit");
+  const sends = failed || last === "applies-after-flush";
+  const lastWork: ("edit" | "read")[] = sentLast.map(() => "edit");
 
-  if (read === "inside" && work.length > 0) work.splice(Math.floor(work.length / 2), 0, "read");
+  if (read === "inside") lastWork.splice(Math.floor(lastWork.length / 2), 0, "read");
+  // The run that leaves the last batch out keeps its read: a read lays out, and both runs of a comparison need the same layouts.
+  const work = sends ? lastWork : lastWork.filter((each) => each === "read");
+  const sent = sends ? sentLast : [];
   const timers: TimerWork[] = [...edits.map((): TimerWork => ["edit"]), ...(read === "between" ? [["read"] as const] : []), ...(work.length > 0 ? [work] : [])];
 
   return { nodes, edits: [...edits, ...sent], timers };
@@ -68,9 +77,10 @@ function refusedLaunch(spec: AppSpec, failed: boolean): Launched {
   const { nodes, edits } = resolveSpec(spec).resolved;
   const earlier = [...edits, insert("held")];
   const big = failed ? PAST_THE_CHUNK_LIMIT.map((text): Edit => ({ op: "text", path: [0], text })) : [];
-  // The read at its end comes after the refused chunk and before the writer drops the batch.
+  // The read at its end comes after the refused chunk and before the writer drops the batch. The run without that batch keeps the
+  // read: a read lays out, and both runs of a comparison need the same layouts.
   const refused: TimerWork = [...big.map(() => "edit" as const), "read"];
-  const timers: TimerWork[] = [...earlier.map((): TimerWork => ["edit"]), ...(failed ? [refused] : []), ["edit"]];
+  const timers: TimerWork[] = [...earlier.map((): TimerWork => ["edit"]), refused, ["edit"]];
 
   return { nodes, edits: [...earlier, ...big, insert("after")], timers };
 }
