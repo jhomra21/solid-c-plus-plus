@@ -84,6 +84,21 @@ Failure modes, and what the step does about each:
 6. **The step passes without checking.** It never passes quietly. If the database is missing and not requested, the step prints `skipped` (above). A WebAssembly source with no entry in the database is a failure that names the file, because clang-tidy would otherwise pick a command from a different file.
 7. **The sysroot is missing.** If `build/emsdk` is not installed, the step fails and names `bun run configure wasm-release`. The sysroot is created by the first emcc run, so a configure alone is not enough. Run `bun run build wasm-release` first.
 8. **The LLVM tool is the wrong version or missing.** The step uses `requireLlvmTool`, which fails for any major version other than 23 and prints the install hint (`SCX_LLVM_BIN` applies here too).
+## clang-tidy in parallel
+
+clang-tidy reads its files one after the other on one core and has no jobs flag, so both clang-tidy steps run a pool of processes, one file each (D-68). Ways the pool can fail, listed before it was written (D-18):
+
+1. **Too many processes use up the memory**, and the machine pages or a process dies. The number of processes is limited by memory as well as by cores.
+2. **Two files' output mixes**, so a finding reads as belonging to another file. Each process's output is collected and printed whole.
+3. **A pipe fills up and the process hangs**, because nothing reads it while the step waits for the exit. Both streams are read while the process runs.
+4. **A failure is lost:** a later file that passes overwrites an earlier failure. Any failed file fails the step.
+5. **A crash reads as success**, for example a process ended by a signal with no exit code. Only exit code 0 passes.
+6. **clang-tidy cannot start**, and the step passes, or the error ends the run with other processes still going. It is a failure of that file; the other files are still checked.
+7. **A file is left out or checked twice.** The step prints how many files it checked, and fails if that is not the number it was given.
+8. **A bad `SCX_LINT_JOBS` is ignored** and the default runs, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset, as with the other variables here.
+9. **The findings change.** A header has no compile command, and clang-tidy picks one for each file by itself, so batching does not change it. One thing does change: one process prints a header's finding once, so a header finding can now appear once for each file that includes the header. Blocks are printed in the order of the file list, so two runs print the same text.
+10. **A terminal loses color**, because the output is a pipe now.
+
 ## Environment variables
 
 | Variable | Meaning |
