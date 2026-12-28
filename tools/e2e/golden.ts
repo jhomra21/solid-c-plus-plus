@@ -1,35 +1,82 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 import { expect } from "bun:test";
 
+import { keyName, readAdapter } from "../ref/adapter.ts";
+import { capFor } from "../ref/caps.ts";
 import { comparePictures } from "../ref/compare.ts";
-import { loadPng } from "./examples.ts";
+import { loadPng, runExecutable } from "./examples.ts";
 
-import type { Histogram } from "../ref/compare.ts";
+import type { Adapter } from "../ref/adapter.ts";
+import type { Comparison, Histogram } from "../ref/compare.ts";
+import type { Run } from "./examples.ts";
 import type { Image } from "./png.ts";
 
 /**
- * The one way every golden picture is checked (D-57 Q5). A golden is made by the hardware adapter on one machine and must pass on
- * another: a pixel differs when a channel is off by more than LEVELS (rounding, and the GPUs' different antialiasing), and at most
- * SHARE of the pixels may differ. WARP is checked against the same picture. Two runs on one machine are byte for byte the same
- * (expectIdentical), which is a stricter check that tolerance cannot hide.
+ * The one way every golden picture is checked (D-57 Q5, D-64). A golden is made by the hardware adapter on one machine and must
+ * pass on another: no pixel may be further from it than the cap tools/ref/caps.json has for the adapter that drew the picture, or
+ * than the ceiling when it has no row. There is no share of pixels that may differ. Two runs on one machine are byte for byte the
+ * same (expectIdentical), a stricter check that a cap cannot hide.
  */
 
-/** A pixel differs when a channel is off by more than this many levels. */
-export const LEVELS = 2;
+export type GoldenDiff = {
+  readonly adapter: string;
+  readonly cap: number;
+  /** Pixels further off than the cap. */
+  readonly over: number;
+  readonly worst: number;
+  readonly worstAt: string;
+  /** Pixels at 0, 1, 2 and more levels. */
+  readonly histogram: Histogram;
+};
 
-/** At most this share of the pixels may differ (half a percent). */
-export const SHARE = 0.005;
+/** A picture and the adapter that the run which wrote it reported. */
+export type Drawn = { readonly picture: string; readonly adapter: Adapter };
 
-export type GoldenDiff = { readonly differing: number; readonly share: number; readonly worst: number; readonly worstAt: string; /** Pixels at 0, 1, 2 and more levels (D-64's measurement reads this). */ readonly histogram: Histogram };
+/**
+ * Runs an executable whose `args` write `picture`, and reads the adapter key of this very run: the shader cache directory is new
+ * and belongs to this run alone, so no other run's key.txt can be read or raced on.
+ */
+export async function runForGolden(executable: string, args: readonly string[], picture: string, environment: Readonly<Record<string, string>>): Promise<Drawn & { readonly run: Run }> {
+  const cache = mkdtempSync(join(tmpdir(), "scx-golden-"));
 
-export function compareToGolden(actual: Image, golden: Image): GoldenDiff {
-  if (actual.width !== golden.width || actual.height !== golden.height) throw new Error(`image sizes differ: ${actual.width}x${actual.height} vs ${golden.width}x${golden.height}`);
-  const { over, maxDelta, worstAt, histogram } = comparePictures(golden, actual, LEVELS);
-  const at = worstAt === undefined ? "" : `(${worstAt.x}, ${worstAt.y})`;
+  try {
+    rmSync(picture, { force: true });
+    const run = await runExecutable(executable, args, { ...environment, SCX_CACHE_DIR: cache, SCX_SHADER_CACHE: "" });
 
-  return { differing: over, share: over / (actual.width * actual.height), worst: maxDelta, worstAt: at, histogram };
+    expect(run.code, run.stderr).toBe(0);
+    expect(run.stderr.toLowerCase(), run.stderr).not.toContain("gpu error");
+
+    return { picture, adapter: readAdapter(run.stderr, cache), run };
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
+}
+
+function assertSameSize(actual: Image, golden: Image, label: string): void {
+  if (actual.width !== golden.width || actual.height !== golden.height) throw new Error(`${label}: image sizes differ: ${actual.width}x${actual.height} vs ${golden.width}x${golden.height}`);
+}
+
+function position(at: Comparison["worstAt"]): string {
+  return at === undefined ? "" : `(${at.x}, ${at.y})`;
+}
+
+/** Compares under the adapter's cap, and says so when no row names the adapter. `label` names the picture and what it is held to. */
+export function compareWithCap(actual: Image, golden: Image, adapter: Adapter, label: string): GoldenDiff {
+  assertSameSize(actual, golden, label);
+  const { cap, measured } = capFor(adapter.key);
+  const key = keyName(adapter.key);
+
+  if (!measured) console.log(`[golden] no cap row for ${key} (${adapter.name}); ${label} is held to the ceiling ${cap}`);
+  const { over, maxDelta, worstAt, histogram } = comparePictures(golden, actual, cap);
+
+  return { adapter: `${key} (${adapter.name})`, cap, over, worst: maxDelta, worstAt: position(worstAt), histogram };
+}
+
+export function expectWithinCap(diff: GoldenDiff, label: string): void {
+  expect(diff.over, `${label}: ${diff.over} pixels over the cap ${diff.cap} of ${diff.adapter}; worst delta ${diff.worst} at ${diff.worstAt}`).toBe(0);
 }
 
 /** SCX_UPDATE_GOLDENS=1 rewrites the goldens from the run that is allowed to (the hardware adapter): review the diff before you commit it. */
@@ -42,27 +89,37 @@ export function goldenName(scene: string, scale: number): string {
   return `${scene.replaceAll("@", "-at-")}-x${String(scale)}.png`;
 }
 
-/**
- * Checks the picture at `actualPath` against the golden at `goldenPath`. `mayUpdate` is true for the run that writes goldens when
- * SCX_UPDATE_GOLDENS=1. Returns the difference, so a test can put it in its artifact.
- */
-export function expectGolden(actualPath: string, goldenPath: string, mayUpdate: boolean, label: string): GoldenDiff {
-  if (updatingGoldens() && mayUpdate) {
-    // Said before the file is replaced, so an update cannot hide a change.
-    if (existsSync(goldenPath)) {
-      const old = compareToGolden(loadPng(actualPath), loadPng(goldenPath));
+function rewriteGolden({ picture, adapter }: Drawn, goldenPath: string): void {
+  // Judged by the run's own key: the hardware scenario of a machine with no GPU is WARP.
+  if (adapter.key.kind === "software") throw new Error(`${goldenPath} is not written from a software adapter, ${keyName(adapter.key)} (${adapter.name}); update on the hardware adapter`);
 
-      if (old.worst > 0) console.log(`[golden rewritten] ${goldenPath}: worst delta ${old.worst} at ${old.worstAt}, pixels at 0, 1, 2, more: ${old.histogram.join(", ")}`);
-    }
+  // Said before the file is replaced, so an update cannot hide a change.
+  if (existsSync(goldenPath)) {
+    const actual = loadPng(picture);
+    const golden = loadPng(goldenPath);
 
-    mkdirSync(dirname(goldenPath), { recursive: true });
-    copyFileSync(actualPath, goldenPath);
+    assertSameSize(actual, golden, goldenPath);
+    const old = comparePictures(golden, actual, 0);
+
+    console.log(`[golden rewritten] ${goldenPath}: worst delta ${old.maxDelta} at ${position(old.worstAt)}, pixels at 0, 1, 2, more: ${old.histogram.join(", ")}`);
   }
 
-  expect(existsSync(goldenPath), `${goldenPath} is missing; run with SCX_UPDATE_GOLDENS=1 and review it`).toBe(true);
-  const diff = compareToGolden(loadPng(actualPath), loadPng(goldenPath));
+  mkdirSync(dirname(goldenPath), { recursive: true });
+  copyFileSync(picture, goldenPath);
+}
 
-  expect(diff.share, `${label} differs from ${goldenPath} in ${diff.differing} pixels, worst channel ${diff.worst} (limit: more than ${LEVELS} levels in ${SHARE * 100}% of the pixels)`).toBeLessThanOrEqual(SHARE);
+/**
+ * Checks a drawn picture against the golden at `goldenPath`. `mayUpdate` is true for the run that writes goldens when
+ * SCX_UPDATE_GOLDENS=1. Returns the difference, so a test can put it in its artifact.
+ */
+export function expectGolden(drawn: Drawn, goldenPath: string, mayUpdate: boolean, label: string): GoldenDiff {
+  if (updatingGoldens() && mayUpdate) rewriteGolden(drawn, goldenPath);
+
+  expect(existsSync(goldenPath), `${goldenPath} is missing; run with SCX_UPDATE_GOLDENS=1 and review it`).toBe(true);
+  const named = `${label} against ${goldenPath}`;
+  const diff = compareWithCap(loadPng(drawn.picture), loadPng(goldenPath), drawn.adapter, named);
+
+  expectWithinCap(diff, named);
 
   return diff;
 }
