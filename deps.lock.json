@@ -4,7 +4,8 @@
     "yoga": {
       "version": "v3.2.1",
       "url": "https://github.com/facebook/yoga/archive/refs/tags/v3.2.1.tar.gz",
-      "sha256": "86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55"
+      "sha256": "86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55",
+      "patch": "third_party/patches/yoga-exact-cache.patch"
     },
     "v8_windows_x64": {
       "version": "16.0.141.13-b2",

@@ -4,17 +4,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { findCmake, hostEnvironment } from "./toolchain.ts";
+import { configureProbe, writeProbe } from "./deps-probe.ts";
+
+import type { Result } from "./deps-probe.ts";
 
 // End to end: configure a throwaway CMake project that calls scx_dependency against a temporary lock
 // file. The failure modes are listed in cmake/Deps.cmake. Downloads use file:// so those cases are
-// offline; the two cases that read the real deps.lock.json download the pinned archives.
+// offline; the case that reads the real deps.lock.json downloads the pinned archive. A dependency with a patch is in deps-patch.test.ts.
 
-const DEPS_MODULE = resolve(import.meta.dir, "..", "..", "cmake", "Deps.cmake").replaceAll("\\", "/");
 const PAYLOAD = "payload for the deps test";
 let payloadSha = "";
-
-type Result = { readonly code: number; readonly output: string };
 
 let workspace = "";
 let payloadUrl = "";
@@ -43,20 +42,9 @@ async function configure(name: string, lock: string, dependency: string): Promis
 
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, "deps.lock.json"), lock);
-  writeFileSync(
-    join(directory, "CMakeLists.txt"),
-    `cmake_minimum_required(VERSION 3.28)\nproject(deps_probe NONE)\nset(SCX_DEPS_LOCK_FILE "${directory.replaceAll("\\", "/")}/deps.lock.json")\ninclude("${DEPS_MODULE}")\nscx_dependency(${dependency})\nmessage(STATUS "probe source dir: ${"$"}{scx_${dependency}_SOURCE_DIR}")\n`,
-  );
+  writeProbe(directory, dependency, join(directory, "deps.lock.json"));
 
-  const child = Bun.spawn([await findCmake(), "-G", "Ninja", "-S", directory, "-B", join(directory, "build")], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: await hostEnvironment(),
-  });
-
-  const [out, err] = await Promise.all([child.stdout.text(), child.stderr.text()]);
-
-  return { code: await child.exited, output: out + err };
+  return configureProbe(directory);
 }
 
 beforeAll(async () => {
@@ -204,14 +192,6 @@ describe("scx_dependency", () => {
     expect(result.code).not.toBe(0);
     expect(result.output).toContain("not available yet (status: pending-ci)");
   });
-
-  test("the real lock file's yoga entry downloads and verifies", async () => {
-    const lock = await Bun.file(resolve(import.meta.dir, "..", "..", "deps.lock.json")).text();
-    const result = await configure("real-yoga", lock, "yoga");
-
-    expect(result.output).toContain("probe source dir:");
-    expect(result.code).toBe(0);
-  }, 120_000);
 
   test("accepts an archive that has every file its entry provides", async () => {
     const result = await configure("provides-ok", lockFile(entryFor("probe", payloadUrl, payloadSha, ["payload.txt"])), "probe");

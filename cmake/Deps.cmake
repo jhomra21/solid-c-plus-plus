@@ -15,6 +15,7 @@
 #   8. the archive unpacks without a file its entry lists in "provides" (a release whose layout drifted
 #      under the same name); the message names the missing paths
 #   9. "mirrors" is not an array, or holds a value that is not an https:// or file:// URL
+#  10. "patch" cannot be carried: its path, the file, git or the source is wrong (tools/build/README.md, "Carrying a patch")
 # A download goes to <archive>.part and is renamed only after its hash matches, so a partial file is never used.
 include_guard(GLOBAL)
 
@@ -160,7 +161,113 @@ function(_scx_deps_check_provides entry name source_dir)
   endif()
 endfunction()
 
+# Sets out_patch to the full path of the entry's "patch", or to an empty string when it has none. The path is
+# relative to the folder of the lock file and may not leave it.
+function(_scx_deps_patch_file entry name out_patch)
+  set(${out_patch} "" PARENT_SCOPE)
+  string(JSON kind ERROR_VARIABLE error TYPE "${entry}" patch)
+  if(error)
+    return()
+  endif()
+  string(JSON patch GET "${entry}" patch)
+  if(NOT kind STREQUAL "STRING" OR patch STREQUAL "")
+    _scx_deps_fail("'${name}' has a 'patch' that is not the path of a file: '${patch}'")
+  endif()
+  get_filename_component(root "${SCX_DEPS_LOCK_FILE}" DIRECTORY)
+  file(REAL_PATH "${root}" root)
+  file(REAL_PATH "${patch}" path BASE_DIRECTORY "${root}")
+  cmake_path(IS_PREFIX root "${path}" NORMALIZE inside)
+  if(IS_ABSOLUTE "${patch}" OR NOT inside)
+    _scx_deps_fail("'${name}' names the patch '${patch}', which is not a relative path inside ${root}")
+  endif()
+  if(NOT EXISTS "${path}" OR IS_DIRECTORY "${path}")
+    _scx_deps_fail("'${name}' names the patch '${patch}', and there is no such file in ${root}")
+  endif()
+  # Read as hex, because a text read drops the CR on Windows.
+  file(READ "${path}" bytes HEX)
+  string(REGEX REPLACE "(..)" "\\1 " bytes "${bytes}")
+  string(FIND "${bytes}" "0d 0a " crlf)
+  if(NOT crlf EQUAL -1)
+    _scx_deps_fail("the patch '${patch}' of '${name}' has CRLF line endings. Save it with LF: git checks it out that way (.gitattributes), so an editor or a shell redirect changed it")
+  endif()
+  set(${out_patch} "${path}" PARENT_SCOPE)
+endfunction()
+
+# Applies the patch in source_dir. Git reads no configuration of the machine or the user (autocrlf would rewrite the
+# line endings) and looks for no repository: inside one it skips an ignored folder and reports success.
+function(_scx_deps_run_patch name version patch source_dir)
+  find_package(Git QUIET)
+  if(NOT Git_FOUND)
+    _scx_deps_fail("'${name}' carries the patch ${patch}, and applying it needs git. Install git and configure again")
+  endif()
+  get_filename_component(ceiling "${source_dir}" DIRECTORY)
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env --unset=GIT_DIR --unset=GIT_WORK_TREE --unset=GIT_INDEX_FILE
+      GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 "GIT_CEILING_DIRECTORIES=${ceiling}"
+      "${GIT_EXECUTABLE}" apply --whitespace=nowarn "${patch}"
+    WORKING_DIRECTORY "${source_dir}"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE output
+    ERROR_VARIABLE output)
+  if(NOT result EQUAL 0)
+    _scx_deps_fail("the patch ${patch} does not apply to '${name}' ${version}:\n${output}\nIf the version in deps.lock.json changed, make the patch again for it, or remove the entry's \"patch\" when the new version no longer needs it. See \"Carrying a patch\" in tools/build/README.md.")
+  endif()
+endfunction()
+
+# Sets out_hashes to one "path=hash" for each file the patch names, as it is in source_dir now.
+function(_scx_deps_patch_hashes name patch source_dir out_hashes)
+  file(STRINGS "${patch}" headers REGEX "^(---|[+][+][+]) [ab]/")
+  if(NOT headers)
+    _scx_deps_fail("the patch ${patch} of '${name}' names no file. Make it with git diff")
+  endif()
+  set(hashes "")
+  foreach(header IN LISTS headers)
+    string(REGEX REPLACE "^... [ab]/([^\t]*).*$" "\\1" path "${header}")
+    set(hash "missing")
+    if(EXISTS "${source_dir}/${path}")
+      file(SHA256 "${source_dir}/${path}" hash)
+    endif()
+    list(APPEND hashes "${path}=${hash}")
+  endforeach()
+  set(${out_hashes} "${hashes}" PARENT_SCOPE)
+endfunction()
+
+# Sets out_source_dir to the archive's files with the patch applied. The folder's name holds the hashes of the archive and
+# of the patch, so a change of either makes a new one, and it counts only once "applied" is written, after the patch.
+# It is unpacked again, not copied from FetchContent's folder, where a developer may have edited a file.
+function(_scx_deps_patched_source name version archive archive_hash patch out_source_dir)
+  file(SHA256 "${patch}" patch_hash)
+  string(SUBSTRING "${archive_hash}" 0 12 archive_id)
+  string(SUBSTRING "${patch_hash}" 0 12 patch_id)
+  set(directory "${CMAKE_BINARY_DIR}/_deps/scx_${name}-patched-${archive_id}-${patch_id}")
+  if(NOT EXISTS "${directory}/applied")
+    file(REMOVE_RECURSE "${directory}")
+    file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${directory}/src")
+  endif()
+  # As FetchContent does: an archive whose only entry is a folder has its files in that folder.
+  file(GLOB top "${directory}/src/*")
+  list(LENGTH top count)
+  set(source_dir "${directory}/src")
+  if(count EQUAL 1 AND IS_DIRECTORY "${top}")
+    set(source_dir "${top}")
+  endif()
+  if(NOT EXISTS "${directory}/applied")
+    _scx_deps_patch_hashes("${name}" "${patch}" "${source_dir}" before)
+    _scx_deps_run_patch("${name}" "${version}" "${patch}" "${source_dir}")
+    _scx_deps_patch_hashes("${name}" "${patch}" "${source_dir}" after)
+    foreach(file IN LISTS before)
+      if(file IN_LIST after)
+        _scx_deps_fail("git reported that the patch ${patch} applies to '${name}' ${version}, but a file did not change: ${file}")
+      endif()
+    endforeach()
+    file(WRITE "${directory}/applied" "${patch}\n")
+    message(STATUS "scx_dependency: '${name}' ${version} patched with ${patch}")
+  endif()
+  set(${out_source_dir} "${source_dir}" PARENT_SCOPE)
+endfunction()
 function(scx_dependency name)
+  # A build folder configures again when the lock file changes, not only when CMake code does.
+  set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SCX_DEPS_LOCK_FILE}")
   _scx_deps_read_entry("${name}" entry)
   _scx_deps_field("${entry}" "${name}" version version)
   _scx_deps_field("${entry}" "${name}" url url)
@@ -168,14 +275,20 @@ function(scx_dependency name)
   if(NOT sha256 MATCHES "^[0-9a-fA-F]+$" OR NOT sha256 MATCHES "^................................................................$")
     _scx_deps_fail("'${name}' has a malformed sha256 '${sha256}'; expected 64 hex digits")
   endif()
+  _scx_deps_patch_file("${entry}" "${name}" patch)
   _scx_deps_urls("${entry}" "${name}" "${url}" urls)
   _scx_deps_download("${name}" "${version}" "${urls}" "${sha256}" archive)
 
   string(TOLOWER "${sha256}" expected)
-  # SOURCE_SUBDIR points at a directory that does not exist, so MakeAvailable never add_subdirectory()s it.
-  FetchContent_Declare(scx_${name} URL "${archive}" URL_HASH SHA256=${expected} SOURCE_SUBDIR scx-no-cmake-build)
-  FetchContent_MakeAvailable(scx_${name})
-  FetchContent_GetProperties(scx_${name} SOURCE_DIR source_dir)
+  if(patch STREQUAL "")
+    # SOURCE_SUBDIR points at a directory that does not exist, so MakeAvailable never add_subdirectory()s it.
+    FetchContent_Declare(scx_${name} URL "${archive}" URL_HASH SHA256=${expected} SOURCE_SUBDIR scx-no-cmake-build)
+    FetchContent_MakeAvailable(scx_${name})
+    FetchContent_GetProperties(scx_${name} SOURCE_DIR source_dir)
+  else()
+    set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${patch}")
+    _scx_deps_patched_source("${name}" "${version}" "${archive}" "${expected}" "${patch}" source_dir)
+  endif()
   _scx_deps_check_provides("${entry}" "${name}" "${source_dir}")
   set(scx_${name}_SOURCE_DIR "${source_dir}" PARENT_SCOPE)
 endfunction()
