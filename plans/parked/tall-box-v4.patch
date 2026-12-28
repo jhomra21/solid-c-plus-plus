@@ -1,0 +1,616 @@
+diff --git a/engine/tree/src/box_cut.cc b/engine/tree/src/box_cut.cc
+index 043a5f8..cfaa49d 100644
+--- a/engine/tree/src/box_cut.cc
++++ b/engine/tree/src/box_cut.cc
+@@ -8,20 +8,21 @@ namespace scx::tree {
+ 
+ namespace {
+ 
+-/** Pixels off the window a box may go and be drawn as it is. Up to here the numbers are small
+- * enough, and an ordinary box is never touched. */
+-constexpr double kFar = 4096;
+-
+ /** Pixels off the window a cut is at least. */
+ constexpr double kMargin = 256;
+ 
++/** How many sigma a shadow's quad reaches (shaders.cc: 1 + 3 sigma). */
++constexpr float kShadowSigmas = 3.0F;
++
+ struct Stretch {
+   float start = 0;
+   float extent = 0;
+ };
+ 
+ bool far_off(double near, double far, std::uint32_t side) {
+-  return near < -kFar || far > static_cast<double>(side) + kFar;
++  constexpr double kOff = kFar;
++
++  return near < -kOff || far > static_cast<double>(side) + kOff;
+ }
+ 
+ Stretch stretch(double first, double last) {
+@@ -69,9 +70,12 @@ Ends ends_of(const Axis& axis, double unit) {
+   return {.near = std::min(first, second) * unit, .far = std::max(first, second) * unit};
+ }
+ 
+-}  // namespace
++/** The edges of a node's box: child_frame and frame_rect in 64-bit floats. */
++Edges edges_of(const FarBox& box) {
++  const Frame& parent = *box.parent;
++  const Node& node = *box.node;
++  const NodeTransform& own = *box.own;
+ 
+-Edges edges_of(const Frame& parent, const Node& node, const NodeTransform& own, float scale) {
+   const Ends across = ends_of(
+       {
+           .offset = parent.tx,
+@@ -82,7 +86,7 @@ Edges edges_of(const Frame& parent, const Node& node, const NodeTransform& own,
+           .scale = own.scale_x,
+           .origin = own.origin_x,
+       },
+-      scale);
++      box.scale);
+ 
+   const Ends down = ends_of(
+       {
+@@ -94,16 +98,13 @@ Edges edges_of(const Frame& parent, const Node& node, const NodeTransform& own,
+           .scale = own.scale_y,
+           .origin = own.origin_y,
+       },
+-      scale);
++      box.scale);
+ 
+   return {.left = across.near, .top = down.near, .right = across.far, .bottom = down.far};
+ }
+ 
+-bool goes_far(const Rect& rect, PixelSize viewport) {
+-  return far_off(rect.x, rect.x + rect.width, viewport.width) ||
+-         far_off(rect.y, rect.y + rect.height, viewport.height);
+-}
+-
++/** The box to draw for `exact`. `reach` is how far from an edge its effects go: the largest radius,
++ * the border, a shadow's fade. */
+ Rect cut_box(const Edges& exact, float reach, PixelSize viewport) {
+   const Stretch across = cut_axis(exact.left, exact.right, reach, viewport.width);
+   const Stretch down = cut_axis(exact.top, exact.bottom, reach, viewport.height);
+@@ -111,6 +112,7 @@ Rect cut_box(const Edges& exact, float reach, PixelSize viewport) {
+   return {.x = across.start, .y = down.start, .width = across.extent, .height = down.extent};
+ }
+ 
++/** The gradient of a box moved to the part of it that is left. */
+ gpu::Float4 cut_gradient(const gpu::Float4& gradient, const Edges& exact, const Rect& cut) {
+   const double x = gradient.x;
+   const double y = gradient.y;
+@@ -135,4 +137,68 @@ gpu::Float4 cut_gradient(const gpu::Float4& gradient, const Edges& exact, const
+   return {.x = gradient.x, .y = gradient.y, .z = moved(gradient.z), .w = moved(gradient.w)};
+ }
+ 
++/** The edges of the part a fill level shows: from the node's own bottom up. */
++Edges shown_edges(const FarBox& box, float level) {
++  Edges edges = edges_of(box);
++  const double hidden = (edges.bottom - edges.top) * (1.0 - static_cast<double>(level));
++
++  if (box.parent->sy * box.own->scale_y < 0.0F) {
++    edges.bottom -= hidden;
++  } else {
++    edges.top += hidden;
++  }
++
++  return edges;
++}
++
++Edges moved(const Edges& edges, const ShadowPlace& shadow) {
++  return {
++      .left = edges.left + shadow.x - shadow.spread,
++      .top = edges.top + shadow.y - shadow.spread,
++      .right = edges.right + shadow.x + shadow.spread,
++      .bottom = edges.bottom + shadow.y + shadow.spread,
++  };
++}
++
++Edges intersect(const Edges& first, const Edges& second) {
++  return {
++      .left = std::max(first.left, second.left),
++      .top = std::max(first.top, second.top),
++      .right = std::min(first.right, second.right),
++      .bottom = std::min(first.bottom, second.bottom),
++  };
++}
++
++}  // namespace
++
++void cut_far_box(std::span<gpu::PaintInstance> drawn, const FarBox& box, float level,
++                 const ShadowPlace& shadow) {
++  const Edges shown = shown_edges(box, level);
++
++  for (gpu::PaintInstance& instance : drawn) {
++    const bool is_shadow = (instance.flags & gpu::kFlagShadow) != 0;
++    const Edges exact = is_shadow ? moved(shown, shadow) : shown;
++    const gpu::Float4& radii = instance.radii;
++
++    const float reach = std::max(
++        {radii.x, radii.y, radii.z, radii.w, instance.border_width, kShadowSigmas * instance.blur});
++
++    instance.rect = cut_box(exact, reach, box.viewport);
++
++    if ((instance.flags & gpu::kFlagGradient) != 0) {
++      instance.gradient = cut_gradient(instance.gradient, exact, instance.rect);
++    }
++  }
++}
++
++FarClip far_clip_of(const FarBox& box, const Rect& cut, float radius, const FarClip* outer) {
++  const Edges mine = edges_of(box);
++  const Edges exact = outer == nullptr ? mine : intersect(mine, outer->exact);
++
++  return {
++      .exact = exact,
++      .drawn = goes_far(cut, box.viewport) ? cut_box(exact, radius, box.viewport) : cut,
++  };
++}
++
+ }  // namespace scx::tree
+diff --git a/engine/tree/src/box_cut.h b/engine/tree/src/box_cut.h
+index e2b4608..e5dbdfa 100644
+--- a/engine/tree/src/box_cut.h
++++ b/engine/tree/src/box_cut.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <span>
++
+ #include "scx/core/geometry.h"
+ #include "scx/gpu/instance.h"
+ #include "scx/tree/transform.h"
+@@ -7,10 +9,27 @@
+ namespace scx::tree {
+ 
+ /**
+- * The edges of a box in device pixels, in 64-bit floats. A float near 300,000 has steps of 1/32
+- * pixel, so a box that long loses the place of an edge that is on the screen when its far edge is
+- * a float sum, and again when the shader measures from its center.
++ * Boxes that go far off the window. A float near 300,000 has steps of 1/32 pixel, so a box that
++ * long loses the place of an edge that is on the screen when its far edge is a float sum, and again
++ * when the shader measures from its center. For such a box paint works its edges out again in
++ * 64-bit floats and cuts off the part away from the window, so the numbers left are small.
++ *
++ * Paint asks goes_far once per box and does nothing else for one that does not. The rest is defined
++ * in box_cut.cc, away from paint's own code, so an ordinary box does not carry it.
+  */
++
++/** Pixels off the window a box may go and be drawn as it is: the numbers are still small enough. */
++inline constexpr float kFar = 4096;
++
++/** Whether a box (device pixels) goes so far off the window that it is cut. This is all an ordinary
++ * box pays. */
++inline bool goes_far(const Rect& rect, PixelSize viewport) {
++  return rect.x < -kFar || rect.y < -kFar ||
++         rect.x + rect.width > static_cast<float>(viewport.width) + kFar ||
++         rect.y + rect.height > static_cast<float>(viewport.height) + kFar;
++}
++
++/** The edges of a box in device pixels, before any rounding. */
+ struct Edges {
+   double left = 0;
+   double top = 0;
+@@ -18,24 +37,41 @@ struct Edges {
+   double bottom = 0;
+ };
+ 
+-/** The edges of a node's box: child_frame and frame_rect in 64-bit floats. A mirrored or scaled box
+- * is placed from a point that can itself be far off the window. */
+-Edges edges_of(const Frame& parent, const Node& node, const NodeTransform& own, float scale);
++/** A node's box as its own numbers give it. The view's box is rounded already, and a mirrored or
++ * scaled box is placed from a point that can itself be far off the window. */
++struct FarBox {
++  const Frame* parent = nullptr;
++  const Node* node = nullptr;
++  const NodeTransform* own = nullptr;
++  float scale = 1;
++  PixelSize viewport;
++};
+ 
+-/** Whether a box (device pixels) goes so far off the window that cut_box may cut it. */
+-bool goes_far(const Rect& rect, PixelSize viewport);
++/** Where a shadow's box is from its node's, in device pixels: moved by x and y, grown by spread. */
++struct ShadowPlace {
++  float x = 0;
++  float y = 0;
++  float spread = 0;
++};
++
++/** The clip of a node that goes far. It lives in the stack frame that paints what is inside. */
++struct FarClip {
++  Edges exact;
++  /** What the instances carry. */
++  Rect drawn;
++};
+ 
+ /**
+- * The box to draw for `exact`: on an axis where it goes far, the part away from the window is cut
+- * off, so the numbers left are small and the edges on the screen are in their place. `reach` is how
+- * far from an edge its effects go (the largest radius, the border, a shadow's fade); no cut is near
+- * enough to show one of them. The cut follows the viewport: a frame of another size is repainted
+- * whole anyway.
++ * Cuts the instances one node drew: its shadow and its box, which goes far off the window.
++ * `level` is the node's fill level. No cut is near enough to the window to show a corner, a border
++ * or a shadow's fade, and a gradient's stops move so that every pixel keeps its color. The cut
++ * follows the viewport: a frame of another size is repainted whole anyway.
+  */
+-Rect cut_box(const Edges& exact, float reach, PixelSize viewport);
++void cut_far_box(std::span<gpu::PaintInstance> drawn, const FarBox& box, float level,
++                 const ShadowPlace& shadow);
+ 
+-/** The gradient of a box moved to the part of it that `cut_box` kept: every pixel keeps its color.
+- */
+-gpu::Float4 cut_gradient(const gpu::Float4& gradient, const Edges& exact, const Rect& cut);
++/** The clip of a box that goes far. `cut` is its device rectangle inside the clips around it, and
++ * `outer` the clip around it, when there is one: that goes far too. */
++FarClip far_clip_of(const FarBox& box, const Rect& cut, float radius, const FarClip* outer);
+ 
+ }  // namespace scx::tree
+diff --git a/engine/tree/src/paint.cc b/engine/tree/src/paint.cc
+index 6ea1580..9ef2bdf 100644
+--- a/engine/tree/src/paint.cc
++++ b/engine/tree/src/paint.cc
+@@ -7,6 +7,7 @@
+ #include <cstdint>
+ #include <numbers>
+ #include <optional>
++#include <span>
+ #include <utility>
+ #include <vector>
+ 
+@@ -55,11 +56,9 @@ struct Clip {
+   bool active = false;
+   bool empty = false;
+   Span rect;
+-  /** The same intersection before any rounding. */
+-  Edges exact;
+   float radius = 0;
+-  /** What the instances carry: rect, without the part of a very long clip far off the window. */
+-  Rect drawn;
++  /** Set for a clip that goes far off the window. */
++  const FarClip* far = nullptr;
+ };
+ 
+ /** Device pixels per logical point: for lengths that cannot stretch, and for each axis' offsets. */
+@@ -77,14 +76,6 @@ struct View {
+   Scaling scaling;
+   bool flip_x = false;
+   bool flip_y = false;
+-  /** The box's edges before any rounding, for a box that goes far off the window. */
+-  std::optional<Edges> exact;
+-};
+-
+-/** The part of a box to draw: its device rectangle, and its exact edges when the box has them. */
+-struct Placed {
+-  Rect rect;
+-  std::optional<Edges> exact;
+ };
+ 
+ /** What the node's own drawing needs besides the node. */
+@@ -103,10 +94,6 @@ Span span_of(const Rect& rect) {
+   };
+ }
+ 
+-Edges widened(const Span& span) {
+-  return {.left = span.left, .top = span.top, .right = span.right, .bottom = span.bottom};
+-}
+-
+ Rect rect_of(const Span& span) {
+   return {
+       .x = span.left,
+@@ -116,8 +103,7 @@ Rect rect_of(const Span& span) {
+   };
+ }
+ 
+-template <typename Box>
+-Box intersect(const Box& first, const Box& second) {
++Span intersect(const Span& first, const Span& second) {
+   return {
+       .left = std::max(first.left, second.left),
+       .top = std::max(first.top, second.top),
+@@ -133,6 +119,10 @@ bool same(const Span& first, const Span& second) {
+          first.bottom == second.bottom;
+ }
+ 
++Rect drawn_rect(const Clip& clip) {
++  return clip.far == nullptr ? rect_of(clip.rect) : clip.far->drawn;
++}
++
+ float largest(const gpu::Float4& radii) { return std::max({radii.x, radii.y, radii.z, radii.w}); }
+ 
+ /** The radius of an intersection: the clip that supplies its edges lends its corners. */
+@@ -149,14 +139,14 @@ float intersection_radius(const Span& cut, const Span& mine, float my_radius, co
+ 
+ void apply_clip(gpu::PaintInstance& instance, const Clip& clip) {
+   if (!clip.active) return;
+-  instance.clip = clip.drawn;
++  instance.clip = drawn_rect(clip);
+   instance.clip_radius = clip.radius;
+   instance.flags |= gpu::kFlagClip;
+ }
+ 
+ void apply_clip(gpu::GlyphInstance& instance, const Clip& clip) {
+   if (!clip.active) return;
+-  instance.clip = clip.drawn;
++  instance.clip = drawn_rect(clip);
+   instance.clip_radius = clip.radius;
+   instance.flags |= gpu::kFlagClip;
+ }
+@@ -227,7 +217,7 @@ class Painter {
+ 
+     Draw draw{.view = view_of(node, parent, own), .opacity = opacity, .clip = clip};
+ 
+-    paint_own(index, node, draw);
++    paint_own(index, node, parent, own, draw);
+   }
+ 
+   /**
+@@ -244,14 +234,27 @@ class Painter {
+   }
+ 
+   /** A node that draws, clips or is text: its own drawing, then its children. */
+-  void paint_own(std::uint32_t index, const Node& node, Draw& draw) {
++  void paint_own(std::uint32_t index, const Node& node, const Frame& parent,
++                 const NodeTransform& own, Draw& draw) {
+     const bool is_text = node.type == ElementType::kText;
+     const Clip outer = draw.clip;
+     Emission drawn = paint_box(node, draw);
++    const bool far = goes_far(scaled(draw.view.box), viewport_);
++    std::optional<FarClip> far_clip;
++
++    if (far) cut_far(index, node, parent, own, draw.view);
+ 
+     // The node's own fill, border and shadow are not cut by its own clip; its text and children
+     // are.
+-    if (node.clips) draw.clip = narrowed(outer, node, draw.view);
++    if (node.clips) {
++      draw.clip = narrowed(outer, node, draw.view);
++
++      // A clip inside one that does not go far does not either.
++      if (far && (!outer.active || outer.far != nullptr)) {
++        far_clip = cut_far_clip(node, parent, own, draw.clip, outer.far);
++        draw.clip.far = &*far_clip;
++      }
++    }
+ 
+     if (!draw.clip.empty && is_text) {
+       Draw lettered = draw;
+@@ -372,33 +375,48 @@ class Painter {
+     view.flip_x = view.frame.sx < 0.0F;
+     view.flip_y = view.frame.sy < 0.0F;
+ 
+-    if (goes_far(scaled(view.box), viewport_)) view.exact = edges_of(parent, node, own, scale_);
+-
+     return view;
+   }
+ 
++  FarBox far_box(const Node& node, const Frame& parent, const NodeTransform& own) const {
++    return {
++        .parent = &parent,
++        .node = &node,
++        .own = &own,
++        .scale = scale_,
++        .viewport = viewport_,
++    };
++  }
++
++  /** Cuts what the node just drew, for a box that goes far off the window. Out of line, like
++   * cut_far_clip, so the code every node runs does not carry it. */
++  [[msvc::noinline]] void cut_far(std::uint32_t index, const Node& node, const Frame& parent,
++                                 const NodeTransform& own, const View& view) {
++    const std::span<gpu::PaintInstance> drawn =
++        std::span(scene_->rects).subspan(nth(*spans_, index).rect_first);
++
++    cut_far_box(drawn, far_box(node, parent, own), level_of(node),
++                shadow_place(node, view.scaling));
++  }
++
++  [[msvc::noinline]] FarClip cut_far_clip(const Node& node, const Frame& parent,
++                                         const NodeTransform& own, const Clip& clip,
++                                         const FarClip* outer) const {
++    return far_clip_of(far_box(node, parent, own), rect_of(clip.rect), clip.radius, outer);
++  }
+   /** The clip of a node with `clip` set, inside the clip already in force. */
+   Clip narrowed(const Clip& outer, const Node& node, const View& view) const {
+     const Rect device = scaled(view.box);
+     const Span mine = span_of(device);
+     const float radius = largest(corner_radii(node, device, view));
+     const Span cut = outer.active ? intersect(mine, outer.rect) : mine;
+-    const Edges edges = view.exact.value_or(widened(mine));
+ 
+-    Clip clip{
++    return {
+         .active = true,
+         .empty = !has_area(cut),
+         .rect = cut,
+-        .exact = outer.active ? intersect(edges, outer.exact) : edges,
+         .radius = outer.active ? intersection_radius(cut, mine, radius, outer) : radius,
+-        .drawn = rect_of(cut),
+     };
+-
+-    if (goes_far(clip.drawn, viewport_)) {
+-      clip.drawn = cut_box(clip.exact, clip.radius, viewport_);
+-    }
+-
+-    return clip;
+   }
+ 
+   /** A prop's number: the live slot it is bound to when there is one, else the prop itself. */
+@@ -648,6 +666,14 @@ class Painter {
+     };
+   }
+ 
++  static ShadowPlace shadow_place(const Node& node, const Scaling& scaling) {
++    return {
++        .x = node.props.f32(PropId::kShadowX) * scaling.x,
++        .y = node.props.f32(PropId::kShadowY) * scaling.y,
++        .spread = node.props.f32(PropId::kShadowSpread) * scaling.unit,
++    };
++  }
++
+   /** The shadow's blur as a Gaussian sigma in device pixels (the CSS blur radius is twice it). */
+   static float shadow_sigma(const Node& node, float unit) {
+     return std::min(node.props.f32(PropId::kShadowBlur) * unit * 0.5F, kMaxShadowSigma);
+@@ -744,6 +770,10 @@ class Painter {
+     return {.x = view.flip_x ? -x : x, .y = view.flip_y ? -y : y, .z = from, .w = to};
+   }
+ 
++  float level_of(const Node& node) const {
++    return std::clamp(value(node, PropId::kFillLevel), 0.0F, 1.0F);
++  }
++
+   /** The part of the box fill_level shows: from the node's own bottom up. */
+   static Rect shown_of(const Rect& box, float level, bool flip_y) {
+     return {
+@@ -754,23 +784,6 @@ class Painter {
+     };
+   }
+ 
+-  /** The box to draw: the part shown_of gives. */
+-  Placed placed(const View& view, float level) const {
+-    const Rect rect = scaled(shown_of(view.box, level, view.flip_y));
+-
+-    if (!view.exact) return {.rect = rect};
+-    Edges edges = *view.exact;
+-    const double hidden = (edges.bottom - edges.top) * (1.0 - static_cast<double>(level));
+-
+-    if (view.flip_y) {
+-      edges.bottom -= hidden;
+-    } else {
+-      edges.top += hidden;
+-    }
+-
+-    return {.rect = rect, .exact = edges};
+-  }
+-
+   /** Draws the node's shadow, then its box: a fill (or gradient) with a border, in one instance. */
+   Emission paint_box(const Node& node, const Draw& draw) {
+     if (!has_box_paint(node)) return Emission::kNone;
+@@ -782,20 +795,20 @@ class Painter {
+       return Emission::kCulled;
+     }
+ 
+-    const float level = std::clamp(value(node, PropId::kFillLevel), 0.0F, 1.0F);
++    const float level = level_of(node);
+ 
+     // The box covers the bottom part of its height that fill_level says: a meter's bar.
+-    const Placed shown = placed(view, level);
++    const Rect shown_device = scaled(shown_of(view.box, level, view.flip_y));
+ 
+     // A box with no area draws nothing: a zero-size quad has no distance field to evaluate.
+-    if (!(shown.rect.width > 0.0F) || !(shown.rect.height > 0.0F)) return Emission::kNone;
+-    const gpu::Float4 radii = corner_radii(node, shown.rect, view);
++    if (!(shown_device.width > 0.0F) || !(shown_device.height > 0.0F)) return Emission::kNone;
++    const gpu::Float4 radii = corner_radii(node, shown_device, view);
+     bool drew = false;
+ 
+-    if (shadow_visible(node)) drew = emit_shadow(node, shown, radii, draw);
++    if (shadow_visible(node)) drew = emit_shadow(node, shown_device, radii, draw);
+ 
+     if (node.props.has(PropId::kFill) || border_visible(node)) {
+-      emit_box(node, shown, radii, draw);
++      emit_box(node, shown_device, radii, draw);
+       drew = true;
+     }
+ 
+@@ -812,14 +825,14 @@ class Painter {
+     };
+   }
+ 
+-  void emit_box(const Node& node, const Placed& box, const gpu::Float4& radii, const Draw& draw) {
++  void emit_box(const Node& node, const Rect& rect, const gpu::Float4& radii, const Draw& draw) {
+     const bool gradient = node.props.has(PropId::kFill) && node.props.has(PropId::kGradientTo);
+ 
+     const float border =
+         border_visible(node) ? node.props.f32(PropId::kBorderWidth) * draw.view.scaling.unit : 0.0F;
+ 
+     gpu::PaintInstance instance{
+-        .rect = box.rect,
++        .rect = rect,
+         .radii = radii,
+         .fill =
+             node.props.has(PropId::kFill) ? rgba8_of(node.props.u32(PropId::kFill)) : gpu::Rgba8{},
+@@ -834,14 +847,6 @@ class Painter {
+       instance.flags |= gpu::kFlagGradient;
+     }
+ 
+-    if (box.exact) {
+-      instance.rect = cut_box(*box.exact, std::max(largest(radii), border), viewport_);
+-
+-      if (gradient) {
+-        instance.gradient = cut_gradient(instance.gradient, *box.exact, instance.rect);
+-      }
+-    }
+-
+     apply_clip(instance, draw.clip);
+     scene_->rects.push_back(instance);
+     extend_run(gpu::DrawKind::kRects);
+@@ -852,18 +857,14 @@ class Painter {
+    * spread (a radius grows with it, but a square corner stays square), blurred in the shader. A
+    * shadow with no area is not drawn.
+    */
+-  bool emit_shadow(const Node& node, const Placed& box, const gpu::Float4& radii,
+-                   const Draw& draw) {
+-    const Rect& rect = box.rect;
++  bool emit_shadow(const Node& node, const Rect& rect, const gpu::Float4& radii, const Draw& draw) {
+     const Scaling& scaling = draw.view.scaling;
+-    const float spread = node.props.f32(PropId::kShadowSpread) * scaling.unit;
+-
+-    const float shift_x = node.props.f32(PropId::kShadowX) * scaling.x;
+-    const float shift_y = node.props.f32(PropId::kShadowY) * scaling.y;
++    const ShadowPlace place = shadow_place(node, scaling);
++    const float spread = place.spread;
+ 
+     const Rect grown{
+-        .x = rect.x + shift_x - spread,
+-        .y = rect.y + shift_y - spread,
++        .x = rect.x + place.x - spread,
++        .y = rect.y + place.y - spread,
+         .width = rect.width + (2.0F * spread),
+         .height = rect.height + (2.0F * spread),
+     };
+@@ -874,34 +875,21 @@ class Painter {
+       return radius > 0.0F ? std::max(radius + spread, 0.0F) : 0.0F;
+     };
+ 
+-    const gpu::Float4 corners{
+-        .x = spread_radius(radii.x),
+-        .y = spread_radius(radii.y),
+-        .z = spread_radius(radii.z),
+-        .w = spread_radius(radii.w),
+-    };
+-
+     gpu::PaintInstance instance{
+         .rect = grown,
+-        .radii = corners,
++        .radii =
++            {
++                .x = spread_radius(radii.x),
++                .y = spread_radius(radii.y),
++                .z = spread_radius(radii.z),
++                .w = spread_radius(radii.w),
++            },
+         .fill = rgba8_of(node.props.u32(PropId::kShadowColor)),
+         .opacity = draw.opacity,
+         .blur = shadow_sigma(node, scaling.unit),
+         .flags = gpu::kFlagShadow,
+     };
+ 
+-    if (box.exact) {
+-      const Edges exact{
+-          .left = box.exact->left + shift_x - spread,
+-          .top = box.exact->top + shift_y - spread,
+-          .right = box.exact->right + shift_x + spread,
+-          .bottom = box.exact->bottom + shift_y + spread,
+-      };
+-
+-      instance.rect =
+-          cut_box(exact, std::max(largest(corners), kShadowSigmas * instance.blur), viewport_);
+-    }
+-
+     apply_clip(instance, draw.clip);
+     scene_->rects.push_back(instance);
+     extend_run(gpu::DrawKind::kRects);
