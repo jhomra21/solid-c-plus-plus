@@ -9,6 +9,10 @@ on:
         description: The runner label, windows-latest or macos-latest.
         type: string
         required: true
+      split:
+        description: Run lint and the release build as jobs of their own, beside check.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,9 +22,17 @@ env:
   CMAKE_VERSION: 4.4.4
 
 jobs:
+  # The checks of one commit, in three parts: the debug build with its tests, lint, and the release build. With `split` each part is a
+  # job, so they run at the same time (D-68). Without it one job, `all`, runs every step in order: hosted macOS runners are scarce,
+  # so macOS must not need more jobs. Both ways read this one step list, so they cannot drift apart (D-65). A step for a new part of
+  # the checks needs an `if` that names `all` and its part.
   check:
-    name: check (${{ inputs.os }})
+    name: ${{ matrix.part == 'all' && 'check' || matrix.part }} (${{ inputs.os }})
     runs-on: ${{ inputs.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.split && '["check","lint","release"]' || '["all"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -30,6 +42,7 @@ jobs:
       # changed pin downloads again. configure still checks the SHA-256 of whatever is restored. A patch (D-67) is not in the key:
       # the cache holds the archives as downloaded, and configure unpacks and patches them in _deps, which is not cached.
       - name: Cache dependency downloads
+        if: matrix.part != 'release'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/${{ runner.os == 'Windows' && 'win-debug' || 'mac-debug' }}/scx-downloads
@@ -37,15 +50,22 @@ jobs:
 
       # The generated schema files are checked in; this fails when schema/*.json changed without `bun run schema`.
       - run: bun run schema:check
+        if: matrix.part == 'all' || matrix.part == 'check'
 
+      # Lint needs the build too, not only the compile database that configure writes: its commands name module maps
+      # (*.obj.modmap) that the build writes, and clang-tidy fails on every file without them.
       - run: bun run configure
+        if: matrix.part != 'release'
       - run: bun run build
+        if: matrix.part != 'release'
       - run: bun run smoke
+        if: matrix.part == 'all' || matrix.part == 'check'
 
       # The build above already links V8 into scx-js-run on both runners (the Mac job is the first time
       # libv8_monolith.a meets AppleClang's libc++ and ld64). This step runs it, so a binary that links but cannot
       # start (a missing system library, a cage setup that fails) fails here and not inside an E2E case.
       - name: V8 starts
+        if: matrix.part == 'all' || matrix.part == 'check'
         shell: bash
         run: |
           exe="build/${{ runner.os == 'Windows' && 'win-debug/bin/scx-js-run.exe' || 'mac-debug/bin/scx-js-run' }}"
@@ -56,7 +76,7 @@ jobs:
       # build folder, so the E2E cases that run on both engines find both. Configuring a preset overwrites the compile
       # database that clang-tidy reads, so the default preset is configured again afterwards.
       - name: JavaScriptCore build and start (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && (matrix.part == 'all' || matrix.part == 'check')
         run: |
           bun run configure mac-debug-jsc
           bun run build mac-debug-jsc
@@ -70,10 +90,11 @@ jobs:
       # ever has no Metal device, this step fails with "no GPU adapter" and the step should be limited to Windows.
       # The test logs which adapter it used.
       - name: E2E
+        if: matrix.part == 'all' || matrix.part == 'check'
         run: bun run test:e2e
 
       - name: Upload E2E screenshots
-        if: always()
+        if: always() && (matrix.part == 'all' || matrix.part == 'check')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-screenshots-${{ runner.os }}
@@ -81,13 +102,18 @@ jobs:
           if-no-files-found: ignore
 
       - run: bun run lint
+        if: matrix.part == 'all' || matrix.part == 'lint'
       - run: bun run typecheck
+        if: matrix.part == 'all' || matrix.part == 'lint'
       - run: bun run test:lint-rules
+        if: matrix.part == 'all' || matrix.part == 'lint'
       - run: bun run test:build
+        if: matrix.part == 'all' || matrix.part == 'lint'
 
-      # The steps above build debug presets only, which carry SCX_PLANTED_BUGS; code can compile there and not without it.
+      # The other parts build debug presets only, which carry SCX_PLANTED_BUGS; code can compile there and not without it.
       # Build only, and last: configuring a preset overwrites the compile database, and E2E would pick up a release build.
       - name: Release presets build
+        if: matrix.part == 'all' || matrix.part == 'release'
         shell: bash
         run: |
           for preset in ${{ runner.os == 'Windows' && 'win-release' || 'mac-release mac-release-jsc' }}; do
