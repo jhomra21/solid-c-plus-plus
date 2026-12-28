@@ -20,6 +20,8 @@
  */
 import { join } from "node:path";
 
+import { processLimit } from "../build/jobs.ts";
+
 const DIRECTORY = join("tools", "e2e");
 
 /** How long each file took, so bun starts the slowest first and balances `--shard`. `bun run test:e2e --update-timings` rewrites it. */
@@ -71,7 +73,7 @@ async function passes(title: string, files: readonly string[], flags: readonly s
 async function main(flags: readonly string[]): Promise<number> {
   const found = await Array.fromAsync(new Bun.Glob(TEST_FILES).scan({ cwd: DIRECTORY }));
   const { together, alone } = groupsOf(found.map((name) => name.replaceAll("\\", "/")).sort());
-  const first = await passes("in parallel", together, ["--parallel", ...flags]);
+  const first = await passes("in parallel", together, [`--parallel=${processLimit()}`, ...flags]);
   const second = await passes("one at a time", alone, flags);
 
   return first && second ? 0 : 1;
