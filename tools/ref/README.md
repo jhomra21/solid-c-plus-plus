@@ -46,16 +46,16 @@ bun tools/ref/measure.ts --backend d3d12 --warp --goldens --against artifacts/re
 
 The corpus is the tear pixel rules' apps (half edited apps, half paint apps) at seed 1, each drawn after all its edits, at scale 1, 1.5 and 2 in turn, on a 320 by 200 viewport. 2,000 apps make a 1.26 MB file and take 2 to 4 minutes with 8 processes on the PC. The file is only compared by a checkout with the same committed `engine`, `packages`, `schema`, `assets`, `deps.lock.json`, `tools/tear/app` and `tools/tear/gen`.
 
-## Results (2026-12-27, RTX 5070 Ti, driver 32.0.16.2101, WARP 10.0.26100.9818)
+## Results (2026-12-28, RTX 5070 Ti, driver 32.0.16.2101, WARP 10.0.26100.9818)
 
 Pixels at a delta of 0, 1, 2 and more. Goldens are against the checked-in pictures; the corpus is against hardware D3D11.
 
 | Adapter | Goldens (35) | Corpus (2,000 apps) |
 | --- | --- | --- |
-| D3D11 hardware | worst 0: 6441760, 0, 0, 0 | worst 0 (second run): 309232000, 0, 0, 0 |
+| D3D11 hardware | worst 0: 6441760, 0, 0, 0 | the baseline (a second run on 2026-12-27: worst 0) |
 | D3D12 hardware | worst 0: 6441760, 0, 0, 0 | worst 0: 309232000, 0, 0, 0 |
-| D3D11 WARP | worst 2: 6299031, 142728, 1, 0 | worst 4: 308034777, 1190292, 6408, 523 |
-| D3D12 WARP | worst 2: 6299031, 142728, 1, 0 | worst 4: 308034777, 1190292, 6408, 523 |
+| D3D11 WARP | worst 2: 6299031, 142728, 1, 0 | worst 3: 308039217, 1187184, 5554, 45 |
+| D3D12 WARP | worst 2: 6299031, 142728, 1, 0 | worst 3: 308039217, 1187184, 5554, 45 |
 | Hosted Windows WARP (CI 52192245745, pictures) | worst 2: 6299031, 142728, 1, 0 | not measured |
 | Hosted macOS Metal (CI 52191891328, pictures) | worst 2: 6242241, 199389, 130, 0 | not measured |
 
@@ -65,17 +65,17 @@ Metal has no row in `caps.json` yet: the run above did not record the vendor id,
 
 Not measured: the M3 Pro, the hosted runners' corpus, and Chromium on the corpus.
 
-## Findings: three apps over 2 on WARP
+## Findings: two apps over 2 on WARP, and one fixed
 
-Each is one row of pixels on a horizontal edge at a fractional position. No box is in another place and no glyph reads another texel. The same three show on D3D11 and D3D12.
+Each is one row of pixels on a horizontal edge at a fractional position. No box is in another place and no glyph reads another texel. The same ones show on D3D11 and D3D12.
 
 | App (seed 1) | Scale | Pixel | Hardware | WARP | Delta, pixels over |
 | --- | --- | --- | --- | --- | --- |
-| 1855 | 1.5 | (3, 50) | 115, 128, 130 | 111, 128, 130 | 4, 478 |
+| 1855 (before the fix) | 1.5 | (3, 50) | 115, 128, 130 | 111, 128, 130 | 4, 478 |
 | 1792 | 1.5 | (51, 278) | 139, 168, 95 | 139, 171, 96 | 3, 3 |
 | 1905 | 1 | (0, 46) | 186, 146, 40 | 185, 148, 43 | 3, 42 |
 
-- **1855: a very tall box.** A `heightPercent: 1000` inside another gives a white box about 300,000 device pixels tall. The shader computes the edge distance from the box's centre in 32-bit floats (`engine/gpu/src/shaders.cc`, `rounded_distance` on `in.local`), so near 150,000 the step is 1/64 pixel. A white edge at coverage 0.5908 over the clear colour is 158, 158, 159 by arithmetic. WARP draws 158, 159, 159; the RTX draws 162, 162, 163. With the same edge and a height of 100, 2,000, 20,000, 100,000 and 300,000 the RTX reads 157, 157, 158, 160, 162. So the hardware adapter is the one that is wrong, by 4 levels, and it is the baseline. Long scroll content would hit this.
+- **1855: a very tall box. Fixed (2026-12-28).** A `heightPercent: 1000` inside another gives a box about 310,000 device pixels tall. The shader measured from its centre in 32-bit floats, so the RTX, the baseline, drew its edge up to 4 levels off. Paint now cuts off the part of such a box that is far off the window (`engine/tree/src/box_cut.h`), and pixel (3, 50) is 110, 128, 130 on the RTX and 110, 128, 129 on WARP. `tools/e2e/large-box.test.ts` checks edges up to 300,000 px against arithmetic. The fix changed 6 of the 2,000 apps, each with a box of over 200,000 px (four of them through a scale of 100 or 1000), and no golden.
 - **1792 and 1905: several antialiased edges on one row.** Three or four boxes end on the same fractional row, and each blend rounds to 8 bits. With 1 to 4 boxes at coverage 0.046, arithmetic with rounding after each blend gives 27,20,21; 28,26,23; 28,32,30; 36,38,30. The RTX gives the same but one green level at four boxes; WARP is off by 1, 1, 2 and 3 in one channel. The difference grows with the number of edges. Why WARP rounds each step differently (coverage or blend precision) is not established.
 
 Replay: `bun tools/ref/measure.ts --warp --against artifacts/ref/corpus-d3d11.scxc` writes each app's spec and both pictures to `artifacts/ref/findings/d3d11-warp/app-<n>/`.
