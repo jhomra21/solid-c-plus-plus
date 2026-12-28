@@ -1,0 +1,93 @@
+Yoga 3.2.1, modified for scx (D-67 in docs/decisions.md): the layout cache compares sizes exactly.
+Yoga's cache takes two sizes within 0.0001 of each other as equal, so a tree laid out after an edit could differ from
+the same tree laid out fresh. Nine comparisons in Cache.cpp and calculateLayoutInternal use exactEquals instead.
+Yoga is Copyright (c) Facebook, Inc. and its affiliates, under the MIT license, and so are the lines quoted below.
+How to update or drop this patch: "Carrying a patch" in tools/build/README.md.
+diff --git a/yoga/algorithm/Cache.cpp b/yoga/algorithm/Cache.cpp
+index 9154fc6..d6ff121 100644
+--- a/yoga/algorithm/Cache.cpp
++++ b/yoga/algorithm/Cache.cpp
+@@ -16,7 +16,7 @@ static inline bool sizeIsExactAndMatchesOldMeasuredSize(
+     float size,
+     float lastComputedSize) {
+   return sizeMode == SizingMode::StretchFit &&
+-      yoga::inexactEquals(size, lastComputedSize);
++      yoga::exactEquals(size, lastComputedSize);
+ }
+ 
+ static inline bool oldSizeIsMaxContentAndStillFits(
+@@ -26,7 +26,7 @@ static inline bool oldSizeIsMaxContentAndStillFits(
+     float lastComputedSize) {
+   return sizeMode == SizingMode::FitContent &&
+       lastSizeMode == SizingMode::MaxContent &&
+-      (size >= lastComputedSize || yoga::inexactEquals(size, lastComputedSize));
++      (size >= lastComputedSize || yoga::exactEquals(size, lastComputedSize));
+ }
+ 
+ static inline bool newSizeIsStricterAndStillValid(
+@@ -39,7 +39,7 @@ static inline bool newSizeIsStricterAndStillValid(
+       sizeMode == SizingMode::FitContent && yoga::isDefined(lastSize) &&
+       yoga::isDefined(size) && yoga::isDefined(lastComputedSize) &&
+       lastSize > size &&
+-      (lastComputedSize <= size || yoga::inexactEquals(size, lastComputedSize));
++      (lastComputedSize <= size || yoga::exactEquals(size, lastComputedSize));
+ }
+ 
+ bool canUseCachedMeasurement(
+@@ -80,9 +80,9 @@ bool canUseCachedMeasurement(
+       : lastAvailableHeight;
+ 
+   const bool hasSameWidthSpec = lastWidthMode == widthMode &&
+-      yoga::inexactEquals(effectiveLastWidth, effectiveWidth);
++      yoga::exactEquals(effectiveLastWidth, effectiveWidth);
+   const bool hasSameHeightSpec = lastHeightMode == heightMode &&
+-      yoga::inexactEquals(effectiveLastHeight, effectiveHeight);
++      yoga::exactEquals(effectiveLastHeight, effectiveHeight);
+ 
+   const bool widthIsCompatible =
+       hasSameWidthSpec ||
+diff --git a/yoga/algorithm/CalculateLayout.cpp b/yoga/algorithm/CalculateLayout.cpp
+index a10b221..986819c 100644
+--- a/yoga/algorithm/CalculateLayout.cpp
++++ b/yoga/algorithm/CalculateLayout.cpp
+@@ -2227,9 +2227,9 @@ bool calculateLayoutInternal(
+       }
+     }
+   } else if (performLayout) {
+-    if (yoga::inexactEquals(
++    if (yoga::exactEquals(
+             layout->cachedLayout.availableWidth, availableWidth) &&
+-        yoga::inexactEquals(
++        yoga::exactEquals(
+             layout->cachedLayout.availableHeight, availableHeight) &&
+         layout->cachedLayout.widthSizingMode == widthSizingMode &&
+         layout->cachedLayout.heightSizingMode == heightSizingMode) {
+@@ -2237,9 +2237,9 @@ bool calculateLayoutInternal(
+     }
+   } else {
+     for (uint32_t i = 0; i < layout->nextCachedMeasurementsIndex; i++) {
+-      if (yoga::inexactEquals(
++      if (yoga::exactEquals(
+               layout->cachedMeasurements[i].availableWidth, availableWidth) &&
+-          yoga::inexactEquals(
++          yoga::exactEquals(
+               layout->cachedMeasurements[i].availableHeight, availableHeight) &&
+           layout->cachedMeasurements[i].widthSizingMode == widthSizingMode &&
+           layout->cachedMeasurements[i].heightSizingMode == heightSizingMode) {
+diff --git a/yoga/numeric/Comparison.h b/yoga/numeric/Comparison.h
+index 0e23a83..ceca7bd 100644
+--- a/yoga/numeric/Comparison.h
++++ b/yoga/numeric/Comparison.h
+@@ -67,6 +67,12 @@ inline bool inexactEquals(double a, double b) {
+   return yoga::isUndefined(a) && yoga::isUndefined(b);
+ }
+ 
++// scx: the layout cache compares sizes exactly, so a tree laid out after an edit
++// equals the same tree laid out fresh.
++inline bool exactEquals(float a, float b) {
++  return a == b || (yoga::isUndefined(a) && yoga::isUndefined(b));
++}
++
+ template <std::size_t Size, typename ElementT>
+ bool inexactEquals(
+     const std::array<ElementT, Size>& val1,

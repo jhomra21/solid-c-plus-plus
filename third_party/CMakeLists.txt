@@ -7,7 +7,7 @@
 #   scx::freetype   FreeType 2, built from source
 #   scx::harfbuzz   HarfBuzz, built from source as one translation unit (no FreeType glue)
 #   scx::stb_image_write  stb_image_write.h with its implementation compiled once
-#   scx::yoga       Yoga flexbox layout, built from source
+#   scx::yoga       Yoga flexbox layout, built from a modified source: patches/yoga-exact-cache.patch (D-67)
 
 # Cleared so the project's /W4 does not apply to code we do not own.
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
