@@ -72,23 +72,29 @@ Ends ends_of(const Axis& axis, double unit) {
 }  // namespace
 
 Edges edges_of(const Frame& parent, const Node& node, const NodeTransform& own, float scale) {
-  const Ends across = ends_of({.offset = parent.tx,
-                               .factor = parent.sx,
-                               .position = node.rect.x,
-                               .extent = node.rect.width,
-                               .translate = own.translate_x,
-                               .scale = own.scale_x,
-                               .origin = own.origin_x},
-                              scale);
+  const Ends across = ends_of(
+      {
+          .offset = parent.tx,
+          .factor = parent.sx,
+          .position = node.rect.x,
+          .extent = node.rect.width,
+          .translate = own.translate_x,
+          .scale = own.scale_x,
+          .origin = own.origin_x,
+      },
+      scale);
 
-  const Ends down = ends_of({.offset = parent.ty,
-                             .factor = parent.sy,
-                             .position = node.rect.y,
-                             .extent = node.rect.height,
-                             .translate = own.translate_y,
-                             .scale = own.scale_y,
-                             .origin = own.origin_y},
-                            scale);
+  const Ends down = ends_of(
+      {
+          .offset = parent.ty,
+          .factor = parent.sy,
+          .position = node.rect.y,
+          .extent = node.rect.height,
+          .translate = own.translate_y,
+          .scale = own.scale_y,
+          .origin = own.origin_y,
+      },
+      scale);
 
   return {.left = across.near, .top = down.near, .right = across.far, .bottom = down.far};
 }
