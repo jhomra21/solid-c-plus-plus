@@ -82,7 +82,7 @@ jobs:
           SCX_WASM_GPU: "0"
           SCX_WASM_HEADLESS: "1"
           SCX_BROWSER_ARGS: "--no-sandbox"
-        run: bun test tools/e2e/wasm.test.ts
+        run: bun test tools/e2e/wasm.test.ts tools/e2e/layout-exact.test.ts
 
       - name: Payload
         run: cat artifacts/e2e/wasm/report.json
