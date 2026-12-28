@@ -22,12 +22,37 @@ export function lintJobs(): number {
 
 type FileRun = { readonly started: boolean; readonly ok: boolean; readonly stdout: string; readonly stderr: string };
 
+/** The first line of a finding. Its notes and code excerpts follow it, up to the next one. */
+const FINDING = /^(?=\S.*:\d+:\d+: (?:error|warning): )/mu;
+
+/**
+ * The output without the findings already in `seen`. A header is read once for each file that includes it, so one finding
+ * in a common header would otherwise print over a hundred times, with either slash in its path.
+ */
+function unseen(output: string, seen: Set<string>): string {
+  return Bun.stripANSI(output) === ""
+    ? output
+    : output
+        .split(FINDING)
+        .filter((block) => {
+          const key = Bun.stripANSI(block).replaceAll("\\", "/").trimEnd();
+
+          if (seen.has(key)) return false;
+          seen.add(key);
+
+          return true;
+        })
+        .join("");
+}
+
 async function runFile(command: readonly string[], file: string, environment?: Environment): Promise<FileRun> {
   try {
     const child = Bun.spawn([...command, file], { stdout: "pipe", stderr: "pipe", env: environment });
     const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
     const ok = code === 0 && child.signalCode === null;
-    const ending = ok ? "" : `failed on ${file}: ${child.signalCode ?? `exit ${code}`}\n`;
+    // Exit 1 with findings is what clang-tidy does with them; anything else would not say which file it was.
+    const explained = code === 1 && child.signalCode === null && FINDING.test(Bun.stripANSI(stdout));
+    const ending = ok || explained ? "" : `failed on ${file}: ${child.signalCode ?? `exit ${code}`}\n`;
 
     return { started: true, ok, stdout, stderr: `${stderr}${ending}` };
   } catch (error) {
@@ -48,9 +73,11 @@ export async function runPerFile(command: readonly string[], files: readonly str
   const queue = files.entries();
   let printed = 0;
 
+  const seen = new Set<string>();
+
   const printFinished = (): void => {
     for (let run = finished[printed]; run !== undefined; run = finished[++printed]) {
-      process.stdout.write(run.stdout);
+      process.stdout.write(unseen(run.stdout, seen));
       process.stderr.write(run.stderr);
     }
   };
