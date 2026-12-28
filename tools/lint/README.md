@@ -100,7 +100,7 @@ Ways the pool can fail, listed before it was written (D-18):
 6. **clang-tidy cannot start**, and the step passes, or the error ends the run with other processes still going. It is a failure of that file; the other files are still checked.
 7. **A file is left out or checked twice.** The step prints how many files it checked, and fails if that is not the number it was given.
 8. **A bad `SCX_LINT_JOBS` is ignored** and the default runs, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset, as with the other variables here.
-9. **The findings change.** A header has no compile command, and clang-tidy picks one for each file by itself, so batching does not change it. One thing does change: one process prints a header's finding once, so a header finding can now appear once for each file that includes the header. Blocks are printed in the order of the file list, so two runs print the same text.
+9. **The findings change, or bury each other.** A header has no compile command, and clang-tidy picks one for each file by itself, so batching does not change it. But a process for each file reports a header's finding once for every file that includes the header (147 times for one in `geometry.h`), so a finding that was already printed, the same text with its notes, is not printed again. Every file that reports it still fails, and a file that fails for any other reason than printed findings says so by name. Output is in the order of the file list, so two runs print the same text.
 10. **A terminal loses color**, because the output is a pipe now.
 
 ## Environment variables
