@@ -26,6 +26,12 @@ Written before the code (D-18). "goldens" is `tools/e2e/goldens.test.ts`. Rows m
 | 12 | Corpus files of different generators or commits are compared. [same-corpus] | `measure.ts --against`: the drawing sources' hash and each app's spec hash must be equal; uncommitted drawing sources are refused. goldens `[corpus-file]`. |
 | 13 | The corpus is blank or one adapter draws part of it. [all-drawn] | `measure.ts`: every child's adapter must equal the first; the share of blank pictures is printed and must be under half. |
 | 14 | A difference over 2 is lost among 2,000 apps. [findings-kept] | `measure.ts --against` writes the app's spec, both pictures and the pixel for each, and exits 1. |
+| 15 | The golden check reads the adapter key from another run: a shared or default shader cache, or an old `key.txt`. [own-run] | Switch: each golden run gets a new cache directory of its own, with the cache on. goldens `[golden-run]`: the key is read with `SCX_CACHE_DIR` and `SCX_SHADER_CACHE` of the caller overridden. |
+| 16 | Two runs race on one `key.txt` and one reads the other's, or a half-written one. [no-race] | Switch: no two golden runs share a directory. goldens `[golden-run]`: two runs at once each read their own adapter. |
+| 17 | The hardware scenario falls back to WARP (hosted Windows), and gets the hardware cap or writes goldens. [fallback-cap] | Switch: the cap and the refusal follow the run's key, never the scenario's name. goldens `[golden-run]` on the WARP run; `[update-said]`. |
+| 18 | An executable prints no adapter line, and its picture passes under a default cap. [no-line] | Switch: the check fails. goldens `[golden-run]`: a run that draws nothing is an error. |
+| 19 | A picture left by an earlier run is compared, because this run wrote none. [stale-picture] | Switch: the file is removed before the run. goldens `[golden-run]`: it is gone after a run that writes none. |
+| 20 | The WASM comparison takes the native run's cap, or a default, for the browser's picture. [browser-cap] | Switch: `wasm.test.ts` `[png-parity]` builds the key from the page's own adapter report; a page that reports no device is an error, and a vendor with no row is said. |
 
 ## Measuring
 
