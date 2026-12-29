@@ -88,7 +88,7 @@ Failure modes, and what the step does about each:
 
 clang-tidy reads its files one after the other on one core and has no jobs flag, so both clang-tidy steps run a pool of processes, one file each (D-68). The step ends with `checked N of M files, J at a time` and fails unless N is M.
 
-`J` is the number of cores on CI. On a developer machine it is at most 8 and no more than half of the logical cores (D-69, `tools/build/jobs.ts`), and its processes run below normal priority. It is also no more than one process for each GiB of memory: the largest files (the ones that include V8 or Dawn) peaked at 680 MB in one clang-tidy, and the median file at 330 MB (Windows, LLVM 23.1.7, 2026-12-28). So a developer machine with 24 cores runs 8, and a CI runner with 4 cores runs 4. `SCX_LINT_JOBS` overrides it, for example on a shared machine. anti-slop-cpp and clang-format take seconds and run as before.
+`J` is the job limit that the builds and the E2E tests also use ([tools/build/README.md](../build/README.md#how-much-of-the-machine-the-tools-take-d-69)): on a developer machine at most 8 processes and at most half of the logical cores, below normal priority; with `CI=true` every core; and never more than one for each GiB of memory. The largest files (the ones that include V8 or Dawn) peaked at 680 MB in one clang-tidy, and the median file at 330 MB (Windows, LLVM 23.1.7, 2026-12-28). `SCX_JOBS` overrides it. anti-slop-cpp and clang-format take seconds and run as before.
 
 Ways the pool can fail, listed before it was written (D-18):
 
@@ -99,7 +99,7 @@ Ways the pool can fail, listed before it was written (D-18):
 5. **A crash reads as success**, for example a process ended by a signal with no exit code. Only exit code 0 passes.
 6. **clang-tidy cannot start**, and the step passes, or the error ends the run with other processes still going. It is a failure of that file; the other files are still checked.
 7. **A file is left out or checked twice.** The step prints how many files it checked, and fails if that is not the number it was given.
-8. **A bad `SCX_LINT_JOBS` is ignored** and the default runs, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset, as with the other variables here.
+8. **A bad `SCX_JOBS` is ignored** and the default runs, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset, as with the other variables here.
 9. **The findings change, or bury each other.** A header has no compile command, and clang-tidy picks one for each file by itself, so batching does not change it. But a process for each file reports a header's finding once for every file that includes the header (147 times for one in `geometry.h`), so a finding that was already printed, the same text with its notes, is not printed again. Every file that reports it still fails, and a file that fails for any other reason than printed findings says so by name. Output is in the order of the file list, so two runs print the same text.
 10. **A terminal loses color**, because the output is a pipe now.
 11. **The pool takes the whole machine**, which other work also runs on (D-69). On a developer machine it starts at most 8 processes and no more than half of the logical cores. CI uses every core.
@@ -112,7 +112,7 @@ Ways the pool can fail, listed before it was written (D-18):
 | `SCX_COMPILE_DB_DIR` | Directory holding `compile_commands.json` for clang-tidy. Default `build`. |
 | `SCX_WASM_COMPILE_DB_DIR` | Directory holding the WebAssembly build's `compile_commands.json`. Default `build/wasm-release`. The step is skipped when that is absent and this is unset. |
 | `SCX_LLVM_BIN` | Directory holding `clang-format` and `clang-tidy`. When set, only this directory is searched. |
-| `SCX_LINT_JOBS` | How many clang-tidy processes run at once, a whole number above 0. Default in [clang-tidy in parallel](#clang-tidy-in-parallel). |
+| `SCX_JOBS` | How many clang-tidy processes run at once, a whole number above 0. It also limits builds and the parallel E2E group. Default in [clang-tidy in parallel](#clang-tidy-in-parallel). |
 
 Without the override, the LLVM tools are looked up on `PATH`, then in `C:\Program Files\LLVM\bin` on Windows and `/opt/homebrew/opt/llvm/bin` on macOS. Major version 23 is required. If it is missing the step fails with an install hint: `winget install LLVM.LLVM --version 23.1.7` on Windows, `brew install llvm` on macOS.
 

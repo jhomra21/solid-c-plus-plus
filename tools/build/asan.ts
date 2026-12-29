@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { jobLimit, lowerPriority } from "./jobs.ts";
 import { findCmake, hostEnvironment, requireNinja } from "./toolchain.ts";
 
 import type { Environment } from "./msvc.ts";
@@ -65,7 +66,12 @@ async function build(preset: string, environment: Environment): Promise<number> 
     if (configured !== 0) return configured;
   }
 
-  return inherit([cmake, "--build", join("build", preset), "--target", ...TARGETS], environment);
+  const command = [cmake, "--build", join("build", preset), "--parallel", String(jobLimit()), "--target", ...TARGETS];
+  const child = Bun.spawn(command, { stdout: "inherit", stderr: "inherit", env: environment });
+
+  lowerPriority(child.pid);
+
+  return child.exited;
 }
 
 /** Sanitizer options for the tests. Windows takes none: its runtime has no leak check and reads no leak option. */

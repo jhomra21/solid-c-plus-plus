@@ -36,6 +36,8 @@ Ways the job limit can fail, listed before it was written (D-18):
 5. **A bad `SCX_JOBS` is ignored**, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset.
 6. **Low priority breaks a command or a measurement.** A process that has already exited when its priority is set is not an error, and the E2E files that measure time keep normal priority.
 
+The number is `jobLimit()` in `jobs.ts`. On a developer machine it is at most 8 and at most half of the logical cores; with `CI=true` it is every core; in both it is at most one for each GiB of memory. `SCX_JOBS=<n>` overrides it for all of the commands above, for example `SCX_JOBS=4` while the machine is in use. Their processes run below normal priority on a developer machine. The limit is for one command: run one heavy command (build, lint, tests) at a time. `bun run build` passes `--parallel` to `cmake`, so `CMAKE_BUILD_PARALLEL_LEVEL` has no effect on it.
+
 ## Benchmarks
 
 `bun run bench` and `bun run bench:compare` measure an executable against Rune (D-38): see [tools/bench/README.md](../bench/README.md).

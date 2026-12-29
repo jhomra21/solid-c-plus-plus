@@ -6,7 +6,8 @@ import { msvcEnvironment } from "../build/msvc.ts";
 import { LLVM_BIN_ENV, requireLlvmTool } from "./llvm.ts";
 
 import { checkBuildFlags } from "./build-flags.ts";
-import { lintJobs, runPerFile } from "./pool.ts";
+import { jobLimit } from "../build/jobs.ts";
+import { runPerFile } from "./pool.ts";
 
 import type { Environment } from "../build/msvc.ts";
 import type { LlvmTool } from "./llvm.ts";
@@ -45,7 +46,7 @@ async function runInChunks(prefix: readonly string[], files: readonly string[], 
 }
 
 async function tidyInParallel(command: readonly string[], files: readonly string[], environment?: Environment): Promise<StepOutcome> {
-  const jobs = lintJobs();
+  const jobs = jobLimit();
   // The pool reads clang-tidy through a pipe, where it would drop the color it uses on a terminal.
   const color = process.stdout.isTTY ? ["--use-color"] : [];
   const { checked, failed } = await runPerFile([...command, ...color], files, jobs, environment);
