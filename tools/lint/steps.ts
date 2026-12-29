@@ -6,6 +6,10 @@ import { msvcEnvironment } from "../build/msvc.ts";
 import { LLVM_BIN_ENV, requireLlvmTool } from "./llvm.ts";
 
 import { checkBuildFlags } from "./build-flags.ts";
+import { jobLimit } from "../build/jobs.ts";
+import { runPerFile } from "./pool.ts";
+
+import type { Selection } from "./changed.ts";
 
 import type { Environment } from "../build/msvc.ts";
 import type { LlvmTool } from "./llvm.ts";
@@ -43,7 +47,33 @@ async function runInChunks(prefix: readonly string[], files: readonly string[], 
   return outcomeOf(worst);
 }
 
+async function tidyInParallel(command: readonly string[], files: readonly string[], environment?: Environment): Promise<StepOutcome> {
+  const jobs = jobLimit();
+  // The pool reads clang-tidy through a pipe, where it would drop the color it uses on a terminal.
+  const color = process.stdout.isTTY ? ["--use-color"] : [];
+  const { checked, failed } = await runPerFile([...command, ...color], files, jobs, environment);
+
+  console.log(`checked ${checked} of ${files.length} files, ${jobs} at a time`);
+
+  if (failed === 0 && checked === files.length) return { ok: true, detail: "passed" };
+
+  return { ok: false, detail: `${failed} of ${files.length} files failed, ${checked} checked` };
+}
+
 const NO_CPP: StepOutcome = { ok: true, detail: "no C++ files" };
+const NONE_AFFECTED: StepOutcome = { ok: true, detail: "no C++ file is affected by the changes" };
+
+/** The files of a clang-tidy step that the changes reach, printed with why. Every file without a selection. */
+function narrowed(files: readonly string[], selection: Selection | null): readonly string[] {
+  if (selection === null) return files;
+  const chosen = files.filter((file) => selection.files.has(file));
+
+  console.log(`checking ${chosen.length} of ${files.length} files`);
+
+  for (const file of chosen) console.log(`  ${file}  (${selection.files.get(file)})`);
+
+  return chosen;
+}
 
 function llvmStep(name: string, tool: LlvmTool, files: readonly string[], arguments_: readonly string[]): Step {
   return {
@@ -117,15 +147,18 @@ function splitOtherPlatform(files: readonly string[]): PlatformSplit {
   return split;
 }
 
-export function clangTidyStep(allFiles: readonly string[]): Step {
-  const { own: files, other } = splitOtherPlatform(allFiles);
+export function clangTidyStep(allFiles: readonly string[], selection: Selection | null = null): Step {
+  const { own, other } = splitOtherPlatform(allFiles);
 
   return {
     name: "clang-tidy",
     run: async () => {
       if (other.length > 0) console.log(`skipped, written for another platform:\n  ${other.join("\n  ")}`);
 
-      if (files.length === 0) return NO_CPP;
+      if (own.length === 0) return NO_CPP;
+      const files = narrowed(own, selection);
+
+      if (files.length === 0) return NONE_AFFECTED;
       const directory = compileDbDirectory();
 
       if (!existsSync(join(directory, "compile_commands.json"))) {
@@ -137,7 +170,7 @@ export function clangTidyStep(allFiles: readonly string[]): Step {
 
       const path = await requireLlvmTool("clang-tidy");
 
-      return runInChunks([path, "-p", directory, "--quiet"], files, await tidyEnvironment());
+      return tidyInParallel([path, "-p", directory, "--quiet"], files, await tidyEnvironment());
     },
   };
 }
@@ -186,13 +219,16 @@ function wasmTidyArguments(sysroot: string): string[] {
 }
 
 /** The WebAssembly-only sources, checked against the wasm build's compile database with the same .clang-tidy config. */
-export function wasmClangTidyStep(allFiles: readonly string[]): Step {
-  const files = allFiles.filter((file) => WASM_ONLY_SOURCES.test(file));
+export function wasmClangTidyStep(allFiles: readonly string[], selection: Selection | null = null): Step {
+  const own = allFiles.filter((file) => WASM_ONLY_SOURCES.test(file));
 
   return {
     name: "clang-tidy (wasm)",
     run: async () => {
-      if (files.length === 0) return NO_CPP;
+      if (own.length === 0) return NO_CPP;
+      const files = narrowed(own, selection);
+
+      if (files.length === 0) return NONE_AFFECTED;
       const directory = wasmCompileDatabaseDirectory();
 
       if (directory === null) {
@@ -230,7 +266,7 @@ export function wasmClangTidyStep(allFiles: readonly string[]): Step {
       writeFileSync(join(WASM_TIDY_DIR, "compile_commands.json"), JSON.stringify(entries.map(withoutEmccFlags), null, 2));
       const path = await requireLlvmTool("clang-tidy");
 
-      return runInChunks([path, "-p", WASM_TIDY_DIR, "--quiet", ...wasmTidyArguments(sysroot)], files);
+      return tidyInParallel([path, "-p", WASM_TIDY_DIR, "--quiet", ...wasmTidyArguments(sysroot)], files);
     },
   };
 }

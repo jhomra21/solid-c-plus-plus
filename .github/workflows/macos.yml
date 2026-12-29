@@ -1,5 +1,5 @@
 # macOS runs on a schedule and on request (D-65): hosted macOS runners are often not acquired, so they do not gate a push. A tick
-# runs the jobs only when master moved since the last successful run (pattern: Rune's macos-tests.yml).
+# runs the jobs only when master moved since the last successful run, by more than Markdown (pattern: Rune's macos-tests.yml).
 name: macos
 
 on:
@@ -34,9 +34,27 @@ jobs:
           # A run that skipped its jobs also ends in success, at the same SHA as the run it relied on. No answer means "not tested".
           last=$(gh api "repos/$REPO/actions/workflows/macos.yml/runs?branch=master&per_page=50" \
             --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion == \"success\")][0].head_sha // empty" || true)
-          if [ "$EVENT" = schedule ] && [ "$last" = "$SHA" ]; then
+          # True when every path changed since that run is Markdown, which no job reads (D-68). The first line is the comparison's
+          # status and file count; the API lists at most 300 files. A renamed file counts under both names. Any doubt runs the jobs.
+          only_markdown() {
+            [ -n "$last" ] || return 1
+            answer=$(gh api "repos/$REPO/compare/$last...$SHA" \
+              --jq '"\(.status) \(.files | length)", (.files[] | .filename, (.previous_filename // empty))') || return 1
+            read -r status count <<< "$answer"
+            [ "$status" = ahead ] && [ "$count" -gt 0 ] && [ "$count" -lt 300 ] || return 1
+            ! tail -n +2 <<< "$answer" | grep -qv '\.md$'
+          }
+          skip=
+          if [ "$EVENT" = schedule ]; then
+            if [ "$last" = "$SHA" ]; then
+              skip="master is still at ${SHA:0:9}, which the last successful run covered."
+            elif only_markdown; then
+              skip="only Markdown changed between ${last:0:9}, which the last successful run covered, and ${SHA:0:9}."
+            fi
+          fi
+          if [ -n "$skip" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "master is still at ${SHA:0:9}, which the last successful run covered." >> "$GITHUB_STEP_SUMMARY"
+            echo "$skip" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi

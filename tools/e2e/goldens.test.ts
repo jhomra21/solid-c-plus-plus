@@ -31,6 +31,7 @@ import { loadPng, PRIMARY, runExecutable, SCENARIOS } from "./examples.ts";
 import { CASES, goldenPath, snapArguments } from "./golden-cases.ts";
 import { compareWithCap, expectGolden, expectIdentical, goldenName, runForGolden, writeReport } from "./golden.ts";
 import { encodePng } from "./png.ts";
+import { tapScriptInto } from "./script-helpers.ts";
 
 import type { Adapter } from "../ref/adapter.ts";
 import type { GoldenCase } from "./golden-cases.ts";
@@ -291,23 +292,24 @@ describe("[golden] hello, the reconcile lab and the 5,000-node scene against the
   }
 
   test("[batch-reuse] the picture after the tap, with the batch kept from the frame before, is a fresh process's, batching on and off", async () => {
-    mkdirSync(join("artifacts", "e2e", "hello-script"), { recursive: true });
+    const tapped = join(ARTIFACT_DIR, "tapped");
+    const script = tapScriptInto(tapped);
 
     for (const mode of ["on", "off"]) {
       const environment = { ...PRIMARY.environment, SCX_BATCH: mode };
-      const run = await runExecutable("scx-hello", ["--script", join(FIXTURES, "hello-script", "tap.json")], environment);
+      const run = await runExecutable("scx-hello", ["--script", script], environment);
       const fresh = join(ARTIFACT_DIR, `batch-${mode}-fresh-on.png`);
 
       expect(run.code, run.stderr).toBe(0);
       expect((await runExecutable("scx-hello", ["--scene", "on", "--snap", fresh], environment)).code).toBe(0);
-      expectIdentical(join("artifacts", "e2e", "hello-script", "after.png"), fresh, `tapped hello, batching ${mode}`);
+      expectIdentical(join(tapped, "after.png"), fresh, `tapped hello, batching ${mode}`);
     }
   }, TIMEOUT_MS);
 
   test("the picture after the tap of hello-script is the golden of --scene on", async () => {
-    mkdirSync(join("artifacts", "e2e", "hello-script"), { recursive: true });
-    const after = join("artifacts", "e2e", "hello-script", "after.png");
-    const drawn = await runForGolden("scx-hello", ["--script", join(FIXTURES, "hello-script", "tap.json")], after, PRIMARY.environment);
+    const tapped = join(ARTIFACT_DIR, "tapped");
+    const script = tapScriptInto(tapped);
+    const drawn = await runForGolden("scx-hello", ["--script", script], join(tapped, "after.png"), PRIMARY.environment);
 
     expectGolden(drawn, join(FIXTURES, "hello", goldenName("on", 1)), false, "tapped hello");
   }, TIMEOUT_MS);

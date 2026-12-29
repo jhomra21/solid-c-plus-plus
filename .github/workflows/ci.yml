@@ -1,8 +1,12 @@
 name: ci
 
 on:
+  # A change to Markdown alone starts no run (D-68): no test or lint step reads a Markdown file. A step that ever does must be
+  # taken out of these filters and out of the same check in macos.yml.
   push:
+    paths-ignore: ["**.md"]
   pull_request:
+    paths-ignore: ["**.md"]
 
 permissions:
   contents: read
@@ -21,6 +25,7 @@ jobs:
     uses: ./.github/workflows/native.yml
     with:
       os: windows-latest
+      split: true
 
   # The WebAssembly build (M4c, D-09) on one OS. Ubuntu has Chrome and no GPU: this job builds the module and runs the E2E
   # cases that need no GPU (SCX_WASM_GPU=0). It cannot cover WebGPU rendering, the PNG comparison with native, the tree

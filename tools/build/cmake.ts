@@ -2,6 +2,7 @@ import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { emscriptenEnvironment } from "./emsdk.ts";
+import { jobLimit, lowerPriority } from "./jobs.ts";
 import { findCmake, hostEnvironment, requireNinja } from "./toolchain.ts";
 
 import type { Environment } from "./msvc.ts";
@@ -31,6 +32,17 @@ export function presetIsForHost(preset: string, platform: string): boolean {
 
 async function run(command: readonly string[], environment: Environment): Promise<number> {
   const child = Bun.spawn([...command], { stdout: "inherit", stderr: "inherit", env: environment });
+
+  return child.exited;
+}
+
+async function build(cmake: string, preset: string, environment: Environment): Promise<number> {
+  const jobs = String(jobLimit());
+  // emcc and wasm-opt start threads of their own inside one job.
+  const limited: Environment = { ...environment, EMCC_CORES: jobs, BINARYEN_CORES: jobs };
+  const child = Bun.spawn([cmake, "--build", join("build", preset), "--parallel", jobs], { stdout: "inherit", stderr: "inherit", env: limited });
+
+  lowerPriority(child.pid);
 
   return child.exited;
 }
@@ -67,7 +79,7 @@ async function execute(command: Command, preset: string): Promise<number> {
 
   requireNinja(environment);
 
-  if (command === "build") return run([cmake, "--build", join("build", preset)], environment);
+  if (command === "build") return build(cmake, preset, environment);
   const code = await run([cmake, "--preset", preset], environment);
 
   // The browser build's database holds emcc commands: clang-tidy keeps reading the native one (D-25).

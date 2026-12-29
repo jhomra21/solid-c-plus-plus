@@ -5,6 +5,7 @@
 | Command | What it runs |
 | --- | --- |
 | `bun run lint` | Oxlint, anti-slop-cpp, clang-format `--dry-run --Werror`, build-flags, clang-tidy |
+| `bun run lint:changed` | the same steps, clang-tidy on what changed only (see [Linting what changed](#linting-what-changed-d-70)). Required before a commit |
 | `bun run lint:js` | Oxlint only |
 | `bun run lint:cpp` | anti-slop-cpp, clang-format, build-flags, clang-tidy, clang-tidy (wasm) |
 | `bun run lint:wasm` | clang-tidy on the WebAssembly sources only (see [WebAssembly sources](#webassembly-sources)) |
@@ -27,6 +28,30 @@ The runner is `tools/lint/run.ts`.
 ## C++ files
 
 The files are the output of `git ls-files -co --exclude-standard` with the extensions `.h .hh .hpp .hxx .c .cc .cpp .cxx .mm .m`. Paths under `node_modules/`, `build/`, `third_party/`, `tools/oxlint/anti-slop/` and `tools/lint/anti-slop-cpp/fixtures/` are skipped. With no C++ files the C++ steps pass and print "no C++ files". anti-slop-cpp skips `.m` and `.mm`; the two LLVM tools do not.
+
+## Linting what changed (D-70)
+
+`bun run lint:changed` is the lint before a commit. Before a merge to master, the full `bun run lint` must have passed in CI on exactly that commit.
+
+"Changed" is every file that differs from the merge base of `HEAD` and `origin/master`, plus staged, unstaged and untracked files. clang-tidy (and clang-tidy (wasm)) checks the changed C++ files and every C++ file that includes a changed file, directly or through others. Oxlint, anti-slop-cpp, clang-format and build-flags take seconds and check everything. clang-tidy checks everything when something changed that can alter the result for any file.
+
+The includes are read from the `#include` lines of the repository's own files, not from ninja's recorded dependencies: ninja knows only what the last build compiled, so it has nothing for a new file or another platform's file, and goes stale.
+
+Ways this can fail, listed before it was written (D-18). `tools/lint/changed.test.ts` has a case for each name in brackets.
+
+1. **A file that includes a changed header is not checked.** Every `#include` line counts, whatever `#if` is around it. [includer]
+2. **A header two levels down** changes and the file at the top is not checked, or two headers that include each other loop for ever. [levels]
+3. **An include could mean more than one file**, or is written with `..`, or in other letter case than the file (Windows and macOS accept that). Every file whose path ends the way the include says counts. [candidates]
+4. **An include through a macro** names no file. A file that has one is checked when any header changes. [macro]
+5. **An included file is not a header** by its name (`.inc`). It is followed like any other. [other-extension]
+6. **A header is deleted**, so no file on disk matches its includers' lines. The old path still counts. [deleted]
+7. **A header is renamed**, and the files that include the old name are not checked. A rename is a deletion and a new file. [renamed]
+8. **A new file is not in git yet.** Untracked files count. [untracked]
+9. **A change is only staged**, or staged and then undone in the working tree. Both count. [staged]
+10. **A generated header changes.** The headers generated from `schema/` are checked in, so they count like any header, and a change to the schema or its generator checks everything. [generated]
+11. **There is no merge base** (no `origin/master`, or a shallow clone), and nothing is checked. The command fails. [no-base]
+12. **The configuration changes** and old findings stay hidden: a `.clang-tidy`, `.clang-format`, `tools/lint/`, `tools/build/`, a `CMakeLists.txt` or `*.cmake`, `cmake/`, `CMakePresets.json`, `deps.lock.json`, `third_party/`, `schema/` or `tools/schema/` checks everything and says which file caused it. Markdown does not. [config]
+13. **No C++ file is affected**, and the step fails for lack of a compile database, or says nothing. It says so and passes. [nothing]
 
 ## Performance rules (D-58)
 
@@ -84,6 +109,28 @@ Failure modes, and what the step does about each:
 6. **The step passes without checking.** It never passes quietly. If the database is missing and not requested, the step prints `skipped` (above). A WebAssembly source with no entry in the database is a failure that names the file, because clang-tidy would otherwise pick a command from a different file.
 7. **The sysroot is missing.** If `build/emsdk` is not installed, the step fails and names `bun run configure wasm-release`. The sysroot is created by the first emcc run, so a configure alone is not enough. Run `bun run build wasm-release` first.
 8. **The LLVM tool is the wrong version or missing.** The step uses `requireLlvmTool`, which fails for any major version other than 23 and prints the install hint (`SCX_LLVM_BIN` applies here too).
+
+## clang-tidy in parallel
+
+clang-tidy reads its files one after the other on one core and has no jobs flag, so both clang-tidy steps run a pool of processes, one file each (D-68). The step ends with `checked N of M files, J at a time` and fails unless N is M.
+
+`J` is the job limit that the builds and the E2E tests also use ([tools/build/README.md](../build/README.md#how-much-of-the-machine-the-tools-take-d-69)): on a developer machine at most 8 processes and at most half of the logical cores, below normal priority; with `CI=true` every core; and never more than one for each GiB of memory. The largest files (the ones that include V8 or Dawn) peaked at 680 MB in one clang-tidy, and the median file at 330 MB (Windows, LLVM 23.1.7, 2026-12-28). `SCX_JOBS` overrides it. anti-slop-cpp and clang-format take seconds and run as before.
+
+Ways the pool can fail, listed before it was written (D-18):
+
+1. **Too many processes use up the memory**, and the machine pages or a process dies. The number of processes is limited by memory as well as by cores.
+2. **Two files' output mixes**, so a finding reads as belonging to another file. Each process's output is collected and printed whole.
+3. **A pipe fills up and the process hangs**, because nothing reads it while the step waits for the exit. Both streams are read while the process runs.
+4. **A failure is lost:** a later file that passes overwrites an earlier failure. Any failed file fails the step.
+5. **A crash reads as success**, for example a process ended by a signal with no exit code. Only exit code 0 passes.
+6. **clang-tidy cannot start**, and the step passes, or the error ends the run with other processes still going. It is a failure of that file; the other files are still checked.
+7. **A file is left out or checked twice.** The step prints how many files it checked, and fails if that is not the number it was given.
+8. **A bad `SCX_JOBS` is ignored** and the default runs, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset, as with the other variables here.
+9. **The findings change, or bury each other.** A header has no compile command, and clang-tidy picks one for each file by itself, so batching does not change it. But a process for each file reports a header's finding once for every file that includes the header (147 times for one in `geometry.h`), so a finding that was already printed, the same text with its notes, is not printed again. Every file that reports it still fails, and a file that fails for any other reason than printed findings says so by name. Output is in the order of the file list, so two runs print the same text.
+10. **A terminal loses color**, because the output is a pipe now.
+11. **The pool takes the whole machine**, which other work also runs on (D-69). On a developer machine it starts at most 8 processes and no more than half of the logical cores. CI uses every core.
+12. **The pool makes a developer machine sluggish** while it is used for something else. There its processes run below normal priority, so other programs go first; CI keeps normal priority. A process that has already exited when its priority is set must not fail the step.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -91,6 +138,7 @@ Failure modes, and what the step does about each:
 | `SCX_COMPILE_DB_DIR` | Directory holding `compile_commands.json` for clang-tidy. Default `build`. |
 | `SCX_WASM_COMPILE_DB_DIR` | Directory holding the WebAssembly build's `compile_commands.json`. Default `build/wasm-release`. The step is skipped when that is absent and this is unset. |
 | `SCX_LLVM_BIN` | Directory holding `clang-format` and `clang-tidy`. When set, only this directory is searched. |
+| `SCX_JOBS` | How many clang-tidy processes run at once, a whole number above 0. It also limits builds and the parallel E2E group. Default in [clang-tidy in parallel](#clang-tidy-in-parallel). |
 
 Without the override, the LLVM tools are looked up on `PATH`, then in `C:\Program Files\LLVM\bin` on Windows and `/opt/homebrew/opt/llvm/bin` on macOS. Major version 23 is required. If it is missing the step fails with an install hint: `winget install LLVM.LLVM --version 23.1.7` on Windows, `brew install llvm` on macOS.
 

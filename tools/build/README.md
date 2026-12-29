@@ -25,6 +25,19 @@ The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: 
 
 On Windows the wrapper finds Visual Studio with `vswhere`, runs `vcvars64.bat` once and gives that environment to CMake, Ninja and clang-tidy (`msvc.ts`). It needs CMake 4.4 or newer: it tries `SCX_CMAKE`, then `PATH`, then `C:\Program Files\CMake\bin\cmake.exe`, and takes the first that is new enough. Visual Studio's bundled CMake is older and is skipped.
 
+## How much of the machine the tools take (D-69)
+
+Ways the job limit can fail, listed before it was written (D-18):
+
+1. **A command takes the whole machine**, which other work also runs on. Every command that starts many processes takes the same limit: `bun run build` for every preset, the build of `test:asan`, both clang-tidy steps and the parallel E2E group. On a developer machine it is at most 8 and at most half of the logical cores.
+2. **One job starts threads of its own**, so 8 jobs use far more than 8 cores. `emcc` and `wasm-opt` get the same limit.
+3. **The processes use up the memory.** There is at most one for each GiB.
+4. **CI gets the developer limit** and takes longer. With `CI=true` it uses every core.
+5. **A bad `SCX_JOBS` is ignored**, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset.
+6. **Low priority breaks a command or a measurement.** A process that has already exited when its priority is set is not an error, and the E2E files that measure time keep normal priority.
+
+The number is `jobLimit()` in `jobs.ts`. On a developer machine it is at most 8 and at most half of the logical cores; with `CI=true` it is every core; in both it is at most one for each GiB of memory. `SCX_JOBS=<n>` overrides it for all of the commands above, for example `SCX_JOBS=4` while the machine is in use. Their processes run below normal priority on a developer machine. The limit is for one command: run one heavy command (build, lint, tests) at a time. `bun run build` passes `--parallel` to `cmake`, so `CMAKE_BUILD_PARALLEL_LEVEL` has no effect on it.
+
 ## Benchmarks
 
 `bun run bench` and `bun run bench:compare` measure an executable against Rune (D-38): see [tools/bench/README.md](../bench/README.md).
@@ -118,7 +131,7 @@ Every macOS executable is linked with `-Wl,-exported_symbols_list,cmake/macos-ex
 
 ## CI and the macOS E2E
 
-CI builds, lints and runs `bun run test:e2e` on both runners, and at the end of the `check` job builds the release presets of that OS (build only). The macOS arm64 runner is a virtual machine with a paravirtualized Metal device: [actions/runner-images#14836](https://github.com/actions/runner-images/issues/14836) (October 2026) reports Metal workloads running cleanly on `macos-15` and `macos-26` arm64, and GitHub reproduced a related fault there (a process that exits with GPU work in flight can fault the shared GPU channel; the e2e run waits for its last frame's readback, so it does not do that). [#7085](https://github.com/actions/runner-images/issues/7085) (2023) closed "GPU passthrough (Metal)" as not possible, and is older than that report. There is no software adapter on macOS, so if a runner ever has no Metal device the job fails loudly with "no GPU adapter" instead of passing. Whether the runner can create the device was researched from those issues and not run: this change was not pushed to CI.
+`bun run test:e2e` (`tools/e2e/run.ts`) runs the E2E files in parallel (on a developer machine at most 8 at once and no more than half of the logical cores, D-69), then the files that must have the machine to themselves (they measure speed or memory, send input or count frames) one at a time; the list with the reasons is in that file, and `bun test tools/e2e/<file>` runs one file on its own. CI builds, lints, runs `bun run test:e2e` and builds the release presets of that OS (build only) on both runners. On Windows these are the three jobs `check`, `lint` and `release`; on macOS they are one `check` job (`.github/workflows/native.yml`). The macOS arm64 runner is a virtual machine with a paravirtualized Metal device: [actions/runner-images#14836](https://github.com/actions/runner-images/issues/14836) (October 2026) reports Metal workloads running cleanly on `macos-15` and `macos-26` arm64, and GitHub reproduced a related fault there (a process that exits with GPU work in flight can fault the shared GPU channel; the e2e run waits for its last frame's readback, so it does not do that). [#7085](https://github.com/actions/runner-images/issues/7085) (2023) closed "GPU passthrough (Metal)" as not possible, and is older than that report. There is no software adapter on macOS, so if a runner ever has no Metal device the job fails loudly with "no GPU adapter" instead of passing. Whether the runner can create the device was researched from those issues and not run: this change was not pushed to CI.
 
 ## V8 (D-28)
 

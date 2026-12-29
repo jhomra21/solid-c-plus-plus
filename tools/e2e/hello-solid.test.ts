@@ -27,7 +27,7 @@ import { join } from "node:path";
 
 import { BACKENDS } from "./js.ts";
 import { PLATFORM, PRIMARY, SCENARIOS, adapterLine, comparePixels, ensureDirectory, find, loadPng, readDump, readText, runExecutable, withoutIds } from "./examples.ts";
-import { readTrace } from "./script-helpers.ts";
+import { readTrace, tapScriptInto } from "./script-helpers.ts";
 
 import type { Backend } from "./js.ts";
 import type { Dump, Run, Scenario } from "./examples.ts";
@@ -35,7 +35,6 @@ import type { TraceLine } from "./script-helpers.ts";
 
 const TIMEOUT_MS = 90_000;
 const ARTIFACT_ROOT = join("artifacts", "e2e", "hello-solid");
-const TAP = join("tools", "e2e", "fixtures", "hello-script", "tap.json");
 const APP_SOURCE = join("examples", "hello", "app.tsx");
 
 /** The ops of every applied batch the trace holds, summed by name. A JS app's mount is not traced, so this is the change after it. */
@@ -117,7 +116,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
 
     const taps = new Map<string, Promise<Tapped>>();
 
-    /** tap.json writes its dumps and PNGs to artifacts/e2e/hello-script; they are copied next to this test's own output. */
+    /** The tap script writes its dumps and PNGs under fixed names; they are copied to names that say which app drew them. */
     function tapped(executable: string, name: string): Promise<Tapped> {
       const cached = taps.get(name);
 
@@ -125,12 +124,12 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("on %
 
       const made = (async (): Promise<Tapped> => {
         ensureDirectory(directory);
-        ensureDirectory(join("artifacts", "e2e", "hello-script"));
+        const script = tapScriptInto(join(directory, "tapped"));
         const trace = join(directory, `${name}.trace.jsonl`);
-        const run = await runApp(executable, ["--script", TAP, "--trace", trace], environment);
+        const run = await runApp(executable, ["--script", script, "--trace", trace], environment);
 
         for (const file of ["before.tree.json", "after.tree.json", "before.png", "after.png"]) {
-          await Bun.write(join(directory, `${name}-${file}`), Bun.file(join("artifacts", "e2e", "hello-script", file)));
+          await Bun.write(join(directory, `${name}-${file}`), Bun.file(join(directory, "tapped", file)));
         }
 
         return { run, trace: readTrace(trace) };
