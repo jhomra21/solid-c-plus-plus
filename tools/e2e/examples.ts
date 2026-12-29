@@ -161,6 +161,8 @@ export const TIME_GATED = Bun.env["CI"] !== "true";
 /** The counts a windowed run prints when --exit-after-ms ends it (windowed_run.cc). */
 export type LoopStats = {
   readonly frames: number;
+  /** Drawn frames after the first that something invalidated, whatever OS event shared them. */
+  readonly appFrames: number;
   readonly resized: number;
   readonly exposed: number;
   /** Returns from the OS wait, for a message or a deadline. Not gated: other programs send windows messages. */
@@ -192,16 +194,21 @@ export async function idleRun(executable: string, args: readonly string[]): Prom
   return { cpuMs: usage === undefined ? 0 : Number(usage.cpuTime.user + usage.cpuTime.system) / 1000, stats: loopStats(stdout) };
 }
 
-/** The count rows of an idle window (D-65): a long run adds no deadline, no wake of the app's own, no JS entry and no frame the OS did not ask for. */
+/** The count rows of an idle window (D-65): a long run adds no deadline, no wake of the app's own, no JS entry and no frame the app asked for. */
 export function idleCountProblems(short: LoopStats, long: LoopStats): readonly string[] {
-  const asked = (stats: LoopStats): number => stats.resized + stats.exposed;
   const problems: string[] = [];
 
   if (long.deadlines !== short.deadlines) problems.push(`deadlines ${short.deadlines} then ${long.deadlines}`);
 
   if (long.jsEntries !== short.jsEntries) problems.push(`JS entries ${short.jsEntries} then ${long.jsEntries}`);
 
-  if (long.frames - short.frames > Math.max(0, asked(long) - asked(short))) problems.push(`frames ${short.frames} then ${long.frames}`);
+  if (long.appFrames > short.appFrames) problems.push(`app frames ${short.appFrames} then ${long.appFrames}`);
+
+  // The total is not compared between the runs: the OS may give an expose a frame of its own, let it share one, or deliver it on
+  // the exit turn, where it is never drawn (tools/tear/README.md, timing rows C8).
+  const accounted = 1 + long.resized + long.exposed + long.appFrames;
+
+  if (long.frames > accounted) problems.push(`${long.frames} frames with ${accounted} accounted for`);
 
   // A wait that runs to its limit ends at a deadline, so more of them than deadlines is a poll. Windows may end a wait a little
   // early, which leaves a deadline with none, so the two runs are not compared with each other.

@@ -26,11 +26,18 @@ bool deadline_passed(const FrameHandler& handler) {
   return due && *due <= FrameHandler::Clock::now();
 }
 
+bool take_invalidation(Window& window, FrameHandler& handler) {
+  if (!window.take_invalidation()) return false;
+  handler.on_invalidated();
+
+  return true;
+}
+
 // On the Mac the first nextEventMatchingMask call takes 30 to 40 ms (AppKit starting event
 // delivery) and holds nothing a first frame needs; the window is still hidden, so waiting for it
 // only delays the first visible pixels. Events that arrived meanwhile are handled on the next turn.
 void draw_before_first_poll(Window& window, FrameHandler& handler) {
-  if (window.take_invalidation()) handler.on_frame(window);
+  if (take_invalidation(window, handler)) handler.on_frame(window);
 }
 
 // An invalidation already waiting must not sleep: only look at the OS queue.
@@ -52,7 +59,7 @@ void run(Window& window, FrameHandler& handler) {
   draw_before_first_poll(window, handler);
 
   while (window.is_open()) {
-    bool frame = window.take_invalidation();
+    bool frame = take_invalidation(window, handler);
 
     const std::vector<Event> events = next_events(window, handler, frame);
 
@@ -63,7 +70,7 @@ void run(Window& window, FrameHandler& handler) {
 
     if (window.is_open() && deadline_passed(handler)) handler.on_deadline(window);
 
-    frame = window.take_invalidation() || frame;
+    frame = take_invalidation(window, handler) || frame;
 
     if (frame && window.is_open()) handler.on_frame(window);
   }

@@ -438,16 +438,16 @@ Each list was written before the code it is about (D-18).
 
 ### Timing rows (D-65: counts everywhere, time only outside CI)
 
-The rows are `[idle-no-js]` and `[timer-wakes-loop]` (`tools/e2e/timers.test.ts`) and `[no-dev-no-cost]` (`tools/e2e/dev.test.ts`). The window's exit line, `{"type":"stats"}`, gains `wakes` (returns from the OS wait), `timedWakes` (waits that ran to their limit), `deadlines` (turns on which a deadline had passed) and `jsEntries`.
+The rows are `[idle-no-js]` and `[timer-wakes-loop]` (`tools/e2e/timers.test.ts`) and `[no-dev-no-cost]` (`tools/e2e/dev.test.ts`). The window's exit line, `{"type":"stats"}`, gains `appFrames` (drawn frames after the first that something invalidated, whatever OS event shared them), `wakes` (returns from the OS wait), `timedWakes` (waits that ran to their limit), `deadlines` (turns on which a deadline had passed) and `jsEntries`.
 
 | # | How it can go wrong | Check |
 | --- | --- | --- |
 | C1 | An idle loop spins or polls and only the CPU limit would see it, which CI no longer checks. [wakes-bounded] | A wait that runs to its limit ends at a deadline, so `timedWakes` is never above `deadlines`, on every machine. |
-| C2 | An idle app enters JS or draws. [idle-counts] | The 2 s and the 12 s run have the same `jsEntries` and `deadlines`; frames differ only by frames an OS resize or expose asked for. |
+| C2 | An idle app enters JS or draws. [idle-counts] | The 2 s and the 12 s run have the same `jsEntries` and `deadlines`; `appFrames` does not grow, and `frames` is at most 1 + `resized` + `exposed` + `appFrames` (C8). |
 | C3 | A timer wakes the loop more often than it has to, or not at all. [timer-counts] | `[timer-wakes-loop]` holds `deadlines` to 2 or 3, `timedWakes` to at most `deadlines`, and requires both timers to have fired and drawn. |
 | C4 | The count rows cannot fail. [count-can-fail] | A temporary 100 ms poll in the window loop, and a temporary extra JS entry, each make the rows fail; the change is removed. |
 | C5 | A limit is weakened, or is not checked anywhere. [limits-local] | The CPU and time limits keep their values and are asserted when `CI` is not `true`; in CI the measured values are printed. |
-| C6 | The counter costs something in a release build. [counter-cost] | Two clock reads and two increments per OS wait, on a path that has just made a system call; nothing is added per frame. |
+| C6 | The counter costs something in a release build. [counter-cost] | Two clock reads and two increments per OS wait, on a path that has just made a system call; `appFrames` adds one flag per invalidation the loop takes and one test per frame, with no allocation. |
 | C7 | The mouse moves over the window, or other programs send it messages, and the counts differ. [noise] | `wakes` is printed and not gated. Seen: 24 wakes with the rest of the suite running, against 5 to 8 alone, which failed a first version of the row (limit 16). |
 | C8 | The expose of a window that appeared is queued after the first frame and handled whenever the loop next wakes: at once, together with the app's own frame, or on the exit turn, where it is counted and never drawn. Comparing total frames then fails with nothing wrong (hosted macOS run 52523981089: 1 frame then 2, 1 expose in both), and counting only the frames with cause `invalidate` misses an app frame that shared its turn with an OS event. [frame-merge] | The exit line counts the drawn frames, after the first, that something invalidated, whatever OS event shared them; the long run has no more of them than the short run, and `frames` is at most 1 + `resized` + `exposed` + that count. |
 

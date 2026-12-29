@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "bench.h"
 #include "bench_edit.h"
@@ -192,6 +193,8 @@ class WindowedApp final : public platform::FrameHandler {
     return true;
   }
 
+  void on_invalidated() override { invalidated_ = true; }
+
   void on_frame(platform::Window& window) override {
     startup::mark("first_frame_callback");
     const platform::WindowMetrics metrics = window.metrics();
@@ -228,6 +231,7 @@ class WindowedApp final : public platform::FrameHandler {
     save_dev_snap(*drawn);
 
     const FrameDamage& damage = frames_.last_damage();
+    const bool app_frame = take_app_frame();
 
     runtime_->trace(std::format(
         R"({{"type":"frame","t":{},"w":{},"h":{},"scale":{},"drawn":{},"damage":{},"cause":"{}"}})",
@@ -236,8 +240,7 @@ class WindowedApp final : public platform::FrameHandler {
 
     // Nothing changed on screen: nothing was rendered and nothing is presented.
     if (!damage.drawn) return;
-    ++frames_drawn_;
-
+    count_drawn(app_frame);
     trace_reload_presented();
 
     // The window opens only now: its first visible pixels are this finished frame, never a blank.
@@ -299,8 +302,8 @@ class WindowedApp final : public platform::FrameHandler {
     exit_at_.reset();
     std::cout
         << std::format(
-               R"({{"type":"stats","frames":{},"resized":{},"exposed":{},"wakes":{},"timedWakes":{},"deadlines":{},"jsEntries":{}}})",
-               frames_drawn_, resizes_, exposes_, wakes_, timed_wakes_, deadlines_,
+               R"({{"type":"stats","frames":{},"appFrames":{},"resized":{},"exposed":{},"wakes":{},"timedWakes":{},"deadlines":{},"jsEntries":{}}})",
+               frames_drawn_, app_frames_, resizes_, exposes_, wakes_, timed_wakes_, deadlines_,
                config_.js ? runtime_->js_entries() : 0)
         << '\n'
         << std::flush;
@@ -381,6 +384,18 @@ class WindowedApp final : public platform::FrameHandler {
     if (auto handled = runtime_->input(std::span(&input, 1)); !handled) {
       stop(window, handled.error());
     }
+  }
+
+  /**
+   * Whether this frame, not the first, has an invalidation behind it. The cause cannot say: an app
+   * frame that shares its turn with an OS event is named for the event. Call before take_cause().
+   */
+  bool take_app_frame() { return std::exchange(invalidated_, false) && first_traced_; }
+
+  void count_drawn(bool app_frame) {
+    ++frames_drawn_;
+
+    if (app_frame) ++app_frames_;
   }
 
   /**
@@ -586,6 +601,7 @@ class WindowedApp final : public platform::FrameHandler {
   bool reload_unpresented_ = false;
   std::uint32_t reloads_ = 0;
   std::uint32_t frames_drawn_ = 0;
+  std::uint32_t app_frames_ = 0;
   std::uint32_t resizes_ = 0;
   std::uint32_t exposes_ = 0;
   std::uint64_t wakes_ = 0;
@@ -594,6 +610,7 @@ class WindowedApp final : public platform::FrameHandler {
   bool first_traced_ = false;
   bool resized_ = false;
   bool exposed_ = false;
+  bool invalidated_ = false;
   int exit_code_ = 0;
 };
 

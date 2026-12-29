@@ -28,6 +28,12 @@ class FrameHandler {
   virtual void on_frame(Window& window) = 0;
 
   /**
+   * The loop took a Window::invalidate(), so the next on_frame has one behind it, whatever OS
+   * events share that frame.
+   */
+  virtual void on_invalidated() {}
+
+  /**
    * The loop's OS wait returned. timed_out says that it ran to its limit: only the handler's own
    * deadline() sets one, so these are the wakes the app asked for. The others are OS messages,
    * whose number depends on what else the machine does.
