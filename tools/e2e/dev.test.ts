@@ -28,7 +28,8 @@
  *  8. A reload costs a GPU restart. The trace shows no adapter or device mark after the first, and the adapter line is printed once;
  *     the reload time (the CLI's rename to the first presented frame of the new app) is reported, median of 20. [one-device]
  *  9. The dev checks cost something in a shipped app. Without --dev the handler has no deadline and no thread starts: the idle-CPU
- *     check of D-40 still reads 0, and the dev-only flags are refused. [no-dev-no-cost]
+ *     check of D-40 still reads 0, and the dev-only flags are refused. Its frame count must not depend on when the OS delivers
+ *     the expose of a window that appeared (tools/tear/README.md, timing rows C8). [no-dev-no-cost]
  * 10. The web page reloads into a stale cached module. The dev server sends Cache-Control: no-store and a generation endpoint; a test
  *     edits the label and reads the new text from the tree dump in Helium. [web-reload]
  * 11. The CLI leaves the host running after Ctrl+C, or the host outlives a crashed CLI. The test kills the CLI hard and checks the

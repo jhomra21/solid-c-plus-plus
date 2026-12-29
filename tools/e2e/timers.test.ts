@@ -20,7 +20,8 @@
  *     and the next frame follows it. [timer-wakes-loop]
  *  5. No timer is pending and the loop still wakes or enters JS. Frames with nothing to do enter
  *     JS zero times, and an idle window uses no CPU (stress-daw's live-slot case is in
- *     stress-daw.test.ts, failure 8). [idle-no-js]
+ *     stress-daw.test.ts, failure 8). The same holds when the OS delivers the window's expose late, or on the turn of the app's
+ *     own frame (tools/tear/README.md, timing rows C8). [idle-no-js]
  *  6. A callback throws. One report, and the later timers still run. [timer-throws]
  *  7. Bad arguments: a string instead of a function, NaN or negative delay, a huge delay, an
  *     unknown id to clearTimeout. [timer-bad-args]
