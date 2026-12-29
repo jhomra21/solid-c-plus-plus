@@ -279,6 +279,8 @@ See section 5. **Exit criteria:** a signed, notarized DMG installs on a clean Ma
 
 See section 4.
 
+A keyboard launcher grows alongside Phases 3 to 6 as the first app we use ourselves (D-71, [launcher.md](launcher.md)).
+
 Linux follows later behind `scx-platform`; Dawn, V8, Yoga, HarfBuzz and AccessKit already cover it.
 
 ## 4. Hard parts
