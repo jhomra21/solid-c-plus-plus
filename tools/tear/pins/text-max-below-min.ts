@@ -3,7 +3,8 @@ import type { AppSpec } from "../gen/spec.ts";
 /**
  * Pin of a bug random edits found (failure E4 in tools/build/README.md): Yoga makes this text 22 wide when it is asked for its own
  * size and 192 when it is then told to be 22, and after the edit a cached measurement answered with the other one. The fix is
- * the visits a node keeps, in third_party/patches/yoga-exact-cache.patch. It is an .example of edits-equal-fresh.
+ * in third_party/patches/yoga-exact-cache.patch: a text with both limits is answered from an earlier layout only for the same
+ * question. It is an .example of edits-equal-fresh.
  */
 export const TEXT_MAX_BELOW_MIN: AppSpec = {
   nodes: [

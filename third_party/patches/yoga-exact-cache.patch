@@ -1,15 +1,50 @@
 Yoga 3.2.1, modified for scx (D-67 in docs/decisions.md): a tree laid out after an edit equals the same tree laid out
-fresh, bit for bit. Two changes:
+fresh, bit for bit. Three changes:
 1. The layout cache compares sizes exactly. Yoga takes two sizes within 0.0001 of each other as equal. Nine comparisons in
    Cache.cpp and calculateLayoutInternal use exactEquals instead.
 2. A node with children is answered from an earlier layout only while it is asked the same things in the same order. What
-   it answers can depend on the visits before it in the same layout: on the first flex basis of a child, on the positions
-   and sizes a baseline is read from, and on which cached measurement matches first. So the node keeps the visits of its
-   last layout (at most 256) and answers from them while they repeat. At the first other visit it is calculated again from
-   nothing, with the repeated visits first. A baseline is read from this layout only. A leaf keeps Yoga's own cache,
-   except a measured one with both a minimum and a maximum size.
+   it answers can depend on the visits before it in the same layout: on the first flex basis of a child, and on the
+   positions and sizes a baseline is read from. So the node keeps the visits of its last layout (at most 256) and answers
+   from them while they repeat. At the first other visit it is calculated again from nothing, with the repeated visits
+   first. A baseline is read from this layout only.
+3. A text is answered from an earlier layout only for the same question. Yoga also takes results of other questions that
+   seem to fit, and which one fits first depends on the visits before; here those are of this layout only. A text that
+   measures the same whatever it is asked does not need this, and may be marked with YGNodeSetHasFixedMeasure (new).
 Yoga is Copyright (c) Facebook, Inc. and its affiliates, under the MIT license, and so are the lines quoted below.
 How to update or drop this patch: "Carrying a patch" in tools/build/README.md.
+diff --git a/yoga/YGNode.cpp b/yoga/YGNode.cpp
+index a34685e..2660f58 100644
+--- a/yoga/YGNode.cpp
++++ b/yoga/YGNode.cpp
+@@ -323,6 +323,10 @@ YGNodeType YGNodeGetNodeType(YGNodeConstRef node) {
+   return unscopedEnum(resolveRef(node)->getNodeType());
+ }
+ 
++void YGNodeSetHasFixedMeasure(YGNodeRef node, bool hasFixedMeasure) {
++  resolveRef(node)->setHasFixedMeasure(hasFixedMeasure);
++}
++
+ void YGNodeSetAlwaysFormsContainingBlock(
+     YGNodeRef node,
+     bool alwaysFormsContainingBlock) {
+diff --git a/yoga/YGNode.h b/yoga/YGNode.h
+index de797b8..0dc33c2 100644
+--- a/yoga/YGNode.h
++++ b/yoga/YGNode.h
+@@ -262,6 +262,13 @@ YG_EXPORT void YGNodeSetNodeType(YGNodeRef node, YGNodeType nodeType);
+  */
+ YG_EXPORT YGNodeType YGNodeGetNodeType(YGNodeConstRef node);
+ 
++/**
++ * scx: whether the measure function gives one size, whatever it is asked. Then
++ * results of an earlier layout may answer other questions too, which is faster.
++ * False until set, so text that wraps is right without it.
++ */
++YG_EXPORT void YGNodeSetHasFixedMeasure(YGNodeRef node, bool hasFixedMeasure);
++
+ /**
+  * Make it so that this node will always form a containing block for any
+  * descendant nodes. This is useful for when a node has a property outside of
 diff --git a/yoga/algorithm/Baseline.cpp b/yoga/algorithm/Baseline.cpp
 index b300201..8dda276 100644
 --- a/yoga/algorithm/Baseline.cpp
@@ -111,7 +146,7 @@ index 9154fc6..d6ff121 100644
    const bool widthIsCompatible =
        hasSameWidthSpec ||
 diff --git a/yoga/algorithm/CalculateLayout.cpp b/yoga/algorithm/CalculateLayout.cpp
-index a10b221..a28e0a6 100644
+index a10b221..4109e94 100644
 --- a/yoga/algorithm/CalculateLayout.cpp
 +++ b/yoga/algorithm/CalculateLayout.cpp
 @@ -1116,7 +1116,7 @@ static void justifyMainAxis(
@@ -141,22 +176,59 @@ index a10b221..a28e0a6 100644
                        child->style().computeFlexStartPosition(
                            FlexDirection::Column,
                            direction,
-@@ -2130,6 +2130,22 @@ static void calculateLayoutImpl(
+@@ -2130,6 +2130,59 @@ static void calculateLayoutImpl(
    }
  }
  
-+// scx: whether the node's answer can depend on the visits before it in the same
-+// pass. A leaf gives the same question the same answer, and keeps its results
-+// from pass to pass. With both a minimum and a maximum, a measured size can fit
-+// two of its cached results that disagree.
-+static bool dependsOnVisits(const yoga::Node* const node) {
++// scx: whether results of an earlier pass may answer a measured leaf's other
++// questions. With both a minimum and a maximum, one size can fit two results that
++// disagree.
++static bool reusesAnyResult(const yoga::Node* const node) {
 +  const auto hasBothLimits = [&](Dimension axis) {
 +    return node->style().minDimension(axis).isDefined() &&
 +        node->style().maxDimension(axis).isDefined();
 +  };
-+  return node->getChildCount() != 0 ||
-+      (node->hasMeasureFunc() &&
-+       (hasBothLimits(Dimension::Width) || hasBothLimits(Dimension::Height)));
++  return node->hasFixedMeasure() && !hasBothLimits(Dimension::Width) &&
++      !hasBothLimits(Dimension::Height);
++}
++
++// scx: canUseCachedMeasurement also takes the results of other questions, so for any
++// other measured leaf it may see only those of this pass, in the order a fresh tree has
++// them. A result of an earlier pass answers the same question and no other: it is
++// what measuring again would give. It then takes its place among those of this
++// pass, which are the first `currentMeasurements`.
++static CachedMeasurement* reuseEarlierResult(
++    LayoutResults& layout,
++    const float availableWidth,
++    const float availableHeight,
++    const SizingMode widthSizingMode,
++    const SizingMode heightSizingMode,
++    const bool performLayout,
++    const uint32_t generationCount) {
++  const auto answers = [&](const CachedMeasurement& result) {
++    return yoga::exactEquals(result.availableWidth, availableWidth) &&
++        yoga::exactEquals(result.availableHeight, availableHeight) &&
++        result.widthSizingMode == widthSizingMode &&
++        result.heightSizingMode == heightSizingMode;
++  };
++  if (performLayout) {
++    if (!answers(layout.cachedLayout)) {
++      return nullptr;
++    }
++    layout.positionedGeneration = generationCount;
++    return &layout.cachedLayout;
++  }
++  for (uint32_t i = layout.currentMeasurements;
++       i < layout.nextCachedMeasurementsIndex;
++       i++) {
++    if (answers(layout.cachedMeasurements[i])) {
++      CachedMeasurement& next =
++          layout.cachedMeasurements[layout.currentMeasurements++];
++      std::swap(next, layout.cachedMeasurements[i]);
++      return &next;
++    }
++  }
++  return nullptr;
 +}
 +
 +//
@@ -164,30 +236,82 @@ index a10b221..a28e0a6 100644
  //
  // This is a wrapper around the calculateLayoutImpl function. It determines
  // whether the layout request is redundant and can be skipped.
-@@ -2138,8 +2154,9 @@ static void calculateLayoutImpl(
+@@ -2138,7 +2191,7 @@ static void calculateLayoutImpl(
  //  Input parameters are the same as calculateLayoutImpl (see above)
  //  Return parameter is true if layout was performed, false if skipped
  //
 -bool calculateLayoutInternal(
 +static bool calculateVisit(
      yoga::Node* const node,
-+    const bool keepsResults,
      const float availableWidth,
      const float availableHeight,
-     const Direction ownerDirection,
-@@ -2157,7 +2174,8 @@ bool calculateLayoutInternal(
+@@ -2157,7 +2210,8 @@ bool calculateLayoutInternal(
    depth++;
  
    const bool needToVisitNode =
 -      (node->isDirty() && layout->generationCount != generationCount) ||
 +      (layout->generationCount != generationCount &&
-+       (node->isDirty() || !keepsResults)) ||
++       (node->isDirty() || node->getChildCount() != 0)) ||
        layout->configVersion != node->getConfig()->getVersion() ||
        layout->lastOwnerDirection != ownerDirection;
  
-@@ -2227,9 +2245,9 @@ bool calculateLayoutInternal(
+@@ -2172,6 +2226,10 @@ bool calculateLayoutInternal(
+     layout->cachedLayout.computedHeight = -1;
+   }
+ 
++  if (needToVisitNode || layout->generationCount != generationCount) {
++    layout->currentMeasurements = 0;
++  }
++
+   CachedMeasurement* cachedResults = nullptr;
+ 
+   // Determine whether the results are already cached. We maintain a separate
+@@ -2182,6 +2240,8 @@ bool calculateLayoutInternal(
+   // dimensions. We handle nodes with measure functions specially here because
+   // they are the most expensive to measure, so it's worth avoiding redundant
+   // measurements if at all possible.
++  const bool seesThisPassOnly =
++      node->hasMeasureFunc() && !reusesAnyResult(node);
+   if (node->hasMeasureFunc()) {
+     const float marginAxisRow =
+         node->style().computeMarginForAxis(FlexDirection::Row, ownerWidth);
+@@ -2189,7 +2249,9 @@ bool calculateLayoutInternal(
+         node->style().computeMarginForAxis(FlexDirection::Column, ownerWidth);
+ 
+     // First, try to use the layout cache.
+-    if (canUseCachedMeasurement(
++    if ((!seesThisPassOnly ||
++         layout->positionedGeneration == generationCount) &&
++        canUseCachedMeasurement(
+             widthSizingMode,
+             availableWidth,
+             heightSizingMode,
+@@ -2206,7 +2268,10 @@ bool calculateLayoutInternal(
+       cachedResults = &layout->cachedLayout;
+     } else {
+       // Try to use the measurement cache.
+-      for (size_t i = 0; i < layout->nextCachedMeasurementsIndex; i++) {
++      const uint32_t visible = seesThisPassOnly
++          ? layout->currentMeasurements
++          : layout->nextCachedMeasurementsIndex;
++      for (size_t i = 0; i < visible; i++) {
+         if (canUseCachedMeasurement(
+                 widthSizingMode,
+                 availableWidth,
+@@ -2226,10 +2291,20 @@ bool calculateLayoutInternal(
+         }
        }
      }
++    if (cachedResults == nullptr && seesThisPassOnly) {
++      cachedResults = reuseEarlierResult(
++          *layout,
++          availableWidth,
++          availableHeight,
++          widthSizingMode,
++          heightSizingMode,
++          performLayout,
++          generationCount);
++    }
    } else if (performLayout) {
 -    if (yoga::inexactEquals(
 +    if (yoga::exactEquals(
@@ -197,7 +321,7 @@ index a10b221..a28e0a6 100644
              layout->cachedLayout.availableHeight, availableHeight) &&
          layout->cachedLayout.widthSizingMode == widthSizingMode &&
          layout->cachedLayout.heightSizingMode == heightSizingMode) {
-@@ -2237,9 +2255,9 @@ bool calculateLayoutInternal(
+@@ -2237,9 +2312,9 @@ bool calculateLayoutInternal(
      }
    } else {
      for (uint32_t i = 0; i < layout->nextCachedMeasurementsIndex; i++) {
@@ -209,7 +333,7 @@ index a10b221..a28e0a6 100644
                layout->cachedMeasurements[i].availableHeight, availableHeight) &&
            layout->cachedMeasurements[i].widthSizingMode == widthSizingMode &&
            layout->cachedMeasurements[i].heightSizingMode == heightSizingMode) {
-@@ -2275,6 +2293,9 @@ bool calculateLayoutInternal(
+@@ -2275,6 +2350,9 @@ bool calculateLayoutInternal(
  
      layout->lastOwnerDirection = ownerDirection;
      layout->configVersion = node->getConfig()->getVersion();
@@ -219,7 +343,31 @@ index a10b221..a28e0a6 100644
  
      if (cachedResults == nullptr) {
        layoutMarkerData.maxMeasureCache = std::max(
-@@ -2321,6 +2342,7 @@ bool calculateLayoutInternal(
+@@ -2283,7 +2361,9 @@ bool calculateLayoutInternal(
+ 
+       if (layout->nextCachedMeasurementsIndex ==
+           LayoutResults::MaxCachedMeasurements) {
+-        layout->nextCachedMeasurementsIndex = 0;
++        layout->nextCachedMeasurementsIndex = layout->currentMeasurements %
++            LayoutResults::MaxCachedMeasurements;
++        layout->currentMeasurements = layout->nextCachedMeasurementsIndex;
+       }
+ 
+       CachedMeasurement* newCacheEntry = nullptr;
+@@ -2295,6 +2375,12 @@ bool calculateLayoutInternal(
+         newCacheEntry =
+             &layout->cachedMeasurements[layout->nextCachedMeasurementsIndex];
+         layout->nextCachedMeasurementsIndex++;
++        if (seesThisPassOnly) {
++          CachedMeasurement& next =
++              layout->cachedMeasurements[layout->currentMeasurements++];
++          *newCacheEntry = next;
++          newCacheEntry = &next;
++        }
+       }
+ 
+       newCacheEntry->availableWidth = availableWidth;
+@@ -2321,6 +2407,7 @@ bool calculateLayoutInternal(
    }
  
    layout->generationCount = generationCount;
@@ -227,7 +375,7 @@ index a10b221..a28e0a6 100644
  
    LayoutType layoutType;
    if (performLayout) {
-@@ -2336,6 +2358,120 @@ bool calculateLayoutInternal(
+@@ -2336,6 +2423,118 @@ bool calculateLayoutInternal(
    return (needToVisitNode || cachedResults == nullptr);
  }
  
@@ -249,10 +397,9 @@ index a10b221..a28e0a6 100644
 +    LayoutData& layoutMarkerData,
 +    uint32_t depth,
 +    const uint32_t generationCount) {
-+  if (!dependsOnVisits(node)) {
++  if (node->getChildCount() == 0) {
 +    return calculateVisit(
 +        node,
-+        true,
 +        availableWidth,
 +        availableHeight,
 +        ownerDirection,
@@ -288,7 +435,6 @@ index a10b221..a28e0a6 100644
 +  const auto calculate = [&](Visit& next) {
 +    const bool isCalculated = calculateVisit(
 +        node,
-+        false,
 +        next.availableWidth,
 +        next.availableHeight,
 +        next.ownerDirection,
@@ -393,7 +539,7 @@ index 9c76280..fbbcc16 100644
 +
  } // namespace facebook::yoga
 diff --git a/yoga/node/LayoutResults.h b/yoga/node/LayoutResults.h
-index 9f0aeaf..6b3a8d3 100644
+index 9f0aeaf..d2bb727 100644
 --- a/yoga/node/LayoutResults.h
 +++ b/yoga/node/LayoutResults.h
 @@ -8,6 +8,7 @@
@@ -404,7 +550,7 @@ index 9f0aeaf..6b3a8d3 100644
  
  #include <yoga/debug/AssertFatal.h>
  #include <yoga/enums/Dimension.h>
-@@ -38,6 +39,19 @@ struct LayoutResults {
+@@ -38,6 +39,22 @@ struct LayoutResults {
  
    CachedMeasurement cachedLayout{};
  
@@ -421,9 +567,62 @@ index 9f0aeaf..6b3a8d3 100644
 +  float baseline = YGUndefined;
 +  uint32_t positionedGeneration = 0;
 +
++  // scx: how many of the cached measurements of a measured leaf are of this pass.
++  uint32_t currentMeasurements = 0;
++
    Direction direction() const {
      return direction_;
    }
+diff --git a/yoga/node/Node.cpp b/yoga/node/Node.cpp
+index cf36ab0..6443fca 100644
+--- a/yoga/node/Node.cpp
++++ b/yoga/node/Node.cpp
+@@ -33,6 +33,7 @@ Node::Node(Node&& node) noexcept
+       isReferenceBaseline_(node.isReferenceBaseline_),
+       isDirty_(node.isDirty_),
+       alwaysFormsContainingBlock_(node.alwaysFormsContainingBlock_),
++      hasFixedMeasure_(node.hasFixedMeasure_),
+       nodeType_(node.nodeType_),
+       context_(node.context_),
+       measureFunc_(node.measureFunc_),
+diff --git a/yoga/node/Node.h b/yoga/node/Node.h
+index d596c56..6942818 100644
+--- a/yoga/node/Node.h
++++ b/yoga/node/Node.h
+@@ -51,6 +51,10 @@ class YG_EXPORT Node : public ::YGNode {
+     return context_;
+   }
+ 
++  bool hasFixedMeasure() const {
++    return hasFixedMeasure_;
++  }
++
+   bool alwaysFormsContainingBlock() const {
+     return alwaysFormsContainingBlock_;
+   }
+@@ -202,6 +206,14 @@ class YG_EXPORT Node : public ::YGNode {
+     context_ = context;
+   }
+ 
++  // scx: a change drops the results of the kind the node was.
++  void setHasFixedMeasure(bool hasFixedMeasure) {
++    if (hasFixedMeasure_ != hasFixedMeasure) {
++      hasFixedMeasure_ = hasFixedMeasure;
++      markDirtyAndPropagate();
++    }
++  }
++
+   void setAlwaysFormsContainingBlock(bool alwaysFormsContainingBlock) {
+     alwaysFormsContainingBlock_ = alwaysFormsContainingBlock;
+   }
+@@ -310,6 +322,7 @@ class YG_EXPORT Node : public ::YGNode {
+   bool isReferenceBaseline_ : 1 = false;
+   bool isDirty_ : 1 = true;
+   bool alwaysFormsContainingBlock_ : 1 = false;
++  bool hasFixedMeasure_ : 1 = false;
+   NodeType nodeType_ : bitCount<NodeType>() = NodeType::Default;
+   void* context_ = nullptr;
+   YGMeasureFunc measureFunc_ = nullptr;
 diff --git a/yoga/numeric/Comparison.h b/yoga/numeric/Comparison.h
 index 0e23a83..ceca7bd 100644
 --- a/yoga/numeric/Comparison.h

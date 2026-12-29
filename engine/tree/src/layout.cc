@@ -272,6 +272,8 @@ Layout::Impl::Entry& Layout::Impl::entry(std::uint32_t index) {
     if (tree->node(index)->type == ElementType::kText) {
       YGNodeSetMeasureFunc(made->node.get(), &Impl::measure_text);
       YGNodeSetNodeType(made->node.get(), YGNodeTypeText);
+      // Text is one line, so `measure` gives one size. Text that wraps must not be marked.
+      YGNodeSetHasFixedMeasure(made->node.get(), true);
     }
 
     nth(entries, index) = std::move(made);
