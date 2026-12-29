@@ -1,4 +1,4 @@
-import { totalmem } from "node:os";
+import { constants, setPriority, totalmem } from "node:os";
 
 import { processLimit } from "../build/jobs.ts";
 import type { Environment } from "../build/msvc.ts";
@@ -46,9 +46,20 @@ function unseen(output: string, seen: Set<string>): string {
         .join("");
 }
 
+function lowerPriority(pid: number): void {
+  try {
+    setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    // It has already exited.
+  }
+}
+
 async function runFile(command: readonly string[], file: string, environment?: Environment): Promise<FileRun> {
   try {
     const child = Bun.spawn([...command, file], { stdout: "pipe", stderr: "pipe", env: environment });
+
+    if (Bun.env["CI"] !== "true") lowerPriority(child.pid);
+
     const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
     const ok = code === 0 && child.signalCode === null;
     // Exit 1 with findings is what clang-tidy does with them; anything else would not say which file it was.
