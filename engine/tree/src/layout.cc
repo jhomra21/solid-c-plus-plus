@@ -232,7 +232,11 @@ struct Layout::Impl {
   /** Reused by every measure call, so an unchanged text element allocates nothing. */
   std::string scratch;
 
-  Impl() { YGConfigSetPointScaleFactor(config.get(), 0.0F); }
+  Impl() {
+    YGConfigSetPointScaleFactor(config.get(), 0.0F);
+    // Without this Yoga keeps the flex basis it worked out in an earlier layout.
+    YGConfigSetExperimentalFeatureEnabled(config.get(), YGExperimentalFeatureWebFlexBasis, true);
+  }
 
   static YGSize measure_text(YGNodeConstRef node, float width, YGMeasureMode width_mode,
                              float height, YGMeasureMode height_mode);

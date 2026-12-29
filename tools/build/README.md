@@ -80,6 +80,7 @@ Carried today: `yoga`, with `yoga-exact-cache.patch` (D-67). The layout cache co
 3. Make the patch again for the new version, also when it still applies.
 4. Run `bun test tools/e2e/layout-exact.test.ts`, `bun run test:props`, and `edits-equal-fresh` with the nightly profile. They fail when the cache takes a small change as none.
 5. If Yoga compares exactly by itself, drop the patch and keep the tests.
+6. Read `engine/tree/src/visit_order.cc` against the new source. It makes Yoga work out again the nodes whose result depends on earlier visits, and knows from 3.2.1 which those are. Yoga's main branch has fixes near two of them (abc8ae8a for a flex basis, 6fff7953 for baselines). Both change the layout of new trees, and with them on 3.2.1 12 and 121 of a million random cases still differed.
 
 How carrying a patch can go wrong, and the check for each. Written before the code (D-18). The name in brackets is the title of the case that proves the row, in `deps-patch.test.ts` unless the row says otherwise.
 
@@ -110,13 +111,13 @@ The rule: after any edits the layout is bit for bit that of a fresh tree with th
 | # | How it can go wrong | Check |
 | --- | --- | --- |
 | E1 | A flex basis worked out in an earlier layout is kept, for example the 0 that a parent of definite height gives its only flexible child. 581 cases. [basis-of-earlier-layout] | Pin `stale-flex-basis.ts` of `edits-equal-fresh`. |
-| E2 | A flex basis is worked out in this layout, but the container's measurement comes from the cache, so the basis that measurement gives the child in a fresh tree is missing when the container is laid out. 41 of the 581. [basis-of-skipped-measure] | Pin `flex-basis-after-cached-measure.ts`. |
+| E2 | A flex basis is worked out in this layout, but the container's measurement comes from the cache, so the basis that measurement gives the child in a fresh tree is missing when the container is laid out. The unchanged code hides this behind E1: it is what is left, 41 cases, once Yoga stops keeping old bases (`WebFlexBasis`). [basis-of-skipped-measure] | Pin `flex-basis-after-cached-measure.ts`. |
 | E3 | A row measured before it is laid out reads baselines from positions and sizes below its items, which are those of an earlier layout. 295 cases. [baseline-of-earlier-layout] | Pin `baseline-of-earlier-layout.ts`. |
 | E4 | A text whose maximum is below its minimum has no single size: Yoga gives the maximum or the minimum, depending on which measurement the cache holds. 3 cases. [text-max-below-min] | Pin `text-max-below-min.ts`. |
 | E5 | A node is visited again and its parents are not, so the parent answers from a cache that was right for another order of visits. [resize-and-relink] | The random edits also run with resizes, and with and without linking children again. |
 | E6 | The fix changes a fresh layout. [fresh-unchanged] | Goldens, tree dumps and fuzz hashes stay as they are, and the fresh layouts of a million random trees are bit-identical before and after. |
 | E7 | The fix lays out more than it has to, so ordinary trees get slower. [layout-cost] | Release builds before and after: edits on about 6,500 nodes, a first layout, and the stress scene. |
-| E8 | A pin passes without its fix, so it proves nothing. [pin-can-fail] | Each pin is run with its fix taken out, and fails. |
+| E8 | A pin passes without its fix, so it proves nothing. [pin-can-fail] | Each pin is run with its fix taken out, and fails. The pin of E2 fails with `WebFlexBasis` alone. |
 ### Pins added in M1
 
 | Entry | Version | What it is |
