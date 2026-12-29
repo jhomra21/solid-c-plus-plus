@@ -103,6 +103,20 @@ How carrying a patch can go wrong, and the check for each. Written before the co
 | P16 | One preset gets the patch and another does not. [layout-is-exact] in `tools/e2e/layout-exact.test.ts` | Every preset reads the same lock entry. The behaviour the patch gives is tested on the native build and on the WebAssembly module, and on macOS by its scheduled run. |
 | P17 | The patch applies after an upgrade but no longer does its job, because the new version compares in a new place. [layout-is-exact] | The same test checks what the patch is for, not its text. |
 
+#### An edited tree against a fresh one, the cases left after D-67
+
+The rule: after any edits the layout is bit for bit that of a fresh tree with the same styles. Yoga visits a node several times in one layout (measured, then laid out), and a later visit can read what an earlier one left on the node or below it. In a fresh tree that is what this layout left. In an edited tree it can be what an earlier layout left. Written before the code (D-18). Counts are cases that differ in one million random ones, before the fix, where each edited node links its children again, as `engine/tree` does.
+
+| # | How it can go wrong | Check |
+| --- | --- | --- |
+| E1 | A flex basis worked out in an earlier layout is kept, for example the 0 that a parent of definite height gives its only flexible child. 581 cases. [basis-of-earlier-layout] | Pin `stale-flex-basis.ts` of `edits-equal-fresh`. |
+| E2 | A flex basis is worked out in this layout, but the container's measurement comes from the cache, so the basis that measurement gives the child in a fresh tree is missing when the container is laid out. 41 of the 581. [basis-of-skipped-measure] | Pin `flex-basis-after-cached-measure.ts`. |
+| E3 | A row measured before it is laid out reads baselines from positions and sizes below its items, which are those of an earlier layout. 295 cases. [baseline-of-earlier-layout] | Pin `baseline-of-earlier-layout.ts`. |
+| E4 | A text whose maximum is below its minimum has no single size: Yoga gives the maximum or the minimum, depending on which measurement the cache holds. 3 cases. [text-max-below-min] | Pin `text-max-below-min.ts`. |
+| E5 | A node is visited again and its parents are not, so the parent answers from a cache that was right for another order of visits. [resize-and-relink] | The random edits also run with resizes, and with and without linking children again. |
+| E6 | The fix changes a fresh layout. [fresh-unchanged] | Goldens, tree dumps and fuzz hashes stay as they are, and the fresh layouts of a million random trees are bit-identical before and after. |
+| E7 | The fix lays out more than it has to, so ordinary trees get slower. [layout-cost] | Release builds before and after: edits on about 6,500 nodes, a first layout, and the stress scene. |
+| E8 | A pin passes without its fix, so it proves nothing. [pin-can-fail] | Each pin is run with its fix taken out, and fails. |
 ### Pins added in M1
 
 | Entry | Version | What it is |
