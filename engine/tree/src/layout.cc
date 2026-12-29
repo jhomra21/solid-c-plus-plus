@@ -12,6 +12,7 @@
 #include "scx/core/nth.h"
 #include "scx/core/planted.h"
 #include "scx/tree/schema_info.h"
+#include "visit_order.h"
 
 namespace scx::tree {
 
@@ -223,10 +224,16 @@ struct Layout::Impl {
     std::uint32_t index = 0;
     std::unique_ptr<YGNode, YogaNodeDeleter> node;
     TextCache cache;
+    /** Whether the slot is in `visit_dependent`. */
+    bool is_listed = false;
+    /** Kept for `forget_visits`. */
+    bool basis_varied = false;
   };
 
   std::unique_ptr<YGConfig, YogaConfigDeleter> config{YGConfigNew()};
   std::vector<std::unique_ptr<Entry>> entries;
+  /** The slots whose style may make Yoga read what an earlier layout left (visit_order.h). */
+  std::vector<std::uint32_t> visit_dependent;
   const Tree* tree = nullptr;
   text::FontEngine* font = nullptr;
   /** Reused by every measure call, so an unchanged text element allocates nothing. */
@@ -245,6 +252,7 @@ struct Layout::Impl {
   YGSize measure(Entry& target);
   void sync_styles(const std::vector<std::uint32_t>& targets);
   void sync_children(std::uint32_t index);
+  void forget_earlier_visits();
   void write_back(Tree& target, std::uint32_t index);
 };
 
@@ -313,9 +321,14 @@ YGSize Layout::Impl::measure(Entry& target) {
 
 void Layout::Impl::sync_styles(const std::vector<std::uint32_t>& targets) {
   for (const std::uint32_t index : targets) {
-    const Entry& target = entry(index);
+    Entry& target = entry(index);
 
     apply_style(target.node.get(), tree->node(index)->props);
+
+    if (!target.is_listed && may_depend_on_visits(target.node.get())) {
+      visit_dependent.push_back(index);
+      target.is_listed = true;
+    }
 
     if (tree->node(index)->type == ElementType::kText) YGNodeMarkDirty(target.node.get());
   }
@@ -335,6 +348,28 @@ void Layout::Impl::sync_children(std::uint32_t index) {
 
     if (YGNodeRef previous = YGNodeGetParent(moved)) YGNodeRemoveChild(previous, moved);
     YGNodeInsertChild(parent_node, moved, position++);
+  }
+}
+
+void Layout::Impl::forget_earlier_visits() {
+  for (const std::uint32_t index : visit_dependent) {
+    if (Entry* listed = nth(entries, index).get(); listed != nullptr) listed->is_listed = false;
+  }
+
+  // A slot is listed twice when its node was destroyed and the slot given to a new one.
+  std::erase_if(visit_dependent, [this](std::uint32_t index) {
+    Entry* listed = nth(entries, index).get();
+
+    if (listed == nullptr || listed->is_listed) return true;
+    listed->is_listed = may_depend_on_visits(listed->node.get());
+
+    return !listed->is_listed;
+  });
+
+  for (const std::uint32_t index : visit_dependent) {
+    Entry& listed = *nth(entries, index);
+
+    forget_visits(listed.node.get(), listed.basis_varied);
   }
 }
 
@@ -428,6 +463,7 @@ void Layout::compute(Tree& tree, text::FontEngine& font, float width, float heig
   impl.sync_styles(targets);
 
   for (const std::uint32_t index : targets) impl.sync_children(index);
+  impl.forget_earlier_visits();
   YGNodeRef root = impl.entry(Tree::root_index()).node.get();
 
   YGNodeStyleSetWidth(root, width);

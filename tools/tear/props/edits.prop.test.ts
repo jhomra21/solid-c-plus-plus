@@ -31,6 +31,7 @@ import type { Edited } from "../hosts/observe.ts";
 
 import type { AppSpec } from "../gen/spec.ts";
 import { DESTROYED_CHILD_KEEPS_SIZE } from "../pins/destroyed-child-keeps-size.ts";
+import { FLEX_BASIS_AFTER_CACHED_MEASURE } from "../pins/flex-basis-after-cached-measure.ts";
 import { SIZE_WITHIN_YOGA_TOLERANCE } from "../pins/size-within-yoga-tolerance.ts";
 import { STALE_FLEX_BASIS } from "../pins/stale-flex-basis.ts";
 import { assertShares, failure, ONE_NODE, over, SEED, tallyOf, TIMEOUT_MS } from "./support.ts";
@@ -61,7 +62,7 @@ function fail(rule: string, spec: AppSpec, side: Edited, what: string): never {
 }
 
 function editedApps(check: (spec: AppSpec) => Promise<void>) {
-  return over(editedAppGen(SCHEMA_TABLES), TALLY, check, () => [], ONE_NODE, [DESTROYED_CHILD_KEEPS_SIZE, SIZE_WITHIN_YOGA_TOLERANCE, STALE_FLEX_BASIS]);
+  return over(editedAppGen(SCHEMA_TABLES), TALLY, check, () => [], ONE_NODE, [DESTROYED_CHILD_KEEPS_SIZE, SIZE_WITHIN_YOGA_TOLERANCE, STALE_FLEX_BASIS, FLEX_BASIS_AFTER_CACHED_MEASURE]);
 }
 
 propTest(
