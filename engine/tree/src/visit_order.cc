@@ -57,6 +57,14 @@ bool can_basis_vary(YGNodeRef node) {
   return has_flex_basis(node) && (is_in_open_box(node) || is_only_flexible_child(node));
 }
 
+/** Yoga gives such a node its maximum or its minimum, depending on the size it is asked about, so
+ * its cache can answer with the other one. An unset limit is NaN, and compares false. */
+bool has_max_below_min(YGNodeConstRef node) {
+  return YGNodeHasMeasureFunc(node) &&
+         (YGNodeStyleGetMaxWidth(node).value < YGNodeStyleGetMinWidth(node).value ||
+          YGNodeStyleGetMaxHeight(node).value < YGNodeStyleGetMinHeight(node).value);
+}
+
 bool is_row(YGNodeConstRef node) {
   const YGFlexDirection direction = YGNodeStyleGetFlexDirection(node);
 
@@ -145,7 +153,8 @@ void clear_baselines(YGNodeRef row) {
 }  // namespace
 
 bool may_depend_on_visits(YGNodeConstRef node) {
-  return has_flex_basis(node) || YGNodeStyleGetAlignItems(node) == YGAlignBaseline ||
+  return has_flex_basis(node) || has_max_below_min(node) ||
+         YGNodeStyleGetAlignItems(node) == YGAlignBaseline ||
          YGNodeStyleGetAlignSelf(node) == YGAlignBaseline;
 }
 
@@ -153,7 +162,7 @@ void forget_visits(YGNodeRef node, bool& basis_varied) {
   const bool varies = can_basis_vary(node);
 
   // The caches above the node also hold what the layout before this one made of its basis.
-  if (varies || basis_varied) mark_changed(node);
+  if (varies || basis_varied || has_max_below_min(node)) mark_changed(node);
   basis_varied = varies;
 
   if (is_row(node) && YGNodeStyleGetAlignItems(node) == YGAlignBaseline) clear_baselines(node);

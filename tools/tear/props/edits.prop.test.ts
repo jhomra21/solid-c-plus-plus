@@ -35,6 +35,7 @@ import { DESTROYED_CHILD_KEEPS_SIZE } from "../pins/destroyed-child-keeps-size.t
 import { FLEX_BASIS_AFTER_CACHED_MEASURE } from "../pins/flex-basis-after-cached-measure.ts";
 import { SIZE_WITHIN_YOGA_TOLERANCE } from "../pins/size-within-yoga-tolerance.ts";
 import { STALE_FLEX_BASIS } from "../pins/stale-flex-basis.ts";
+import { TEXT_MAX_BELOW_MIN } from "../pins/text-max-below-min.ts";
 import { assertShares, failure, ONE_NODE, over, SEED, tallyOf, TIMEOUT_MS } from "./support.ts";
 
 /** The edit rules run 40 apps a commit: each is run on every side twice (edited, and fresh), so a case costs about a native start per side. */
@@ -63,7 +64,7 @@ function fail(rule: string, spec: AppSpec, side: Edited, what: string): never {
 }
 
 function editedApps(check: (spec: AppSpec) => Promise<void>) {
-  return over(editedAppGen(SCHEMA_TABLES), TALLY, check, () => [], ONE_NODE, [DESTROYED_CHILD_KEEPS_SIZE, SIZE_WITHIN_YOGA_TOLERANCE, STALE_FLEX_BASIS, FLEX_BASIS_AFTER_CACHED_MEASURE, BASELINE_OF_EARLIER_LAYOUT]);
+  return over(editedAppGen(SCHEMA_TABLES), TALLY, check, () => [], ONE_NODE, [DESTROYED_CHILD_KEEPS_SIZE, SIZE_WITHIN_YOGA_TOLERANCE, STALE_FLEX_BASIS, FLEX_BASIS_AFTER_CACHED_MEASURE, BASELINE_OF_EARLIER_LAYOUT, TEXT_MAX_BELOW_MIN]);
 }
 
 propTest(
