@@ -28,6 +28,30 @@ The runner is `tools/lint/run.ts`.
 
 The files are the output of `git ls-files -co --exclude-standard` with the extensions `.h .hh .hpp .hxx .c .cc .cpp .cxx .mm .m`. Paths under `node_modules/`, `build/`, `third_party/`, `tools/oxlint/anti-slop/` and `tools/lint/anti-slop-cpp/fixtures/` are skipped. With no C++ files the C++ steps pass and print "no C++ files". anti-slop-cpp skips `.m` and `.mm`; the two LLVM tools do not.
 
+## Linting what changed (D-70)
+
+`bun run lint:changed` is the lint before a commit. Before a merge to master, the full `bun run lint` must have passed in CI on exactly that commit.
+
+"Changed" is every file that differs from the merge base of `HEAD` and `origin/master`, plus staged, unstaged and untracked files. clang-tidy (and clang-tidy (wasm)) checks the changed C++ files and every C++ file that includes a changed file, directly or through others. Oxlint, anti-slop-cpp, clang-format and build-flags take seconds and check everything. clang-tidy checks everything when something changed that can alter the result for any file.
+
+The includes are read from the `#include` lines of the repository's own files, not from ninja's recorded dependencies: ninja knows only what the last build compiled, so it has nothing for a new file or another platform's file, and goes stale.
+
+Ways this can fail, listed before it was written (D-18). `tools/lint/changed.test.ts` has a case for each name in brackets.
+
+1. **A file that includes a changed header is not checked.** Every `#include` line counts, whatever `#if` is around it. [includer]
+2. **A header two levels down** changes and the file at the top is not checked, or two headers that include each other loop for ever. [levels]
+3. **An include could mean more than one file**, or is written with `..`, or in other letter case than the file (Windows and macOS accept that). Every file whose path ends the way the include says counts. [candidates]
+4. **An include through a macro** names no file. A file that has one is checked when any header changes. [macro]
+5. **An included file is not a header** by its name (`.inc`). It is followed like any other. [other-extension]
+6. **A header is deleted**, so no file on disk matches its includers' lines. The old path still counts. [deleted]
+7. **A header is renamed**, and the files that include the old name are not checked. A rename is a deletion and a new file. [renamed]
+8. **A new file is not in git yet.** Untracked files count. [untracked]
+9. **A change is only staged**, or staged and then undone in the working tree. Both count. [staged]
+10. **A generated header changes.** The headers generated from `schema/` are checked in, so they count like any header, and a change to the schema or its generator checks everything. [generated]
+11. **There is no merge base** (no `origin/master`, or a shallow clone), and nothing is checked. The command fails. [no-base]
+12. **The configuration changes** and old findings stay hidden: a `.clang-tidy`, `.clang-format`, `tools/lint/`, `tools/build/`, a `CMakeLists.txt` or `*.cmake`, `cmake/`, `CMakePresets.json`, `deps.lock.json`, `third_party/`, `schema/` or `tools/schema/` checks everything and says which file caused it. Markdown does not. [config]
+13. **No C++ file is affected**, and the step fails for lack of a compile database, or says nothing. It says so and passes. [nothing]
+
 ## Performance rules (D-58)
 
 D-58 accepted nine performance rules. A, F and I are about how a number is measured and are checked in review or by the stress-daw E2E. B, C, D, E, G and H are enforced here. Rules B, D, E, G and H are anti-slop-cpp rules (their details are in the [anti-slop-cpp README](anti-slop-cpp/README.md#the-d-58-performance-rules)); C is its own step. All of them run in `bun run lint` and `bun run lint:cpp`, and fail it.
