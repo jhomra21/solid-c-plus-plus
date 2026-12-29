@@ -46,5 +46,5 @@ How earlier milestones were run, which worked:
 
 - **Flaky macOS CI timers:** `tools/e2e/timers.test.ts` rows `[timer-wakes-loop]` and `[idle-no-js]` failed on GitHub's macOS runner three times during M6, then passed. They pass every time on the local Mac. The cause is unknown; it looks specific to the runner.
 - **Ctrl+C exit code:** `scx dev` exits with 143 on SIGINT, not 130. It is cosmetic; the host still exits.
-- **PresentMon:** it needs a reboot of the Windows PC by the owner.
+- **PresentMon:** works again on the Windows PC (checked 2026-12-29, after the restart of 2026-12-21).
 - **Deferred:** the items deferred from D-60 are listed in its "Carried forward" line.
