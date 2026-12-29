@@ -66,7 +66,7 @@ When a download succeeds, the configure log says which URL the file came from: `
 
 An entry of `deps.lock.json` may name one patch: `"patch": "third_party/patches/<name>.patch"`, a path from the folder of the lock file. `scx_dependency` unpacks the verified archive into `build/<preset>/_deps/scx_<name>-patched-<archive hash>-<patch hash>/`, applies the patch there with `git apply`, and gives that folder to the build. Every preset does this, because all of them read the same entry. A patched dependency needs git at configure time; the others do not.
 
-Carried today: `yoga`, with `yoga-exact-cache.patch` (D-67). The layout cache compares sizes exactly, so a tree laid out after an edit equals the same tree laid out fresh.
+Carried today: `yoga`, with `yoga-exact-cache.patch` (D-67), so that a tree laid out after an edit equals the same tree laid out fresh. The layout cache compares sizes exactly. And a node is answered from an earlier layout only while it is asked the same things in the same order as then: each node keeps the visits of its last layout (at most 256), and at the first other visit it is calculated again from nothing.
 
 - **Add a patch.** Unpack the archive, run `git init` and commit everything in the unpacked folder, make the change, and write `git diff > <name>.patch`. In PowerShell 7 or `cmd` check that the file has LF line endings. Above the first `diff --git` line, say which version it is for, what it changes and why, and that the source is a modified copy under its own license: the patch file is where this repository says so. Put it in `third_party/patches/`, name it in the entry, and record the decision in `docs/decisions.md`. A test has to show what goes wrong without it.
 - **Change a patch.** Edit the file. The next `bun run build` configures again and builds from a new folder. Old patched folders stay in `_deps` until you delete the build folder; nothing reads them.
@@ -80,7 +80,7 @@ Carried today: `yoga`, with `yoga-exact-cache.patch` (D-67). The layout cache co
 3. Make the patch again for the new version, also when it still applies.
 4. Run `bun test tools/e2e/layout-exact.test.ts`, `bun run test:props`, and `edits-equal-fresh` with the nightly profile. They fail when the cache takes a small change as none.
 5. If Yoga compares exactly by itself, drop the patch and keep the tests.
-6. Read `engine/tree/src/visit_order.cc` against the new source. It makes Yoga work out again the nodes whose result depends on earlier visits, and knows from 3.2.1 which those are. Yoga's main branch has fixes near two of them (abc8ae8a for a flex basis, 6fff7953 for baselines). Both change the layout of new trees, and with them on 3.2.1 12 and 121 of a million random cases still differed.
+6. Read `calculateLayoutInternal` and `calculateBaseline` in the patch against the new source. What a parent reads from a child after a visit must be part of the `Visit` that is kept: in 3.2.1 that is the measured size and the baseline. `dependsOnVisits` names the leaves that keep their own cache, because their answer does not depend on earlier visits. A node with `position: static` or `display: contents` would let a node read more than its own children; `engine/tree` sets neither. Yoga's main branch has fixes near this (abc8ae8a for a flex basis, 6fff7953 for baselines). Both change the layout of new trees, and with them on 3.2.1 12 and 121 of a million random cases still differed.
 
 How carrying a patch can go wrong, and the check for each. Written before the code (D-18). The name in brackets is the title of the case that proves the row, in `deps-patch.test.ts` unless the row says otherwise.
 
@@ -116,8 +116,9 @@ The rule: after any edits the layout is bit for bit that of a fresh tree with th
 | E4 | A text whose maximum is below its minimum has no single size: Yoga gives the maximum or the minimum, depending on which measurement the cache holds. 3 cases. [text-max-below-min] | Pin `text-max-below-min.ts`. |
 | E5 | A node is visited again and its parents are not, so the parent answers from a cache that was right for another order of visits. [resize-and-relink] | The random edits also run with resizes, and with and without linking children again. |
 | E6 | The fix changes a fresh layout. [fresh-unchanged] | Goldens, tree dumps and fuzz hashes stay as they are, and the fresh layouts of a million random trees are bit-identical before and after. |
-| E7 | The fix lays out more than it has to, so ordinary trees get slower. [layout-cost] | Release builds before and after: edits on about 6,500 nodes, a first layout, and the stress scene. |
-| E8 | A pin passes without its fix, so it proves nothing. [pin-can-fail] | Each pin is run with its fix taken out, and fails. The pin of E2 fails with `WebFlexBasis` alone. |
+| E7 | The fix lays out more than it has to, or keeps too much, so trees get slower. [layout-cost] | Release builds before and after: edits on about 6,500 nodes with and without flex bases and baseline rows, 3,000 siblings, ten levels of nesting, a first layout, and the stress scene. |
+| E8 | A pin passes without its fix, so it proves nothing. [pin-can-fail] | Each pin is run with its fix taken out, and fails: E1 without `WebFlexBasis` (`engine/tree/src/layout.cc`), E2 to E4 with `WebFlexBasis` and a patch that only compares exactly. |
+| E9 | The visits a node keeps grow without a limit: in deep nesting Yoga visits a node exponentially often. [visits-are-limited] | `LayoutResults::MaxVisits`. A node with that many is calculated in each layout. The random edits also run with a limit of 3. |
 
 ### Pins added in M1
 

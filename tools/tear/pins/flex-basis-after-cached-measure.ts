@@ -4,7 +4,7 @@ import type { AppSpec } from "../gen/spec.ts";
  * Pin of a bug random edits found (failure E2 in tools/build/README.md): a parent measured with no height gives its child the
  * content size, 0, as flex basis, and keeps it when it is laid out. With Yoga's WebFlexBasis alone, which the fix of
  * stale-flex-basis.ts turns on, the edit of the margin takes that measurement from the cache and the child gets its own basis, 112.
- * The fix is engine/tree/src/visit_order.cc. It is an .example of edits-equal-fresh.
+ * The fix is the visits a node keeps, in third_party/patches/yoga-exact-cache.patch. It is an .example of edits-equal-fresh.
  */
 export const FLEX_BASIS_AFTER_CACHED_MEASURE: AppSpec = {
   nodes: [
