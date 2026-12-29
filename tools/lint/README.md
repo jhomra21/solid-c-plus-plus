@@ -103,6 +103,7 @@ Ways the pool can fail, listed before it was written (D-18):
 9. **The findings change, or bury each other.** A header has no compile command, and clang-tidy picks one for each file by itself, so batching does not change it. But a process for each file reports a header's finding once for every file that includes the header (147 times for one in `geometry.h`), so a finding that was already printed, the same text with its notes, is not printed again. Every file that reports it still fails, and a file that fails for any other reason than printed findings says so by name. Output is in the order of the file list, so two runs print the same text.
 10. **A terminal loses color**, because the output is a pipe now.
 11. **The pool takes the whole machine**, which other work also runs on (D-69). On a developer machine it starts at most 8 processes and no more than half of the logical cores. CI uses every core.
+12. **The pool makes a developer machine sluggish** while it is used for something else. There its processes run below normal priority, so other programs go first; CI keeps normal priority. A process that has already exited when its priority is set must not fail the step.
 
 ## Environment variables
 
