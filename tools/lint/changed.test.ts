@@ -1,14 +1,16 @@
 /**
  * One case for each name in the failure list of `bun run lint:changed` (README.md, "Linting what changed"). The include rules run
- * on made-up files; what git reports runs on a clone of this repository, whose origin/master is set to its own HEAD.
+ * on made-up files; what git reports runs on a clone of this repository, whose origin/master is set to its own HEAD. The clone is
+ * outside the repository, or `bun test tools/lint` would run the test files inside it too.
  */
-import { beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { affectedFiles, changedSelection } from "./changed.ts";
 
-const CLONE = join("artifacts", "lint-changed", "repo");
+const CLONE = mkdtempSync(join(tmpdir(), "scx-lint-changed-"));
 const HEADER = "engine/core/include/scx/core/geometry.h";
 
 function affected(files: Readonly<Record<string, string>>, changed: readonly string[]): string[] {
@@ -72,16 +74,14 @@ describe("the include rules", () => {
 
 describe("what git reports", () => {
   beforeAll(async () => {
-    if (!existsSync(CLONE)) {
-      const child = Bun.spawn(["git", "clone", "-q", ".", CLONE], { stdout: "inherit", stderr: "inherit" });
+    const child = Bun.spawn(["git", "clone", "-q", ".", CLONE], { stdout: "inherit", stderr: "inherit" });
 
-      if ((await child.exited) !== 0) throw new Error("git clone failed");
-    } else {
-      await git("fetch", "-q", "origin", "HEAD");
-      await git("reset", "-q", "--hard", "FETCH_HEAD");
-    }
-
+    if ((await child.exited) !== 0) throw new Error("git clone failed");
     await clean();
+  });
+
+  afterAll(() => {
+    rmSync(CLONE, { recursive: true, force: true });
   });
 
   test("[nothing] with no change, no file is selected", async () => {
