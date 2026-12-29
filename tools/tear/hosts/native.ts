@@ -18,7 +18,7 @@ import type { AppSpec } from "../gen/spec.ts";
  * listed and killed by process id as tools/e2e/dev-harness.ts does.
  *
  * Ways it can fail, each with its own message: the binary is not built (names the preset and `bun run build`); a step takes longer
- * than the limit (the child is killed and the error names the step); the child ends early or prints a line that is not JSON.
+ * than the limit (the child is killed and the error names the engine and the step); the child ends early or prints a line that is not JSON.
  */
 
 const STEP_LIMIT_MS = 30_000;
@@ -210,7 +210,7 @@ class Child implements NativeHost {
 
       const chunk = await this.chunks.next();
 
-      if (chunk.done) throw new Error(`scx-app ended (code ${this.process.exitCode}) while a step was waiting: ${this.stderr.slice(0, 2000)}`);
+      if (chunk.done) throw new Error(`scx-app (${this.backend.name}) ended (code ${this.process.exitCode}) while a step was waiting: ${this.stderr.slice(0, 2000)}`);
       this.buffered += this.decoder.decode(chunk.value, { stream: true });
     }
   }
@@ -238,7 +238,7 @@ class Child implements NativeHost {
     const limit = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         this.process.kill();
-        reject(new Error(`scx-app --drive did not answer ${at} in ${STEP_LIMIT_MS} ms; the child was killed`));
+        reject(new Error(`scx-app --drive (${this.backend.name}) did not answer ${at} in ${STEP_LIMIT_MS} ms; the child was killed`));
       }, STEP_LIMIT_MS);
     });
 
@@ -247,7 +247,7 @@ class Child implements NativeHost {
       void this.process.stdin.flush();
       const reply = await Promise.race([this.reply(), limit]);
 
-      if (reply.type === "error" && !tolerant) throw new Error(`scx-app --drive refused ${at}: ${reply.message ?? ""}`);
+      if (reply.type === "error" && !tolerant) throw new Error(`scx-app --drive (${this.backend.name}) refused ${at}: ${reply.message ?? ""}`);
 
       return reply;
     } finally {

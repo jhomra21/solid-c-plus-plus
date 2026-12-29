@@ -114,7 +114,20 @@ const cases = {
   utf8Strings() {
     const writer = new OpWriter(host());
     const view = writer.allocateId();
-    const texts = ["héllo wörld", "日本語", "😀 emoji", "lone \ud800 surrogate", ""];
+
+    const texts = [
+      "héllo wörld",
+      "日本語",
+      "😀 emoji",
+      "lone \ud800 surrogate",
+      "",
+      "\u007f\u0080\u07ff\u0800\uffff",
+      "\u{10000}\u{10ffff}",
+      "\udc00 low first \ud800\ud800\udc00 high last \ud800",
+      "nul\u0000kept",
+      "after",
+    ];
+
     const ids = texts.map(() => writer.allocateId());
 
     writer.create(view, ElementType.text);

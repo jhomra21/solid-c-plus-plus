@@ -96,7 +96,18 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("soli
       const texts = flatten(loadTree(backend, "utf8-strings")).filter((node) => node.type === "text_node").map((node) => node.text);
 
       expect(applies(run)[0]).toMatchObject({ ok: true, status: "applied" });
-      expect(texts).toEqual(["héllo wörld", "日本語", "😀 emoji", "lone \ufffd surrogate", ""]);
+      expect(texts).toEqual([
+        "héllo wörld",
+        "日本語",
+        "😀 emoji",
+        "lone \ufffd surrogate",
+        "",
+        "\u007f\u0080\u07ff\u0800\uffff",
+        "\u{10000}\u{10ffff}",
+        "\ufffd low first \ufffd\u{10000} high last \ufffd",
+        "nul\u0000kept",
+        "after",
+      ]);
     }, TIMEOUT_MS);
 
     test("[chunk-flush] 100000 ops across several flushed chunks all arrive, with one batch", async () => {
