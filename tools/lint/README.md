@@ -109,6 +109,7 @@ Failure modes, and what the step does about each:
 6. **The step passes without checking.** It never passes quietly. If the database is missing and not requested, the step prints `skipped` (above). A WebAssembly source with no entry in the database is a failure that names the file, because clang-tidy would otherwise pick a command from a different file.
 7. **The sysroot is missing.** If `build/emsdk` is not installed, the step fails and names `bun run configure wasm-release`. The sysroot is created by the first emcc run, so a configure alone is not enough. Run `bun run build wasm-release` first.
 8. **The LLVM tool is the wrong version or missing.** The step uses `requireLlvmTool`, which fails for any major version other than 23 and prints the install hint (`SCX_LLVM_BIN` applies here too).
+
 ## clang-tidy in parallel
 
 clang-tidy reads its files one after the other on one core and has no jobs flag, so both clang-tidy steps run a pool of processes, one file each (D-68). The step ends with `checked N of M files, J at a time` and fails unless N is M.

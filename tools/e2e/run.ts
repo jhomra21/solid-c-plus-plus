@@ -17,6 +17,8 @@
  *     it is listed below, with the reason.
  *  8. The parallel group takes the whole of a developer machine, which other work also runs on (D-69) -> it takes the job limit of
  *     tools/build/jobs.ts and runs below normal priority there. The files run one at a time keep normal priority, as they measure time.
+ *  9. A name filter (-t) matches tests of one group only, and bun fails the other for matching none -> a filtered run is one group,
+ *     one file at a time, which fails only when no file has a match.
  */
 import { join } from "node:path";
 
@@ -45,6 +47,8 @@ const ALONE = {
   "timers.test.ts": "times timers, measures idle CPU and counts wake-ups",
   "wasm.test.ts": "times frames in a browser and builds the web site",
 } satisfies Readonly<Record<string, string>>;
+
+const NAME_FILTER = /^(-t|--test-name-pattern)(=|$)/u;
 
 type Groups = { readonly together: readonly string[]; readonly alone: readonly string[] };
 
@@ -75,7 +79,10 @@ async function passes(title: string, files: readonly string[], flags: readonly s
 
 async function main(flags: readonly string[]): Promise<number> {
   const found = await Array.fromAsync(new Bun.Glob(TEST_FILES).scan({ cwd: DIRECTORY }));
-  const { together, alone } = groupsOf(found.map((name) => name.replaceAll("\\", "/")).sort());
+  const files = found.map((name) => name.replaceAll("\\", "/")).sort();
+  const { together, alone } = groupsOf(files);
+
+  if (flags.some((flag) => NAME_FILTER.test(flag))) return (await passes("filtered, one at a time", files, flags)) ? 0 : 1;
   const first = await passes("in parallel", together, [`--parallel=${jobLimit()}`, ...flags], true);
   const second = await passes("one at a time", alone, flags);
 
