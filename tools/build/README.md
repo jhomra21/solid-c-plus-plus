@@ -25,6 +25,19 @@ The default preset is `win-debug` on Windows and `mac-debug` on macOS. Presets: 
 
 On Windows the wrapper finds Visual Studio with `vswhere`, runs `vcvars64.bat` once and gives that environment to CMake, Ninja and clang-tidy (`msvc.ts`). It needs CMake 4.4 or newer: it tries `SCX_CMAKE`, then `PATH`, then `C:\Program Files\CMake\bin\cmake.exe`, and takes the first that is new enough. Visual Studio's bundled CMake is older and is skipped.
 
+## How much of the machine the tools take (D-69)
+
+Ways the job limit can fail, listed before it was written (D-18):
+
+1. **A command takes the whole machine**, which other work also runs on. Every command that starts many processes takes the same limit: `bun run build` for every preset, the build of `test:asan`, both clang-tidy steps and the parallel E2E group. On a developer machine it is at most 8 and at most half of the logical cores.
+2. **One job starts threads of its own**, so 8 jobs use far more than 8 cores. `emcc` and `wasm-opt` get the same limit.
+3. **The processes use up the memory.** There is at most one for each GiB.
+4. **CI gets the developer limit** and takes longer. With `CI=true` it uses every core.
+5. **A bad `SCX_JOBS` is ignored**, or `0` runs nothing and passes. Anything but a whole number above 0 is an error. Empty means unset.
+6. **Low priority breaks a command or a measurement.** A process that has already exited when its priority is set is not an error, and the E2E files that measure time keep normal priority.
+
+The number is `jobLimit()` in `jobs.ts`. On a developer machine it is at most 8 and at most half of the logical cores; with `CI=true` it is every core; in both it is at most one for each GiB of memory. `SCX_JOBS=<n>` overrides it for all of the commands above, for example `SCX_JOBS=4` while the machine is in use. Their processes run below normal priority on a developer machine. The limit is for one command: run one heavy command (build, lint, tests) at a time. `bun run build` passes `--parallel` to `cmake`, so `CMAKE_BUILD_PARALLEL_LEVEL` has no effect on it.
+
 ## Benchmarks
 
 `bun run bench` and `bun run bench:compare` measure an executable against Rune (D-38): see [tools/bench/README.md](../bench/README.md).

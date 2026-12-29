@@ -15,12 +15,12 @@
  *  6. Two files write the same path and one deletes or overwrites what the other is reading -> each file writes into its own folder.
  *  7. A file that measures time, CPU, memory, frames or wake-ups, sends real input or counts on its window runs beside others ->
  *     it is listed below, with the reason.
- *  8. The parallel group takes every core of a developer machine, which other work also runs on (D-69) -> at most 8 workers there
- *     and no more than half of the cores; CI uses every core.
+ *  8. The parallel group takes the whole of a developer machine, which other work also runs on (D-69) -> it takes the job limit of
+ *     tools/build/jobs.ts and runs below normal priority there. The files run one at a time keep normal priority, as they measure time.
  */
 import { join } from "node:path";
 
-import { processLimit } from "../build/jobs.ts";
+import { jobLimit, lowerPriority } from "../build/jobs.ts";
 
 const DIRECTORY = join("tools", "e2e");
 
@@ -57,11 +57,14 @@ function groupsOf(files: readonly string[]): Groups {
 }
 
 /** Runs `bun test` on those files and returns whether it passed. */
-async function passes(title: string, files: readonly string[], flags: readonly string[]): Promise<boolean> {
+async function passes(title: string, files: readonly string[], flags: readonly string[], shared = false): Promise<boolean> {
   if (files.length === 0) return true;
   console.log(`\n==> ${title}: ${files.length} files`);
   const paths = files.map((name) => `./${DIRECTORY.replaceAll("\\", "/")}/${name}`);
   const child = Bun.spawn([process.execPath, "test", TIMINGS, ...flags, ...paths], { stdout: "inherit", stderr: "inherit" });
+
+  if (shared) lowerPriority(child.pid);
+
   const code = await child.exited;
   const passed = code === 0 && child.signalCode === null;
 
@@ -73,7 +76,7 @@ async function passes(title: string, files: readonly string[], flags: readonly s
 async function main(flags: readonly string[]): Promise<number> {
   const found = await Array.fromAsync(new Bun.Glob(TEST_FILES).scan({ cwd: DIRECTORY }));
   const { together, alone } = groupsOf(found.map((name) => name.replaceAll("\\", "/")).sort());
-  const first = await passes("in parallel", together, [`--parallel=${processLimit()}`, ...flags]);
+  const first = await passes("in parallel", together, [`--parallel=${jobLimit()}`, ...flags], true);
   const second = await passes("one at a time", alone, flags);
 
   return first && second ? 0 : 1;

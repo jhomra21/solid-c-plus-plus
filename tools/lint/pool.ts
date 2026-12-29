@@ -1,25 +1,5 @@
-import { constants, setPriority, totalmem } from "node:os";
-
-import { processLimit } from "../build/jobs.ts";
+import { lowerPriority } from "../build/jobs.ts";
 import type { Environment } from "../build/msvc.ts";
-
-export const LINT_JOBS_ENV = "SCX_LINT_JOBS";
-
-/** One clang-tidy peaked at 680 MB on the largest files here (V8, Dawn); 1 GiB leaves room for growth. */
-const MEMORY_PER_PROCESS = 1024 ** 3;
-
-/** How many processes run at once: the variable, else processLimit() as far as the memory allows. */
-export function lintJobs(): number {
-  const configured = Bun.env[LINT_JOBS_ENV];
-
-  if (configured === undefined || configured === "") {
-    return Math.max(1, Math.min(processLimit(), Math.floor(totalmem() / MEMORY_PER_PROCESS)));
-  }
-
-  if (!/^[1-9]\d*$/u.test(configured)) throw new Error(`${LINT_JOBS_ENV} must be a whole number above 0, not "${configured}"`);
-
-  return Number(configured);
-}
 
 type FileRun = { readonly started: boolean; readonly ok: boolean; readonly stdout: string; readonly stderr: string };
 
@@ -46,19 +26,11 @@ function unseen(output: string, seen: Set<string>): string {
         .join("");
 }
 
-function lowerPriority(pid: number): void {
-  try {
-    setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
-  } catch {
-    // It has already exited.
-  }
-}
-
 async function runFile(command: readonly string[], file: string, environment?: Environment): Promise<FileRun> {
   try {
     const child = Bun.spawn([...command, file], { stdout: "pipe", stderr: "pipe", env: environment });
 
-    if (Bun.env["CI"] !== "true") lowerPriority(child.pid);
+    lowerPriority(child.pid);
 
     const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
     const ok = code === 0 && child.signalCode === null;
