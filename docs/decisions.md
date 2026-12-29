@@ -674,6 +674,7 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Rejected:** leaving the error as a known limit; patching only the cache's four comparisons (text rows stay wrong); proposing the change upstream (not now). Upgrading does not help: 3.2.1 is the latest release and Yoga's main branch (d2023f7) keeps the tolerance. Taffy and Rune's `rune-layout` compare exactly.
 - **How it is built:** the patched source is a folder of its own, named by the hashes of the archive and the patch, so a changed patch never reuses old source.
 - **Still open:** the patch covers sizes within the tolerance only. Random edits found three other cases, all in Yoga itself, where an edited tree can differ from a fresh one: a flex basis kept from an earlier layout, baseline alignment, and a maximum width below the minimum. They are the next fixes. Yoga's other inexact comparisons stay as they are.
+- **Mac checks (M3 Pro, 2026-12-28):** run on 6af113e, which has this patch, the golden switch and the parked tall-box fix (D-68), not on the merged commit. Lint exit 0; e2e 829 pass, 11 skip, 0 fail; `test:tear`, the models and `test:props` pass; `test:asan` 261 pass, 4 skip. Stress work p50 and p95 did not change (signals p95 0.251 and 0.249 ms, live 0.191 on both). Paint of the static scene was 11% slower (0.220 and 0.245 ms p50), as on Windows, where the cause is the tall-box fix. Startup, the pictures and the merged commit on its own were not measured on the Mac.
 
 **D-68. The checks run in parallel, and the Mac is timed at milestones only.** (2026-12-28)
 - **Owner:** wants development to move faster, and chose all four changes below after seeing where the time goes. No test is removed or weakened by them.
@@ -681,3 +682,17 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Changes:** clang-tidy runs in parallel; lint and the release builds leave the `check` job; a push that changes only Markdown starts no CI run; E2E files run in parallel, except those that measure speed or memory.
 - **Timing:** every change to shipped runtime code is still timed on the PC before it merges. The Mac is timed at milestones, not for every change. This replaces the rule of timing both machines before a merge, for this project only.
 - **Tall boxes are parked:** the fix for edges of boxes that go more than 4,096 px off the window (one of 2,000 generated apps, app 1855) is correct but slows paint, so it is not merged. The last version costs about 3% on the 5,000-node scene (0.413 to 0.428 ms p50, 12 rounds, slower in 11), down from 11%. The work is on the branch `ci/tall-box-edges`. It comes back before the DAW needs long scrolled content.
+
+**D-69. Our work never takes the whole PC.** (2026-12-28)
+- **Owner:** all 24 cores is too much, "maybe 12 or 8", because other things run on the machine too. Weigh every decision about builds, tests and workers with this in mind.
+- **Limit:** everything we run on the Windows PC uses at most 8 of its 24 logical cores together, also when it looks idle, and at most 4 while the owner is using it. This covers lint, builds, tests and all workers, so heavy jobs run one after another.
+- **Defaults:** on a developer machine the tools start at most 8 processes and never more than half of the logical cores. CI uses all the cores it has. The Mac keeps its own sharing rules (one heavy job at a time).
+- **Cost:** checks take longer than they could. Move heavy checking to CI where that gives the same proof.
+
+**D-70. Lint checks what changed before a commit, and everything before a merge.** (2026-12-28)
+- **Owner:** approved after seeing where lint spends its time. This changes the rule that the full lint passes locally before every commit (D-24, D-25).
+- **Before a commit:** `bun run lint:changed` must exit 0. clang-tidy checks the changed C++ files and every file that includes a changed header; the other linters take seconds and still check everything. A change to the lint or build configuration runs the full clang-tidy.
+- **Before a merge to master:** the full `bun run lint` must have passed in CI on exactly the commit that is merged. Commits that change only Markdown need no CI run (D-68).
+- **Until the command exists on master**, the full local lint stays the rule.
+- **Why:** clang-tidy is nearly all of the 10 minutes. In a sample of 18 source files its deep analyzer (`clang-analyzer-*`) took about 70% of the time (60.5 s with it, 18.9 s without; one file failed in both). No check is switched off.
+- **Rejected:** clangd-tidy as the main check, because it silently leaves out checks that clangd does not support; `bun lint` instead of Oxlint, because it covers only JS and TS, where Oxlint already takes under a second, and it follows Oxlint 1.87's rules while we use 1.97.

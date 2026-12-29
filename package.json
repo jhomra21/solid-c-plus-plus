@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "lint": "bun tools/lint/run.ts",
+    "lint:changed": "bun tools/lint/run.ts --changed",
     "lint:fix": "bun tools/lint/run.ts --fix",
     "lint:js": "bun tools/lint/run.ts --only js",
     "lint:cpp": "bun tools/lint/run.ts --only cpp",
