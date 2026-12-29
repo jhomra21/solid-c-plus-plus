@@ -5,6 +5,7 @@
 | Command | What it runs |
 | --- | --- |
 | `bun run lint` | Oxlint, anti-slop-cpp, clang-format `--dry-run --Werror`, build-flags, clang-tidy |
+| `bun run lint:changed` | the same steps, clang-tidy on what changed only (see [Linting what changed](#linting-what-changed-d-70)). Required before a commit |
 | `bun run lint:js` | Oxlint only |
 | `bun run lint:cpp` | anti-slop-cpp, clang-format, build-flags, clang-tidy, clang-tidy (wasm) |
 | `bun run lint:wasm` | clang-tidy on the WebAssembly sources only (see [WebAssembly sources](#webassembly-sources)) |
