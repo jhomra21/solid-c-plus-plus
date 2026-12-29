@@ -10,7 +10,7 @@ namespace scx::tree {
  * measurement was used, and then the result is not that of a new tree. These functions make Yoga
  * work out the nodes with such styles again, and nothing else. */
 
-/** Whether the node's own style is one of them: a flex basis. */
+/** Whether the node's own style is one of them: a flex basis or baseline alignment. */
 bool may_depend_on_visits(YGNodeConstRef node);
 
 /** Makes Yoga forget what earlier layouts left for a node that may depend on visits. Call it for
