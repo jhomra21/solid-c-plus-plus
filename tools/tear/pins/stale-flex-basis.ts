@@ -3,7 +3,8 @@ import type { AppSpec } from "../gen/spec.ts";
 /**
  * Pin of a bug random edits found (failure E1 in tools/build/README.md): Yoga kept the flex basis of an earlier layout. The only
  * flexible child of a parent of definite height gets the basis 0, and the next layout, where the parent takes its height from the
- * child, used that 0 instead of 132. The fix is engine/tree/src/visit_order.cc. It is an .example of edits-equal-fresh.
+ * child, used that 0 instead of 132. The fix is Yoga's WebFlexBasis, turned on in engine/tree/src/layout.cc. It is an
+ * .example of edits-equal-fresh.
  */
 export const STALE_FLEX_BASIS: AppSpec = {
   nodes: [

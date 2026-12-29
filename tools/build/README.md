@@ -118,6 +118,7 @@ The rule: after any edits the layout is bit for bit that of a fresh tree with th
 | E6 | The fix changes a fresh layout. [fresh-unchanged] | Goldens, tree dumps and fuzz hashes stay as they are, and the fresh layouts of a million random trees are bit-identical before and after. |
 | E7 | The fix lays out more than it has to, so ordinary trees get slower. [layout-cost] | Release builds before and after: edits on about 6,500 nodes, a first layout, and the stress scene. |
 | E8 | A pin passes without its fix, so it proves nothing. [pin-can-fail] | Each pin is run with its fix taken out, and fails. The pin of E2 fails with `WebFlexBasis` alone. |
+
 ### Pins added in M1
 
 | Entry | Version | What it is |
