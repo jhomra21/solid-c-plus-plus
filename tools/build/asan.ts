@@ -14,7 +14,7 @@ import type { Environment } from "./msvc.ts";
  */
 
 /** The executables the tests below start. */
-const TARGETS = ["scx-hello", "scx-paint-lab", "scx-reconcile-lab", "scx-ops-replay", "scx-ops-fuzz", "scx-bench-static", "scx-smoke", "scx-gen"] as const;
+const TARGETS = ["scx-hello", "scx-paint-lab", "scx-reconcile-lab", "scx-ops-replay", "scx-ops-fuzz", "scx-layout-fuzz", "scx-bench-static", "scx-smoke", "scx-gen"] as const;
 
 /** The test files that run only these executables. */
 const TESTS = [
@@ -25,6 +25,7 @@ const TESTS = [
   "tools/e2e/reconcile.test.ts",
   "tools/e2e/ops-replay.test.ts",
   "tools/e2e/fuzz.test.ts",
+  "tools/e2e/layout-fuzz.test.ts",
   "tools/e2e/damage.test.ts",
   "tools/e2e/bench.test.ts",
   "tools/e2e/gen.test.ts",
