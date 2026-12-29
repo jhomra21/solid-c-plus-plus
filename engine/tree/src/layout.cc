@@ -232,7 +232,11 @@ struct Layout::Impl {
   /** Reused by every measure call, so an unchanged text element allocates nothing. */
   std::string scratch;
 
-  Impl() { YGConfigSetPointScaleFactor(config.get(), 0.0F); }
+  Impl() {
+    YGConfigSetPointScaleFactor(config.get(), 0.0F);
+    // Without this Yoga keeps the flex basis it worked out in an earlier layout.
+    YGConfigSetExperimentalFeatureEnabled(config.get(), YGExperimentalFeatureWebFlexBasis, true);
+  }
 
   static YGSize measure_text(YGNodeConstRef node, float width, YGMeasureMode width_mode,
                              float height, YGMeasureMode height_mode);
@@ -268,6 +272,8 @@ Layout::Impl::Entry& Layout::Impl::entry(std::uint32_t index) {
     if (tree->node(index)->type == ElementType::kText) {
       YGNodeSetMeasureFunc(made->node.get(), &Impl::measure_text);
       YGNodeSetNodeType(made->node.get(), YGNodeTypeText);
+      // Text is one line, so `measure` gives one size. Text that wraps must not be marked.
+      YGNodeSetHasFixedMeasure(made->node.get(), true);
     }
 
     nth(entries, index) = std::move(made);

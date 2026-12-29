@@ -21,3 +21,9 @@ endif()
 if(WIN32)
   scx_copy_d3d_runtime(scx-ops-fuzz)
 endif()
+
+# Edits random trees straight on Yoga and compares each with a fresh one (D-67).
+add_executable(scx-layout-fuzz layout_fuzz.cc layout_case.cc fuzz_hash.cc)
+target_include_directories(scx-layout-fuzz PRIVATE ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(scx-layout-fuzz PRIVATE scx::core scx::tree scx::yoga)
+scx_target_defaults(scx-layout-fuzz)

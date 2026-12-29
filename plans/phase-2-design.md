@@ -84,7 +84,7 @@ Measurement rules for every number (D-58 A, D-59):
 - Frame gates are measured with `--bench-clock warm`. Quiet-clock numbers are reported beside them with no limit.
 - On the Mac, hold `/tmp/quiet-mac.lock`, start each round only when the 1-minute load is under 3, and record the load in the artifact.
 - Startup is the median of 20 warm launches, two interleaved rounds (`bun run bench:startup`).
-- On Windows, timing comes from `perf.json` and the startup trace. PresentMon still needs a reboot (D-60).
+- On Windows, timing comes from `perf.json` and the startup trace. PresentMon did not work when this was written (D-60); it works again since the restart of 2026-12-21.
 
 ### M1. Decoder fuzz and limits (2 to 3 days)
 
