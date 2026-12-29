@@ -694,6 +694,15 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Owner:** approved after seeing where lint spends its time. This changes the rule that the full lint passes locally before every commit (D-24, D-25).
 - **Before a commit:** `bun run lint:changed` must exit 0. clang-tidy checks the changed C++ files and every file that includes a changed header; the other linters take seconds and still check everything. A change to the lint or build configuration runs the full clang-tidy.
 - **Before a merge to master:** the full `bun run lint` must have passed in CI on exactly the commit that is merged. Commits that change only Markdown need no CI run (D-68).
-- **Until the command exists on master**, the full local lint stays the rule.
+- **In force** since the command is on master (f8cff21).
 - **Why:** clang-tidy is nearly all of the 10 minutes. In a sample of 18 source files its deep analyzer (`clang-analyzer-*`) took about 70% of the time (60.5 s with it, 18.9 s without; one file failed in both). No check is switched off.
 - **Rejected:** clangd-tidy as the main check, because it silently leaves out checks that clangd does not support; `bun lint` instead of Oxlint, because it covers only JS and TS, where Oxlint already takes under a second, and it follows Oxlint 1.87's rules while we use 1.97.
+
+**D-71. A launcher is the second app on the engine.** (2026-12-29)
+- **Owner:** wants a tool like Switchblade (a keyboard launcher by Kit Langton, written in Blood), cross-platform and written on scx, also to test scx by using it every day.
+- **When:** alongside Phases 3 to 5. Phase 2 is finished first, then the launcher grows as each engine feature lands. The DAW stays the main app.
+- **How:** a Solid UI with typed C++ services (D-17), so it tests the path the DAW will use. The owner accepted that the program is larger than a C++-only one (40.6 MB against 12.3 MB for the hello examples on Windows, uncompressed).
+- **Platforms:** Windows and macOS first. Linux follows when scx supports it.
+- **First version:** open apps, quick answers, clipboard history, file search and window snapping.
+- **Rejected:** building it after Phase 5 in one go; building only what it needs before anything else; a C++-only UI; adding Linux to scx first.
+- **Plan and open questions:** [plans/launcher.md](../plans/launcher.md).
