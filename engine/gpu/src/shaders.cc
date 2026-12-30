@@ -60,8 +60,9 @@ fn to_clip(pixel: vec2f) -> vec4f {
 constexpr std::string_view kRect = R"(
 struct VertexOut {
   @builtin(position) position: vec4f,
-  // The pixel's offset from the box center, and the box's half size.
-  @location(0) local: vec4f,
+  // The box's center and half size. The fragment takes its offset from the center out of its own
+  // position: an interpolated offset is not exact, and a hard gradient stop shows the difference.
+  @location(0) @interpolate(flat) box: vec4f,
   @location(1) @interpolate(flat) radii: vec4f,
   @location(2) @interpolate(flat) gradient: vec4f,
   @location(3) @interpolate(flat) clip: vec4f,
@@ -82,8 +83,9 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> VertexOut {
   let grow = select(1.0, 1.0 + 3.0 * instance.blur, is_shadow);
   let local = (corner(index) * 2.0 - 1.0) * (hs + vec2f(grow));
   var out: VertexOut;
-  out.position = to_clip(instance.rect.xy + hs + local);
-  out.local = vec4f(local, hs);
+  let center = instance.rect.xy + hs;
+  out.position = to_clip(center + local);
+  out.box = vec4f(center, hs);
   out.radii = instance.radii;
   out.gradient = instance.gradient;
   out.clip = instance.clip;
@@ -118,11 +120,11 @@ fn shadow_coverage(d: f32, sigma: f32) -> f32 {
 }
 
 // The gradient's color at the pixel, premultiplied so a transparent stop does not tint.
-fn gradient_color(in: VertexOut) -> vec4f {
+fn gradient_color(in: VertexOut, local: vec2f) -> vec4f {
   let dir = in.gradient.xy;
-  let hs = in.local.zw;
+  let hs = in.box.zw;
   let length_along = max(2.0 * (abs(dir.x) * hs.x + abs(dir.y) * hs.y), 0.0001);
-  let position = 0.5 + dot(in.local.xy, dir) / length_along;
+  let position = 0.5 + dot(local, dir) / length_along;
   let span = in.gradient.w - in.gradient.z;
   // Equal stops are a hard edge: no division by a span that is not there.
   let soft = clamp((position - in.gradient.z) / max(span, 0.000001), 0.0, 1.0);
@@ -130,12 +132,12 @@ fn gradient_color(in: VertexOut) -> vec4f {
   return mix(premultiply(in.fill), premultiply(in.fill_to), t);
 }
 
-fn box_color(in: VertexOut) -> vec4f {
-  let hs = in.local.zw;
-  let cov_outer = edge_coverage(rounded_distance(in.local.xy, hs, in.radii));
+fn box_color(in: VertexOut, local: vec2f) -> vec4f {
+  let hs = in.box.zw;
+  let cov_outer = edge_coverage(rounded_distance(local, hs, in.radii));
   var fill = premultiply(in.fill);
   if ((in.flags & FLAG_GRADIENT) != 0u) {
-    fill = gradient_color(in);
+    fill = gradient_color(in, local);
   }
   let border_width = min(in.params.x, min(hs.x, hs.y));
   if (border_width <= 0.0) {
@@ -146,7 +148,7 @@ fn box_color(in: VertexOut) -> vec4f {
   let inner_half = hs - vec2f(border_width);
   let inner_radii = max(in.radii - vec4f(border_width), vec4f(0.0));
   let inside = min(inner_half.x, inner_half.y) > 0.0;
-  let cov_inner = select(0.0, edge_coverage(rounded_distance(in.local.xy, inner_half, inner_radii)), inside);
+  let cov_inner = select(0.0, edge_coverage(rounded_distance(local, inner_half, inner_radii)), inside);
   let ring = max(cov_outer - cov_inner, 0.0);
   let border = premultiply(in.border_color);
   // The fill shows through a translucent border (the background extends under it, as in CSS).
@@ -155,12 +157,13 @@ fn box_color(in: VertexOut) -> vec4f {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4f {
+  let local = in.position.xy - in.box.xy;
   var color: vec4f;
   if ((in.flags & FLAG_SHADOW) != 0u) {
-    let d = rounded_distance(in.local.xy, in.local.zw, in.radii);
+    let d = rounded_distance(local, in.box.zw, in.radii);
     color = premultiply(in.fill) * shadow_coverage(d, in.params.z);
   } else {
-    color = box_color(in);
+    color = box_color(in, local);
   }
   if ((in.flags & FLAG_CLIP) != 0u) {
     color = color * clip_coverage(in.position.xy, in.clip, in.params.w);

@@ -8,6 +8,7 @@
  *  [radius-large]    a radius far above half a side is a circle (row 3)
  *  [zero-size]       boxes with no area draw nothing: the picture equals the scene without them (row 4)
  *  [gradient-equal]  equal and reversed stops make a hard step, no NaN holes (row 5)
+ *  [gradient-on-stop] pixel centers exactly on a hard stop are the second color on every row, at 1.5x, on both adapters (row 16)
  *  [shadow-hard]     blur 0 is a sharp shifted copy (row 6)
  *  [opacity]         0.5 over a known background, a child of a half-opaque parent, and the decoder (ops-replay.test.ts) (row 7)
  *  [alpha]           premultiplied blend on encoded values; a gradient to a transparent stop does not tint (row 8)
@@ -185,6 +186,22 @@ describe("[layout] one source for the C++ and the WGSL instance", () => {
 });
 
 describe("pixel probes", () => {
+  for (const scenario of SCENARIOS) {
+    test("[gradient-on-stop] a column of pixel centers on a hard stop is the second color, " + scenario.label, async () => {
+      const scale = 1.5;
+      const { image, tree } = await draw(scenario, "gradient", scale);
+      const box = absolute(tree, "hard");
+      const column = (box.x + box.width / 2) * scale - 0.5;
+
+      expect(Number.isInteger(column), "the stop at pixel " + String(column) + " does not run through pixel centers").toBe(true);
+
+      for (let y = Math.ceil(box.y * scale); y < Math.floor((box.y + box.height) * scale); y += 1) {
+        expect(show(pixelAt(image, column - 1, y)), "left of the stop, row " + String(y)).toBe(show(BLUE));
+        expect(show(pixelAt(image, column, y)), "on the stop, row " + String(y)).toBe(show(RED));
+      }
+    }, TIMEOUT_MS);
+  }
+
   for (const scale of SCALES) {
     test("[border-edge] border at the edge, fill at the center, x" + String(scale), async () => {
       const { image, tree } = await draw(PRIMARY, "border", scale);
