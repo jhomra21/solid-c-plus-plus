@@ -1,6 +1,6 @@
 # tools/ref: the picture cap (D-64, tear T5)
 
-A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`) and boxes (R1) are built; glyphs are not. See "The scene file" and "The box reference renderer" below.
+A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`), boxes (R1) and glyphs (R2) are built. See "The scene file" and "The reference renderer" below.
 
 ## State (2026-12-28): the goldens use the cap
 
@@ -106,22 +106,27 @@ Replay: `bun tools/ref/measure.ts --warp --against artifacts/ref/corpus-d3d11.sc
 
 A hello frame at 800 by 600 with the 512 atlas is 263,108 bytes. The reader refuses a wrong magic, version or stride, a length that does not match the counts, runs that do not draw every instance once in list order, a flag bit the schema does not name, and a schema with a kind, field, type or flag it has no rule for.
 
-## The box reference renderer (R1)
+## The reference renderer (R1 and R2)
 
-`render(scene)` in `render.ts` gives what every pixel of a scene's picture must be, from the box instances alone: `distance.ts` (design section 3.2), `box.ts` (3.3, 3.4, 3.6) and `render.ts` (3.1, 3.8, and the safe pixels of section 6). It is written from the design, never from the shader (`independence.test.ts`; the measuring files are on its exempt list). A finding is never a pass.
+`render(scene)` in `render.ts` gives what every pixel of a scene's picture must be, from the draw instances and the atlas alone: `distance.ts` (design section 3.2), `box.ts` (3.3, 3.4, 3.6), `glyph.ts` (3.5, 3.6) and `render.ts` (3.1, 3.8, and the safe pixels of section 6). Boxes and glyphs are drawn in the scene's draw order. It is written from the design, never from the shader (`independence.test.ts`; the measuring files are on its exempt list). A finding is never a pass.
 
 ```sh
 bun test tools/ref
-bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] --scenes paint-lab
+bun test tools/e2e/reference.test.ts                                              # rows R13 and R14 end to end
+bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] --scenes paint-lab|hello|cards|all
 ```
 
-The second command draws every paint-lab scene without text at scale 1, 1.5 and 2, compares it with the reference at the ceiling of 2 and exits 1 for a pixel over it or a finding, keeping the scene file and both pictures under `artifacts/ref/findings/`.
+The last command draws every scene of the set's app (`scx-paint-lab`, `scx-hello`, `scx-cards`; `cards` has no named scene and is drawn as it starts) at scale 1, 1.5 and 2, compares each with the reference at the ceiling of 2 and exits 1 for a pixel over it or a finding, keeping the scene file and both pictures under `artifacts/ref/findings/`. It also fails when no pixel of the run is a glyph's.
+
+`reference.test.ts` drives `fixtures/reference/atlas.tsx`, a line that stays and a line whose letters all change, twice: with the default atlas, and with `--atlas-side 112`, which holds the first line with either value of the second but not both values, so the atlas is reset while the second frame is painted. The pictures, scene files and reports stay under `artifacts/e2e/reference/`. The reference reads the same uv as the GPU, so a stale uv would leave both wrong and equal; the case compares every glyph's texels with the same frame of the run whose atlas never filled. No C++ hook was needed: `--atlas-side` exists (D-46).
 
 Where the design left a choice:
 
-- Findings, and the instance is not drawn: a value that is read and is not finite; a box without size (paint emits none); a negative radius, clip size or clip radius; any glyph. A clip of zero size is evaluated as written. Opacity, blur and border width outside paint's range are evaluated as written, and the source is limited to 0 to 1.
+- Findings, and the instance is not drawn: a value that is read and is not finite; a box without size (paint emits none); a negative radius, clip size or clip radius. For a glyph also: a corner off whole pixels, a size of 0 or less, a size that is not the uv's extent in texels, texels outside the atlas, and the shadow or gradient flag (paint sets neither on a glyph). A clip of zero size is evaluated as written. Opacity, blur and border width outside paint's range are evaluated as written, and the source is limited to 0 to 1.
 - A pixel center on a quad edge cannot have half a level at stake while opacity is at most 1: a shadow's coverage there is at most 0.00135, 0.34 levels. So the edge-tie finding fires only for an opacity above 1.
 - A pixel is safe only if the clear color is also a quarter level from a rounding boundary. A shadow's coverage counts as exactly 0 or 1 where `erf` is 1 to double precision.
+- A glyph's first texel and extent are `uv` times the atlas side, rounded to whole numbers (section 3.5). A uv that is not near a whole texel is not a finding of its own: it rounds as the design says.
+- A glyph with no clip flag has no clip fields read, so a value in them that is not finite is no finding.
 - "50% red over white is 255, 128, 128" holds for opacity 0.5, where green is a tie at 127.5. A fill alpha byte of 128 gives 255, 127, 127.
 
 ### The shadow model's own error (row R22)
@@ -136,18 +141,27 @@ Against the Gaussian blur of the box, at a corner of a box far larger than the b
 
 A box much smaller than the blur is further off: the model tends to 0.5 at its center and the blur to 0.
 
-### Paint-lab against the reference (2026-12-30, RTX 5070 Ti, driver 32.0.16.2101, WARP 10.0.26100.9818)
+### The scenes against the reference (2026-12-30, RTX 5070 Ti, driver 32.0.16.2101, WARP 10.0.26100.9818)
 
-30 pictures: ten scenes at three scales. `combined`, `clip`, `clip-transform` and `transform` are left out, since they have text. Scale is in device pixels, so the 1.5 scale has fractional edges. Metal is not measured.
+51 pictures: the 14 paint-lab scenes, hello's two and cards, each at three scales. Scale is in device pixels, so the 1.5 scale has fractional edges. Metal is not measured in R2.
 
-| Adapter | Worst | Pixels at 0, 1, 2, more | Over 2 | Safe pixels that differ (of 5,094,555) |
+| Adapter | Worst | Pixels at 0, 1, 2, more | Over 2 | Safe pixels that differ (of 9,637,312) |
 | --- | --- | --- | --- | --- |
-| D3D11 hardware | 246 | 5421647, 146299, 2, 52 | 52 | 52 |
-| D3D12 hardware | 246 | 5421647, 146299, 2, 52 | 52 | 52 |
-| D3D11 WARP | 1 | 5511306, 56694, 0, 0 | 0 | 0 |
-| D3D12 WARP | 1 | 5511306, 56694, 0, 0 | 0 | 0 |
+| D3D11 hardware | 246 | 10303259, 275851, 38, 52 | 52 | 52 |
+| D3D12 hardware | 246 | 10303259, 275851, 38, 52 | 52 | 52 |
+| D3D11 WARP | 2 | 10400818, 178352, 30, 0 | 0 | 0 |
+| D3D12 WARP | 2 | 10400818, 178352, 30, 0 | 0 | 0 |
 
-The reference takes 11 to 66 ms a picture, about 1 s for the 30.
+Of those, the 42,497 pixels that a glyph drew last:
+
+| Adapter | Pixels at 0, 1, 2, more |
+| --- | --- |
+| D3D11 and D3D12 hardware | 38619, 3870, 8, 0 |
+| D3D11 and D3D12 WARP | 39612, 2879, 6, 0 |
+
+The reference takes 9 to 149 ms a picture, about 1.7 s for the 51.
+
+A glyph pixel at 2 worked by hand (hello `off` at 1x, pixel (161, 80), over (18, 19, 20), two neighboring glyphs of color (239, 240, 242) with atlas bytes 8 and 40): the first gives 25, 26, 27 and the second 59, 60, 61, which is what the reference has. The RTX draws 57, 59, 61. The two blends' rounding adds up (section 6); the pixel is not safe.
 
 **Open finding: a hard gradient stop through a column of pixel centers, on the RTX.** `gradient` at 1.5x, box `hard`: rect [252, 192, 195, 105], direction (1, 0), both stops 0.5. The centers of column 349 are at x = 349.5, the box's own middle, so there q.x = 0, L = 195 and s = 0.5 exactly, on all 105 rows. By section 3.3, s >= a gives the second color, (255, 0, 0). WARP draws it. The RTX draws the first color, (59, 130, 246), in rows 192 to 243 and the second in rows 244 to 296, on D3D11 and D3D12. The likely reason is that the GPU's s is not exactly 0.5 there (not established; the shader was not read for this). `engine/gpu/README.md` row 5 asks only that the pixel at the stop be one of the two colors, so the engine's own rule holds. The design's section 3 and its safe-pixel rule do not cover a pixel on a discontinuity; that is a question for the owner before R3 gates safe pixels.
 
