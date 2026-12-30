@@ -25,6 +25,25 @@ import type { Style } from "./style.ts";
  *  5. A virtual node (the empty text Solid uses as a marker) is sent to the engine, where a text
  *     node under a view is refused. Virtual nodes have no id, are never written, and an insert
  *     before one resolves to the next real sibling. [virtual-marker]
+ *
+ * Ways the record of what a node's style wrote (`written`) and of its direct props (`props`) can go wrong.
+ * The record is what a later change is compared with, so a wrong record is a missing op or an extra one.
+ *
+ *  6. The app changes the style object it gave and gives it again, or gives a new object after that. The
+ *     same object writes nothing, and a new one is compared with what was written, never with the old
+ *     object. [same-style]
+ *  7. A style loses props and gets them back: a lost prop is unset once, in the order it was written, and
+ *     comes back as a write even when its value is the old one. [style-regains]
+ *  8. The keys come in another order, or one is added in front, so the entries of the two styles do not line
+ *     up: only a changed value is written, in the order of the new style. [style-reorder]
+ *  9. A shorthand and a prop of one group (`wFull` and `width`) change places or replace each other: the last
+ *     one written wins, and the other is unset once. [group-swap]
+ * 10. A value in the middle of a style throws after others were found changed: nothing is written, the record
+ *     stays, and the next good style is compared with the last style that was written. [throw-then-good]
+ * 11. A direct prop is set, unset and set again to the same value: each is written, and unsetting a prop that
+ *     is not set writes nothing. [prop-again]
+ * 12. Nodes without a style or props share one empty record, and what one node gets shows up in another.
+ *     [no-style]
  */
 
 export type NodeKind = "root" | "view" | "text" | "text-node" | "marker";
