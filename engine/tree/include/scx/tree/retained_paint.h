@@ -65,6 +65,9 @@ class RetainedPaint {
   /** Whether a frame is kept, so the next compare() measures against it. */
   bool kept() const { return has_previous_; }
 
+  /** The kept frame, in tree order; meaningful only while kept(). */
+  const PaintFrame& kept_frame() const { return nth(frames_, current_ ^ 1U); }
+
   /** Whether the checking mode is on. */
   bool checking() const { return checker_ != nullptr; }
 

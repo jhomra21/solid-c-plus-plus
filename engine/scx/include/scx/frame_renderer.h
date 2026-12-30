@@ -75,6 +75,13 @@ class FrameRenderer {
   /** The damage of the most recent draw(), and whether the frame was drawn (D-57, Q2). */
   const FrameDamage& last_damage() const { return damage_; }
 
+  /** The frame the last kept draw() painted, in tree order. Valid while kept() and until the next
+   * draw(). */
+  const tree::PaintFrame& kept_frame() const { return retained_.kept_frame(); }
+
+  /** The version of the glyph atlas the renderer holds. */
+  std::uint64_t uploaded_atlas_version() const { return atlas_version_; }
+
   /** What the most recent draw()'s compare did (incremental or full, how much it looked at). */
   const tree::DamageInfo& last_damage_info() const { return retained_.damage_info(); }
 
