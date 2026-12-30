@@ -7,6 +7,7 @@
 #include "dev_watch.h"
 #include "drive.h"
 #include "runner.h"
+#include "scene_file.h"
 #include "script.h"
 #include "scx/frame_renderer.h"
 #include "scx/gpu/renderer.h"
@@ -120,6 +121,8 @@ class OffscreenFrames final : public FrameSink {
   }
 
   std::expected<SnapReply, std::string> pixels(const SnapRequest& request) override {
+    if (request.scene) remove_scene_file(*request.scene);
+
     if (auto ready = ensure_renderer(); !ready) return std::unexpected(ready.error());
 
     if (!frames_) frames_.emplace(document_, font_, renderer_.get());
@@ -141,6 +144,9 @@ class OffscreenFrames final : public FrameSink {
     const gpu::Image& image = **drawn;
 
     if (auto saved = save_pixels(request, image); !saved) return std::unexpected(saved.error());
+    auto scene = save_scene(request, *frames_);
+
+    if (!scene) return std::unexpected(scene.error());
 
     return SnapReply{
         .sha256 = image::sha256_hex(image.rgba),
@@ -148,6 +154,7 @@ class OffscreenFrames final : public FrameSink {
         .damage = std::string(damage_name(frames_->last_damage_info())),
         .batch = std::string(batch_name(frames_->last_paint().batch_how)),
         .kept = kept,
+        .scene = *scene,
     };
   }
 
@@ -218,6 +225,24 @@ class OffscreenFrames final : public FrameSink {
     }
 
     return {};
+  }
+
+  /** The scene file a `snap` step asked for, of the frame just drawn, and what paint counted in it;
+   * nothing when it asked for none. */
+  std::expected<std::optional<SceneCounts>, std::string> save_scene(
+      const SnapRequest& request, const FrameRenderer& frames) const {
+    if (!request.scene) return std::nullopt;
+
+    // The draw was tracked and succeeded, so the frame it painted is the one now kept.
+    if (auto saved = write_scene_file(*request.scene, frames.kept_frame(), font_->atlas(),
+                                      frames.uploaded_atlas_version());
+        !saved) {
+      return std::unexpected(one_line(saved.error()));
+    }
+
+    const tree::PaintStats& paint = frames.last_paint();
+
+    return SceneCounts{.rects = paint.rects, .glyphs = paint.glyphs, .runs = paint.runs_before};
   }
 
   Outcome ensure_renderer() {

@@ -185,7 +185,7 @@ Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[s
 
 New steps of `--drive` (headless):
 
-- `{"step":"snap"}` with no `path`: draws the current tree offscreen as `--snap` does and replies `{"type":"snap","n":N,"sha256":"<64 hex>","size":[w,h],"damage":"whole|incremental|full","batch":"none|rebuilt|patched|reused","kept":bool,"drawn":bool}`. Optional fields: `cold` (forget the kept frame first, as `--bench-cold` does), `cull` (default true), `png` (also write a PNG there) and `raw` (also write the raw RGBA bytes there). The hash is of the raw device pixels (RGBA8, row by row). The renderer is made on the first use and kept for the process (one adapter line).
+- `{"step":"snap"}` with no `path`: draws the current tree offscreen as `--snap` does and replies `{"type":"snap","n":N,"sha256":"<64 hex>","size":[w,h],"damage":"whole|incremental|full","batch":"none|rebuilt|patched|reused","kept":bool,"drawn":bool}`. Optional fields: `cold` (forget the kept frame first, as `--bench-cold` does), `cull` (default true), `png` (also write a PNG there), `raw` (also write the raw RGBA bytes there) and `scene` (also write the scene file of the drawn frame there, see below). The hash is of the raw device pixels (RGBA8, row by row). The renderer is made on the first use and kept for the process (one adapter line).
 - `{"step":"hit","x":..,"y":..}`: the topmost node at a point (what `--hit` prints), as `{"type":"hit","n":N,"x":..,"y":..,"key":..|null,"id":N|null}`.
 - `state` gains `"handlers"`: the size of the reconciler's handler table for a C++ app, null for a JS app.
 - `{"step":"frame"}` (T5 part 3): one frame at the clock's time, as a window runs it, so the due timers run once. A `wait` runs passes until nothing is due and cannot show what one frame does. Reply: `{"type":"step","n":N,"step":"frame","ok":true}`.
@@ -226,7 +226,7 @@ New steps of `--drive` (headless):
 
 ### Failure list: the `scene` field of `snap` (reference renderer R0, D-64)
 
-Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[scene-...]`). The reader's own failures are rows R23, R28 to R30 of `tools/ref/README.md`.
+Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[scene-...]`), except row 84. The reader's own failures are rows R23, R28 to R30 of `tools/ref/README.md`.
 
 `{"step":"snap","scene":PATH}` also writes the tree-order scene and the glyph atlas of the frame it has just drawn (the format is in `tools/ref/README.md`). The reply then has `"scene":{"rects":N,"glyphs":N,"runs":N}`, the counts paint reported for that frame.
 
@@ -235,7 +235,7 @@ Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[s
 | 81 | The scene is not of the frame that was drawn: an older one of the two kept frames, or the batched one [scene-same-frame] | n/a | two snaps with a change between them give two files, each with the fill its own picture shows; the counts equal the reply's |
 | 82 | An instance's bytes in the file are not the layout `schema/instance.json` states [scene-layout] | n/a | boxes, a shadow and glyphs painted from known props come back with each field right |
 | 83 | The header's size, scale or clear color is not the frame's [scene-header] | n/a | the size equals the picture's; `--scale 1.5` and the app's background are in it |
-| 84 | The atlas in the file is not the one the renderer uploaded [scene-atlas-version] | the run goes on; 1 at the end | an `error` line with both versions |
+| 84 | The atlas in the file is not the one the renderer uploaded [scene-atlas-version] | the run goes on; 1 at the end | an `error` line with both versions. No drive input can make them differ, so no case provokes it; every scene case passes only while they are equal |
 | 85 | A snap without `scene` writes a file, or `scene` changes the picture [scene-on-demand] | n/a | no new file in the folder; both snaps have one hash |
 | 86 | A scene path that cannot be written (a missing folder, a folder), or is not a text [scene-unwritable] | the run goes on; 1 at the end | an `error` line with the path or the field; no `.part` file is left |
 | 87 | A failed snap leaves the scene of an earlier one at the path [scene-stale] | the run goes on; 1 at the end | no file is left |

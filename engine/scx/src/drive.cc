@@ -181,12 +181,12 @@ class Drive {
   }
 
   void snap(const json::Value& value) {
-    if (!only_fields(value, "snap", {"step", "cold", "cull", "png", "raw"})) return;
+    if (!only_fields(value, "snap", {"step", "cold", "cull", "png", "raw", "scene"})) return;
     SnapRequest request;
 
     if (!flag_field(value, "cold", false, request.cold) ||
         !flag_field(value, "cull", true, request.cull) || !path_field(value, "png", request.png) ||
-        !path_field(value, "raw", request.raw)) {
+        !path_field(value, "raw", request.raw) || !path_field(value, "scene", request.scene)) {
       return;
     }
 
@@ -200,10 +200,18 @@ class Drive {
 
     *out_
         << std::format(
-               R"({{"type":"snap","n":{},"sha256":"{}","size":[{},{}],"damage":"{}","batch":"{}","kept":{}}})",
+               R"({{"type":"snap","n":{},"sha256":"{}","size":[{},{}],"damage":"{}","batch":"{}","kept":{}{}}})",
                step_, drawn->sha256, drawn->size.width, drawn->size.height, drawn->damage,
-               drawn->batch, drawn->kept ? "true" : "false")
+               drawn->batch, drawn->kept ? "true" : "false", scene_member(drawn->scene))
         << '\n';
+  }
+
+  /** The reply's `scene` member, empty when the step wrote none. */
+  static std::string scene_member(const std::optional<SceneCounts>& scene) {
+    if (!scene) return {};
+
+    return std::format(R"(,"scene":{{"rects":{},"glyphs":{},"runs":{}}})", scene->rects,
+                       scene->glyphs, scene->runs);
   }
 
   /** A finite number field, for `hit`. */
