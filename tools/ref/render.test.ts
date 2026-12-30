@@ -113,6 +113,8 @@ describe("border", () => {
     expect(new Set(row({ width: 20, height: 20 }, wide([0, 0, 20, 20]), 10, 0))).toEqual(new Set([255]));
     expect(new Set(row({ width: 20, height: 20 }, wide([0, 0, 20, 20]), 10, 2))).toEqual(new Set([0]));
     expect(drawn({ width: 40, height: 20 }, wide([0, 0, 40, 20]), [20, 10], [0, 0])).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]]);
+    // Five wide: the inset box has no width, on the center of pixel 2, where its distance is 0. Without extent it covers nothing.
+    expect(drawn({ width: 5, height: 20 }, wide([0, 0, 5, 20]), [2, 10])).toEqual([[255, 0, 0, 255]]);
   });
 });
 
