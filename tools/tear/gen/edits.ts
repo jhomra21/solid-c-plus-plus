@@ -417,7 +417,7 @@ export function finalSpec(spec: AppSpec): AppSpec {
 export function propStyle(style: readonly StyleEntry[]): readonly StyleEntry[] {
   const written = expandStyle(Object.fromEntries(style.map((entry) => [entry.key, entry.value])));
 
-  return [...written].map(([key, value]) => ({ key, value }));
+  return written.flatMap((key, at) => (at % 2 === 0 ? [{ key: String(key), value: written[at + 1] }] : []));
 }
 
 type CppNode = { readonly parent: number; readonly kind: Primitive; readonly key?: string; readonly text?: string; readonly props: readonly { readonly prop: string; readonly bits: number }[] };

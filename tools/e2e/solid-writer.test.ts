@@ -43,6 +43,9 @@ async function runCases(backend: Backend, name: string, cases: readonly string[]
 
 type CaseResult = Record<string, number | string | boolean>;
 
+/** What a case about styles returns: the ops of each step, by index or by name. */
+type OpLists = readonly (readonly string[])[] | Record<string, readonly string[]>;
+
 function resultOf(run: JsRun, index = 0): CaseResult {
   const call = stepsOf(run, "call")[index];
 
@@ -217,6 +220,107 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("soli
       const app = flatten(loadTree(backend, "virtual-marker")).find((node) => node.id !== 1 && (node.children ?? []).length === 3);
 
       expect((app?.children ?? []).map((child) => child.type)).toEqual(["view", "text", "view"]);
+    }, TIMEOUT_MS);
+
+    /** Runs one case that returns the ops it wrote, and checks that the engine applied them. */
+    async function opsOf(name: string, entry: string): Promise<OpLists> {
+      const run = await runCases(backend, name, [entry]);
+
+      expect(applies(run)[0]).toMatchObject({ ok: true, status: "applied" });
+
+      // SAFETY: the cases about styles return JSON.stringify of their ops (opsOf in tools/e2e/fixtures/solid-writer/cases.ts).
+      return JSON.parse(stepOf(run, "call").value ?? "[]") as OpLists;
+    }
+
+    test("[same-style] the same style object writes nothing, and a new one is compared with what was written", async () => {
+      expect(await opsOf("same-style", "sameStyle")).toEqual({
+        first: ["setStyleBlock width=10 height=20"],
+        again: [],
+        mutated: [],
+        equalToMutated: ["setF32 width=30"],
+        equalToWritten: [],
+      });
+    }, TIMEOUT_MS);
+
+    test("[style-regains] a lost prop is unset once, in the order it was written, and is written again when it comes back", async () => {
+      expect(await opsOf("style-regains", "styleRegains")).toEqual([
+        ["setStyleBlock width=10 height=20 fill=0x112233ff radius=3"],
+        ["unset width", "unset fill", "unset radius"],
+        ["setF32 width=10", "setColor fill=0x112233ff", "setF32 radius=3"],
+        ["unset width", "unset fill"],
+        ["unset height", "unset radius"],
+        [],
+        ["setStyleBlock width=10"],
+        ["unset width"],
+        ["setStyleBlock width=10 height=20"],
+      ]);
+    }, TIMEOUT_MS);
+
+    test("[style-reorder] keys in another order write only what changed, in the order of the new style", async () => {
+      expect(await opsOf("style-reorder", "styleReorder")).toEqual([
+        ["setStyleBlock width=10 gap=4 radius=3"],
+        [],
+        ["setF32 gap=5", "setF32 radius=6"],
+        ["setF32 opacity=0.5", "setF32 radius=7"],
+        ["setF32 width=11", "setF32 opacity=0.25"],
+      ]);
+    }, TIMEOUT_MS);
+
+    test("[group-swap] a shorthand and a prop of one group replace each other: the last one wins and the other is unset once", async () => {
+      expect(await opsOf("group-swap", "groupSwap")).toEqual([
+        ["setStyleBlock gap=1 widthPercent=100"],
+        ["unset widthPercent", "setF32 width=50"],
+        [],
+        ["setF32 height=60"],
+        ["unset width", "unset height", "unset gap", "setF32 widthPercent=100", "setF32 heightPercent=25"],
+        ["unset heightPercent", "setF32 height=60"],
+        ["unset widthPercent", "setF32 height=80", "setF32 width=90"],
+      ]);
+    }, TIMEOUT_MS);
+
+    test("[throw-then-good] a style with a bad value writes nothing, and the next one is compared with the last that was written", async () => {
+      expect(await opsOf("throw-then-good", "throwThenGood")).toEqual([
+        ["setStyleBlock width=10 height=20 radius=3"],
+        ["threw width must be at least 0, got -1"],
+        ["threw size: height must be a finite number, got NaN"],
+        ['threw "sise" is not an scx prop'],
+        ["unset width", "unset height", "setF32 radius=9", "setF32 widthPercent=100"],
+        ["unset widthPercent", "setF32 width=10", "setF32 height=20", "setF32 radius=3"],
+      ]);
+      expect(await opsOf("throw-at-first", "throwAtFirst")).toEqual([
+        ["threw opacity must be at most 1, got 2"],
+        ["setStyleBlock width=10 opacity=1"],
+      ]);
+    }, TIMEOUT_MS);
+
+    test("[prop-again] a direct prop set, unset and set again is written each time, and only then", async () => {
+      expect(await opsOf("prop-again", "propAgain")).toEqual([
+        ["setF32 height=20"],
+        [],
+        ["setF32 width=10"],
+        [],
+        ["unset width"],
+        [],
+        ["setF32 width=10"],
+        ["setF32 width=12"],
+        ["threw width must be at least 0, got -1"],
+        [],
+        [],
+        ["setStr key"],
+        [],
+      ]);
+    }, TIMEOUT_MS);
+
+    test("[no-style] a node without a style or props writes nothing, whatever the nodes around it get", async () => {
+      expect(await opsOf("no-style", "noStyle")).toEqual([
+        ["setStyleBlock width=10"],
+        ["setF32 height=20"],
+        [],
+        [],
+        [],
+        ["setStyleBlock width=10"],
+        ["setF32 height=20"],
+      ]);
     }, TIMEOUT_MS);
   });
 });

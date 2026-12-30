@@ -43,11 +43,15 @@
  * 21. The report lies about the clock mode that ran -> perf.json "clock" is "warm" for the gated runs and "quiet" for --bench-clock quiet, and
  *     it agrees with the stderr line.
  *
+ * Added for tools/bench/ab-stress.ts (failure 14 of tools/bench/README.md):
+ * 22. The runtime script a side's exe loads (an absolute path compiled into it) is not the one beside the side's bundle, so both sides measure
+ *     the same script -> ab-stress stops before the first run and names both files; also when the exe names none or a file is missing. [ab-runtime]
+ *
  * Artifact: artifacts/e2e/bench/bench-static-perf.json (the whole report, every stage with p50, p95, p99, max).
  */
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { PRIMARY, runExecutable } from "./examples.ts";
 
@@ -294,5 +298,64 @@ describe("--bench", () => {
       expect(run.code, flags.join(" ")).toBe(2);
       expect(run.stderr.trim().split("\n").filter((line) => line.startsWith("scx-hello:")).length).toBe(1);
     }
+  }, TIMEOUT_MS);
+});
+
+describe("tools/bench/ab-stress.ts", () => {
+  const ROOT = join(DIRECTORY, "ab-runtime");
+  const RUNTIME = "scx-solid-runtime.js";
+
+  /** A side as a build leaves it: a file with the runtime path among other bytes in place of the exe, and the bundle with the runtime beside it. */
+  function side(name: string, loaded: string | undefined, beside: string | undefined): readonly [string, string] {
+    const folder = join(ROOT, name);
+
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "app.exe"), Buffer.concat([Buffer.from([0x4d, 0x5a, 0xff, 0]), Buffer.from(loaded ?? "no path here"), Buffer.from([0, 0xfe, 0])]));
+    writeFileSync(join(folder, "stress-daw.js"), "");
+
+    if (beside !== undefined) writeFileSync(join(folder, RUNTIME), beside);
+
+    return [join(folder, "app.exe"), join(folder, "stress-daw.js")];
+  }
+
+  function runtimeOf(name: string): string {
+    return resolve(ROOT, name, RUNTIME).replaceAll("\\", "/");
+  }
+
+  async function compare(a: readonly [string, string], b: readonly [string, string]) {
+    const child = Bun.spawn(["bun", "tools/bench/ab-stress.ts", "e2e-ab-runtime", ...a, ...b, "1"], { stdout: "pipe", stderr: "pipe" });
+    const [stderr, code] = await Promise.all([child.stderr.text(), child.exited]);
+
+    return { stderr, code };
+  }
+
+  test("[ab-runtime] a side whose exe loads another runtime than the one beside its bundle stops the comparison before a run", async () => {
+    const good = side("good", runtimeOf("good"), "runtime a");
+    const copied = await compare(good, side("copied", runtimeOf("good"), "runtime b"));
+
+    expect(copied.code).toBe(1);
+    expect(copied.stderr).toContain("new: the exe loads");
+    expect(copied.stderr).toContain(runtimeOf("good"));
+    expect(copied.stderr.replaceAll("\\", "/")).toContain(runtimeOf("copied"));
+
+    const first = await compare(side("copied-first", runtimeOf("good"), "runtime c"), good);
+
+    expect(first.stderr).toContain("baseline: the exe loads");
+
+    const none = await compare(good, side("no-path", undefined, "runtime a"));
+
+    expect(none.code).toBe(1);
+    expect(none.stderr).toContain("names no scx-solid-runtime.js");
+
+    const missing = await compare(good, side("missing", runtimeOf("missing"), undefined));
+
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain("cannot read");
+
+    // Two files with the same bytes are the same script; the fake exe is then started and fails for another reason.
+    const same = await compare(good, side("same", runtimeOf("good"), "runtime a"));
+
+    expect(same.code).not.toBe(0);
+    expect(same.stderr).not.toContain("the exe loads");
   }, TIMEOUT_MS);
 });
