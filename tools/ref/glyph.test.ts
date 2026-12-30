@@ -70,6 +70,8 @@ describe("glyph texels", () => {
 
     // At (-1, -1) the pixels (0, 0) and (1, 0) are the glyph's (1, 1) and (2, 1).
     expect(reds(canvas, [glyph([-1, -1, 3, 2], UPRIGHT)])).toEqual([[50, 25, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+    // Over the left edge alone, below the first row: a column of -1 would land at the end of the row above.
+    expect(reds(canvas, [glyph([-1, 1, 3, 2], UPRIGHT)])).toEqual([[0, 0, 0, 0], [200, 150, 0, 0], [50, 25, 0, 0]]);
     expect(reds(canvas, [glyph([2, 2, 3, 2], UPRIGHT)])).toEqual([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 255, 200]]);
     expect(reds(canvas, [glyph([10, 0, 3, 2], UPRIGHT)])).toEqual([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
   });
