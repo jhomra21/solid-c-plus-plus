@@ -61,6 +61,13 @@ export function comparePictures(a: Picture, b: Picture, cap: number, { wanted, d
   return { maxDelta, worstAt, over, histogram };
 }
 
+/** The pixels the reference calls safe (design section 6), and how many of them are not equal to its own. */
+export function compareSafe(safe: Uint8Array, expected: Picture, actual: Picture) {
+  const result = comparePictures(expected, actual, 0, { wanted: (x, y) => safe[y * expected.width + x] === 1 });
+
+  return { safe: result.histogram.reduce((sum, pixels) => sum + pixels, 0), differ: result.over };
+}
+
 export function addHistogram(into: Histogram, from: Histogram): void {
   into[0] += from[0];
   into[1] += from[1];

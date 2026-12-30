@@ -1,12 +1,13 @@
 /**
  * The CPU reference renderer (D-64): what every pixel of a scene's picture must be, from the draw instances alone
  * (plans/cpu-reference-renderer-design.md sections 3.1 and 3.8, and the safe pixels of section 6). Written from the design, never from
- * the shader. Boxes only: glyphs are milestone R2. What it cannot judge is a finding, and a finding is never a pass.
+ * the shader. What it cannot judge is a finding, and a finding is never a pass.
  */
-import { boxSample, CLIP_FLAG, GRADIENT_FLAG, SHADOW_FLAG } from "./box.ts";
+import { badClip, boxSample, clipFields, GRADIENT_FLAG, notFinite, SHADOW_FLAG } from "./box.ts";
+import { glyphRefusal, glyphSample } from "./glyph.ts";
 
 import type { Sample } from "./box.ts";
-import type { BoxInstance, RefScene, Vec4 } from "./scene.ts";
+import type { BoxInstance, GlyphInstance, RefScene, Vec4 } from "./scene.ts";
 
 export type RefFrame = {
   readonly rgba: Uint8Array;
@@ -32,8 +33,6 @@ function clearOfBoundary(value: number): boolean {
   return Math.abs(levels - Math.floor(levels) - 0.5) >= MARGIN;
 }
 
-const finite = (values: readonly number[]) => values.every((value) => Number.isFinite(value));
-
 /** The fields the box's flags make the reference read, by name. */
 function readFields(box: BoxInstance): (readonly [string, readonly number[]])[] {
   const shadow = (box.flags & SHADOW_FLAG) !== 0;
@@ -44,29 +43,17 @@ function readFields(box: BoxInstance): (readonly [string, readonly number[]])[] 
 
   if (!shadow && (box.flags & GRADIENT_FLAG) !== 0) fields.push(["gradient", box.gradient]);
 
-  if ((box.flags & CLIP_FLAG) !== 0) fields.push(["clip", box.clip], ["clip_radius", [box.clip_radius]]);
-
-  return fields;
+  return [...fields, ...clipFields(box)];
 }
 
-/** Sizes paint never emits and the formulas do not define. A clip with no area is defined, and is judged. */
+/** Sizes paint never emits and the formulas do not define. */
 function badSize(box: BoxInstance): string | undefined {
   if (box.rect[2] <= 0 || box.rect[3] <= 0) return "rect has no size";
 
-  if (Math.min(...box.radii) < 0) return "radii is negative";
-
-  if ((box.flags & CLIP_FLAG) === 0) return undefined;
-
-  if (box.clip[2] < 0 || box.clip[3] < 0) return "clip has a negative size";
-
-  return box.clip_radius < 0 ? "clip_radius is negative" : undefined;
+  return Math.min(...box.radii) < 0 ? "radii is negative" : badClip(box);
 }
 
-function refusal(box: BoxInstance): string | undefined {
-  const broken = readFields(box).find(([, values]) => !finite(values));
-
-  return broken === undefined ? badSize(box) : `${broken[0]} is not finite`;
-}
+const boxRefusal = (box: BoxInstance) => notFinite(readFields(box)) ?? badSize(box);
 
 type Span = { readonly first: number; readonly last: number };
 
@@ -128,11 +115,11 @@ function record(canvas: Canvas, pixel: number, draw: number, sample: Sample, ble
 type Tie = { readonly x: number; readonly y: number; readonly stake: number };
 
 /**
- * Draws one box. Returns the first pixel whose center is exactly on the quad's edge and has half a level or more at stake: whether the
- * GPU draws it depends on its tie rule. Under half a level the byte stays as it is either way.
+ * Draws the pixels whose centers lie in the quad [left, top, right, bottom]. Returns the first pixel whose center is exactly on the
+ * quad's edge and has half a level or more at stake: whether the GPU draws it depends on its tie rule. Under half a level the byte
+ * stays as it is either way.
  */
-function drawBox(canvas: Canvas, box: BoxInstance, draw: number): Tie | undefined {
-  const [left, top, right, bottom] = quadOf(box);
+function fill(canvas: Canvas, [left, top, right, bottom]: Vec4, draw: number, sampleAt: (px: number, py: number) => Sample): Tie | undefined {
   const columns = span(left, right, canvas.width);
   const rows = span(top, bottom, canvas.height);
   let tie: Tie | undefined;
@@ -140,7 +127,7 @@ function drawBox(canvas: Canvas, box: BoxInstance, draw: number): Tie | undefine
   for (let y = rows.first; y <= rows.last; y += 1) {
     for (let x = columns.first; x <= columns.last; x += 1) {
       const pixel = y * canvas.width + x;
-      const sample = boxSample(box, x + 0.5, y + 0.5);
+      const sample = sampleAt(x + 0.5, y + 0.5);
       const blended = blend(canvas.rgba, pixel * 4, sample.color);
       const onEdge = x + 0.5 === left || x + 0.5 === right || y + 0.5 === top || y + 0.5 === bottom;
 
@@ -154,24 +141,48 @@ function drawBox(canvas: Canvas, box: BoxInstance, draw: number): Tie | undefine
 
 /** Judges and draws the box that is draw number `draw`; the text is what was wrong with it. */
 function addBox(canvas: Canvas, box: BoxInstance, draw: number): string | undefined {
-  const refused = refusal(box);
+  const refused = boxRefusal(box);
 
   if (refused !== undefined) return refused;
-  const tie = drawBox(canvas, box, draw);
+  const tie = fill(canvas, quadOf(box), draw, (px, py) => boxSample(box, px, py));
 
   return tie === undefined ? undefined : `a pixel center lies on its quad edge at (${tie.x}, ${tie.y}) with ${tie.stake.toFixed(2)} levels at stake`;
 }
 
-function frameFindings({ clear, scale, glyphs }: RefScene): string[] {
+/**
+ * The same for a glyph, whose quad is its rect. Its corner and size are whole pixels, so no pixel center is on an edge.
+ */
+function addGlyph(canvas: Canvas, glyph: GlyphInstance, atlas: RefScene["atlas"], draw: number): string | undefined {
+  const refused = glyphRefusal(glyph, atlas.side);
+
+  if (refused !== undefined) return refused;
+  const [x, y, width, height] = glyph.rect;
+
+  fill(canvas, [x, y, x + width, y + height], draw, (px, py) => glyphSample(glyph, atlas, px, py));
+
+  return undefined;
+}
+
+function frameFindings({ clear, scale }: RefScene): string[] {
   const findings: string[] = [];
 
-  if (!finite(clear)) findings.push("the clear color is not finite");
+  if (!clear.every((value) => Number.isFinite(value))) findings.push("the clear color is not finite");
 
   if (!Number.isFinite(scale)) findings.push("the scale is not finite");
 
-  if (glyphs.length > 0) findings.push(`${glyphs.length} glyph instance(s): glyphs are not built, R2`);
-
   return findings;
+}
+
+function addBoxAt(canvas: Canvas, { rects }: RefScene, index: number, draw: number): string | undefined {
+  const box = rects[index];
+
+  return box === undefined ? undefined : addBox(canvas, box, draw);
+}
+
+function addGlyphAt(canvas: Canvas, { glyphs, atlas }: RefScene, index: number, draw: number): string | undefined {
+  const glyph = glyphs[index];
+
+  return glyph === undefined ? undefined : addGlyph(canvas, glyph, atlas, draw);
 }
 
 export function render(scene: RefScene): RefFrame {
@@ -179,10 +190,10 @@ export function render(scene: RefScene): RefFrame {
   const findings = frameFindings(scene);
 
   for (const [draw, { glyph, index }] of scene.order.entries()) {
-    const box = glyph ? undefined : scene.rects[index];
-    const wrong = box === undefined ? undefined : addBox(canvas, box, draw);
+    const add = glyph ? addGlyphAt : addBoxAt;
+    const wrong = add(canvas, scene, index, draw);
 
-    if (wrong !== undefined) findings.push(`box ${index}: ${wrong}`);
+    if (wrong !== undefined) findings.push(`${glyph ? "glyph" : "box"} ${index}: ${wrong}`);
   }
 
   return { rgba: canvas.rgba, owner: canvas.owner, drawsPerPixel: canvas.draws, safe: canvas.safe, findings };

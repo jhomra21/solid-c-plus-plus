@@ -54,6 +54,7 @@ describe("the reference is written apart from the shader", () => {
     const refused = sources.flatMap((file) => specifiers(read(file)).filter((specifier) => !allowed(file, specifier)).map((specifier) => `tools/ref/${file} imports ${specifier}`));
 
     expect(sources).toContain("scene.ts");
+    expect(sources).toContain("glyph.ts");
     expect(refused).toEqual([]);
   });
 
