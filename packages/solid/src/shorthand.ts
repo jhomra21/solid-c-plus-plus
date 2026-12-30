@@ -2,7 +2,7 @@ import { SHORTHANDS } from "../../../schema/generated/shorthands.ts";
 
 import type { ShorthandInfo, ShorthandSource } from "../../../schema/generated/shorthands.ts";
 import { bitsOf, propInfo } from "./props.ts";
-import type { PropValue } from "./props.ts";
+import type { PropValue, SetValue, Written } from "./props.ts";
 import type { Style, TypeStyle } from "./style.ts";
 
 /**
@@ -17,8 +17,6 @@ import type { Style, TypeStyle } from "./style.ts";
  */
 
 const BY_KEY: ReadonlyMap<string, ShorthandInfo> = new Map(SHORTHANDS.map((info) => [info.key, info]));
-
-export type Written = ReadonlyMap<string, PropValue>;
 
 /** What a style key can hold: a prop value, a text style, or an array of arguments. */
 type Argument = PropValue | TypeStyle | readonly Argument[];
@@ -64,7 +62,7 @@ function fieldOf(info: ShorthandInfo, argument: Argument | undefined, field: str
   return value;
 }
 
-function valueOf(info: ShorthandInfo, source: ShorthandSource, args: readonly Argument[]): PropValue {
+function valueOf(info: ShorthandInfo, source: ShorthandSource, args: readonly Argument[]): SetValue {
   if ("value" in source) return source.value;
   const argument = args[source.param];
 
@@ -76,11 +74,11 @@ function valueOf(info: ShorthandInfo, source: ShorthandSource, args: readonly Ar
 }
 
 /** The props a shorthand sets for one value, each checked now so the error names the shorthand. A flag that is false sets nothing. */
-function expandOne(info: ShorthandInfo, value: Argument): readonly (readonly [string, PropValue])[] {
+function expandOne(info: ShorthandInfo, value: Argument): readonly (readonly [string, SetValue])[] {
   const args = argumentsOf(info, value);
 
   if (info.arity === "flag" && value === false) return [];
-  const sets: (readonly [string, PropValue])[] = [];
+  const sets: (readonly [string, SetValue])[] = [];
 
   for (const [prop, source] of info.sets) {
     const resolved = valueOf(info, source, args);
@@ -97,23 +95,33 @@ function expandOne(info: ShorthandInfo, value: Argument): readonly (readonly [st
   return sets;
 }
 
-function put(written: Map<string, PropValue>, name: string, value: PropValue): void {
+function put(written: SetValue[], name: string, value: SetValue): void {
   const info = propInfo(name);
 
   if (info.kind === "str") throw new TypeError(`${name} is a prop of the element, not of style`);
 
-  for (const other of written.keys()) {
-    if (other === name || (info.group !== null && propInfo(other).group === info.group)) written.delete(other);
+  for (let at = 0; at < written.length; at += 2) {
+    const other = String(written[at]);
+
+    if (other === name || (info.group !== null && propInfo(other).group === info.group)) {
+      written.splice(at, 2);
+      // There is only one: the second of a group already removed the first.
+      break;
+    }
   }
 
-  written.set(name, value);
+  written.push(name, value);
 }
 
 /** The props a style writes, in write order: shorthands expanded, repeats and group members resolved. */
 export function expandStyle(style: Style): Written {
-  const written = new Map<string, PropValue>();
+  const written: SetValue[] = [];
+  const values = Object.values<Argument>(style);
 
-  for (const [key, value] of Object.entries<Argument>(style)) {
+  // Not Object.entries: it makes an array for every key, and that was most of the time of a style change.
+  for (const [at, key] of Object.keys(style).entries()) {
+    const value = values[at];
+
     if (value === undefined) continue;
     const info = BY_KEY.get(key);
 
@@ -125,5 +133,6 @@ export function expandStyle(style: Style): Written {
     }
   }
 
-  return written;
+  // A pushed array has room to grow, and a node keeps the record for life: the copy is just as long as it must be.
+  return written.slice();
 }

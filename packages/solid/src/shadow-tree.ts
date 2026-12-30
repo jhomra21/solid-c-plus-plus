@@ -1,5 +1,5 @@
 import { ROOT_ID } from "./op-writer.ts";
-import type { Written } from "./shorthand.ts";
+import { NOTHING_WRITTEN } from "./props.ts";
 import type { Style } from "./style.ts";
 
 /**
@@ -59,11 +59,11 @@ export class SceneNode {
   previous: SceneNode | undefined;
   alive = true;
   /** The last style given, so an unchanged style is skipped. */
-  style: Style = {};
+  style: Style | undefined;
   /** The props that style wrote (shorthands expanded), so a change writes only what changed. */
-  written: Written = new Map();
-  /** The last value of each direct prop, by name. */
-  props = new Map<string, string | number | boolean>();
+  written = NOTHING_WRITTEN;
+  /** The last value of each direct prop. */
+  props = NOTHING_WRITTEN;
   content = "";
 
   constructor(kind: NodeKind, id: number) {

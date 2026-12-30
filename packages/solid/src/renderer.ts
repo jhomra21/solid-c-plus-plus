@@ -7,7 +7,7 @@ import { connectEvents, forgetPress, setPress } from "./events.ts";
 import type { PressHandler } from "./events.ts";
 import { SCRATCH_BROKEN, installedHost, scratchView } from "./host.ts";
 import { OpWriter } from "./op-writer.ts";
-import { propInfo, writeProp, writeStyleBlock, writeStyleChanges } from "./props.ts";
+import { indexOfName, propInfo, writeProp, writeStyleBlock, writeStyleChanges } from "./props.ts";
 import { expandStyle } from "./shorthand.ts";
 import type { PropValue } from "./props.ts";
 import { SceneNode, firstRealFrom, isDescendantOf, link, makeRoot, subtreeIds, unlink } from "./shadow-tree.ts";
@@ -181,34 +181,34 @@ function setStyle(node: SceneNode, style: Style | undefined): void {
   const target = touched();
 
   if (node.style === style) return;
-  const next = style ?? {};
-  const written = expandStyle(next);
+  const written = expandStyle(style ?? {});
 
-  if (node.written.size === 0) {
+  if (node.written.length === 0) {
     writeStyleBlock(target.writer, node.id, written);
   } else {
     writeStyleChanges(target.writer, node.id, written, node.written);
   }
 
-  node.style = next;
+  node.style = style;
   node.written = written;
 }
 
 function setDirectProp(node: SceneNode, name: string, value: PropValue): void {
   const target = touched();
   const info = propInfo(name);
+  const at = indexOfName(node.props, name);
 
   if (value === undefined) {
-    if (!node.props.has(name)) return;
+    if (at < 0) return;
     target.writer.unset(node.id, info.id);
-    node.props.delete(name);
+    node.props = node.props.toSpliced(at, 2);
 
     return;
   }
 
-  if (node.props.get(name) === value) return;
+  if (at >= 0 && node.props[at + 1] === value) return;
   writeProp(target.writer, node.id, info, value);
-  node.props.set(name, value);
+  node.props = at < 0 ? node.props.concat(name, value) : node.props.with(at + 1, value);
 }
 
 function setProperty<T>(node: SceneNode, name: string, value: T): void {

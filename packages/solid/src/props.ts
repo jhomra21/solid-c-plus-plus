@@ -3,7 +3,6 @@ import { ENUMS, PROPS } from "../../../schema/generated/schema.ts";
 import type { PropInfo } from "../../../schema/generated/schema.ts";
 import { f32Bits } from "./op-writer.ts";
 import type { OpWriter, StyleBits } from "./op-writer.ts";
-import type { Written } from "./shorthand.ts";
 
 /** The prop table from the generated schema, by name. */
 const PROP_BY_NAME: ReadonlyMap<string, PropInfo> = new Map(PROPS.map((info) => [info.name, info]));
@@ -20,6 +19,27 @@ const BYTE_BITS = 8;
 
 /** A value an element prop or a style entry can hold. */
 export type PropValue = string | number | boolean | undefined;
+
+/** A value that is set. */
+export type SetValue = string | number | boolean;
+
+/**
+ * What a node's style or its direct props wrote, for the next change to be compared with: name, value, name, value and so on, in the
+ * order they were written. Every node keeps two of these for life, so it is one flat array: a Map takes several times the memory.
+ */
+export type Written = readonly SetValue[];
+
+/** The record of every node that wrote nothing. A record is replaced, never changed in place, so all of them share this one. */
+export const NOTHING_WRITTEN: Written = [];
+
+/** Where `name` is in a record (its value is the next entry), or -1. */
+export function indexOfName(written: Written, name: string): number {
+  for (let at = 0; at < written.length; at += 2) {
+    if (written[at] === name) return at;
+  }
+
+  return -1;
+}
 
 export function propInfo(name: string): PropInfo {
   const info = PROP_BY_NAME.get(name);
@@ -145,10 +165,10 @@ function styleInfo(name: string): PropInfo {
 export function writeStyleBlock(writer: OpWriter, id: number, style: Written): void {
   const entries: StyleBits[] = [];
 
-  for (const [name, value] of style) {
-    const info = styleInfo(name);
+  for (let at = 0; at < style.length; at += 2) {
+    const info = styleInfo(String(style[at]));
 
-    entries.push([info.id, bitsOf(info, value)]);
+    entries.push([info.id, bitsOf(info, style[at + 1])]);
   }
 
   if (entries.length > 0) writer.setStyleBlock(id, entries);
@@ -160,19 +180,23 @@ export function writeStyleBlock(writer: OpWriter, id: number, style: Written): v
  * without a prop the shadow tree still has.
  */
 export function writeStyleChanges(writer: OpWriter, id: number, style: Written, previous: Written): void {
-  const changed: (readonly [PropInfo, PropValue])[] = [];
+  const changed: number[] = [];
 
-  for (const [name, value] of style) {
-    if (previous.get(name) === value) continue;
-    const info = styleInfo(name);
+  for (let at = 0; at < style.length; at += 2) {
+    const name = String(style[at]);
+    // The keys mostly come in the order of the last style, so the same place is tried first.
+    const before = previous[at] === name ? at : indexOfName(previous, name);
 
-    bitsOf(info, value);
-    changed.push([info, value]);
+    if (before >= 0 && previous[before + 1] === style[at + 1]) continue;
+    bitsOf(styleInfo(name), style[at + 1]);
+    changed.push(at);
   }
 
-  for (const name of previous.keys()) {
-    if (!style.has(name)) writer.unset(id, styleInfo(name).id);
+  for (let at = 0; at < previous.length; at += 2) {
+    const name = String(previous[at]);
+
+    if (style[at] !== name && indexOfName(style, name) < 0) writer.unset(id, styleInfo(name).id);
   }
 
-  for (const [info, value] of changed) writeProp(writer, id, info, value);
+  for (const at of changed) writeProp(writer, id, styleInfo(String(style[at])), style[at + 1]);
 }
