@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { render } from "./render.ts";
-import { BLACK, BLUE, box, CLIP, GRADIENT, GREEN, pixelOf, RED, SHADOW, sceneOf, WHITE } from "./test-scenes.ts";
+import { BLACK, BLUE, box, CLIP, glyph, GRADIENT, GREEN, pixelOf, RED, SHADOW, sceneOf, WHITE } from "./test-scenes.ts";
 
 import type { BoxInstance, Vec4 } from "./scene.ts";
 import type { Canvas } from "./test-scenes.ts";
@@ -232,11 +232,12 @@ describe("what the reference refuses to judge", () => {
     expect(refused({ clip_radius: -1, clip: [0, 0, 4, 4], flags: CLIP }).findings).toEqual(["box 0: clip_radius is negative"]);
   });
 
-  test("[findings-fail] a glyph is not judged yet, and a clear color that is not a number is a finding", () => {
-    const glyph = { rect: [0, 0, 2, 2], uv: [0, 0, 1, 1], clip: [0, 0, 0, 0], color: WHITE, opacity: 1, clip_radius: 0, flags: 0 } as const;
-    const scene = { ...sceneOf(DARK, []), glyphs: [glyph, glyph], order: [{ glyph: true, index: 0 }, { glyph: true, index: 1 }] };
+  test("[findings-fail] each glyph that cannot be judged and a clear color that is not a number are findings", () => {
+    // No atlas, so the texels the uv names are none.
+    const unread = glyph([0, 0, 2, 2], [0, 0, 1, 1]);
+    const reason = "rect is 2 by 2 and uv names 0 by 0 texels";
 
-    expect(render(scene).findings).toEqual(["2 glyph instance(s): glyphs are not built, R2"]);
+    expect(render(sceneOf(DARK, [unread, unread])).findings).toEqual([`glyph 0: ${reason}`, `glyph 1: ${reason}`]);
     expect(render(sceneOf({ width: 2, height: 2, clear: [Number.NaN, 0, 0] }, [])).findings).toEqual(["the clear color is not finite"]);
   });
 

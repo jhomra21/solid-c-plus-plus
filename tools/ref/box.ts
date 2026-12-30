@@ -38,13 +38,13 @@ export function erf(x: number): number {
   return (2 / Math.sqrt(Math.PI)) * Math.exp(-x * x) * sum;
 }
 
-function premultiply([r, g, b, a]: Vec4): Vec4 {
+export function premultiply([r, g, b, a]: Vec4): Vec4 {
   const alpha = a / 255;
 
   return [(r / 255) * alpha, (g / 255) * alpha, (b / 255) * alpha, alpha];
 }
 
-const scale = ([r, g, b, a]: Vec4, by: number): Vec4 => [r * by, g * by, b * by, a * by];
+export const scale = ([r, g, b, a]: Vec4, by: number): Vec4 => [r * by, g * by, b * by, a * by];
 
 const add = (p: Vec4, q: Vec4): Vec4 => [p[0] + q[0], p[1] + q[1], p[2] + q[2], p[3] + q[3]];
 
@@ -103,13 +103,39 @@ function shadowColor(box: BoxInstance, px: number, py: number): Sample {
   return { color: scale(premultiply(box.fill), coverage.value), exact: coverage.exact };
 }
 
-function clipCoverage({ clip, clip_radius: radius, flags }: BoxInstance, px: number, py: number): Coverage {
+/** The fields of a clip, as boxes and glyphs carry them. */
+type Clipped = Pick<BoxInstance, "clip" | "clip_radius" | "flags">;
+
+type Fields = readonly (readonly [string, readonly number[]])[];
+
+/** The clip fields that are read, by name: none without the flag. */
+export function clipFields({ clip, clip_radius: radius, flags }: Clipped): Fields {
+  return (flags & CLIP_FLAG) === 0 ? [] : [["clip", clip], ["clip_radius", [radius]]];
+}
+
+/** The first of the fields with a value that is not finite, as a finding's words. */
+export function notFinite(fields: Fields): string | undefined {
+  const broken = fields.find(([, values]) => !values.every((value) => Number.isFinite(value)));
+
+  return broken === undefined ? undefined : `${broken[0]} is not finite`;
+}
+
+/** A clip with no area is defined, and is judged; one of negative size is not. */
+export function badClip({ clip, clip_radius: radius, flags }: Clipped): string | undefined {
+  if ((flags & CLIP_FLAG) === 0) return undefined;
+
+  if (clip[2] < 0 || clip[3] < 0) return "clip has a negative size";
+
+  return radius < 0 ? "clip_radius is negative" : undefined;
+}
+
+export function clipCoverage({ clip, clip_radius: radius, flags }: Clipped, px: number, py: number): Coverage {
   if ((flags & CLIP_FLAG) === 0) return whole(1);
 
   return whole(edgeCoverage(roundedDistance(clip, [radius, radius, radius, radius], px, py)));
 }
 
-const unit = (value: number) => Math.min(1, Math.max(0, value));
+export const unit = (value: number) => Math.min(1, Math.max(0, value));
 
 /** The source of the blend at the pixel center (px, py). */
 export function boxSample(box: BoxInstance, px: number, py: number): Sample {
