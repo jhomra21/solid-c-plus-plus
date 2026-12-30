@@ -691,7 +691,7 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 
 **D-69. Our work never takes the whole PC.** (2026-12-28)
 - **Owner:** all 24 cores is too much, "maybe 12 or 8", because other things run on the machine too. Weigh every decision about builds, tests and workers with this in mind.
-- **Limit:** everything we run on the Windows PC uses at most 8 of its 24 logical cores together, also when it looks idle, and at most 4 while the owner is using it. This covers lint, builds, tests and all workers, so heavy jobs run one after another.
+- **Limit:** everything we run on the Windows PC uses at most 8 of its 24 logical cores together, also when it looks idle, and at most 6 while the owner is using it (4 until 2026-12-30, when the owner raised it). This covers lint, builds, tests and all workers, so heavy jobs run one after another.
 - **Defaults:** on a developer machine the tools start at most 8 processes and never more than half of the logical cores. CI uses all the cores it has. The Mac keeps its own sharing rules (one heavy job at a time).
 - **Cost:** checks take longer than they could. Move heavy checking to CI where that gives the same proof.
 
