@@ -15,7 +15,7 @@ When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/d
 1. Build the picture corpus again, because it is tied to the committed engine and packages: `bun tools/ref/measure.ts --apps 2000 --write artifacts/ref/<file>` on hardware D3D11, then compare WARP and Metal. Add the Metal row to `tools/ref/caps.json` and `tools/ref/README.md`, and record the result in D-64.
 2. M7 on the Mac: A/B against 89341b1 for stress, startup, paint and pictures, `bun run bench:mem-limit`, the file-reading marks, and the Yoga change (D-67).
 3. Finish `plans/phase-2-report.md`. The owner accepts or rejects it, as a new decision.
-4. The CPU reference renderer (D-64, `plans/cpu-reference-renderer-design.md`). Ask the owner first whether its step R5 is included.
+4. The CPU reference renderer, R0 to R5 (D-64, `plans/cpu-reference-renderer-design.md`). It is being built on `ci/ref-*` branches; nothing of it is merged before the owner has accepted the Phase 2 report.
 5. Phase 3 (text, editing, IME), design first, together with the launcher's step L1 (D-71, `plans/launcher.md`).
 
 ## Rules that are easy to miss

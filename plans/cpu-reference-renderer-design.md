@@ -1,6 +1,6 @@
 # CPU reference renderer: design (D-64)
 
-Status: design only, for the owner. Nothing here is built. Written 2026-12-27 from the checkout at 1fc51c5, the nightly fix (e1066d9, on master since, cited as `e1066d9:`), and Rune at fe9b5cfd (cited as `rune:`).
+Status: accepted by the owner on 2026-12-30 with R5 included (D-64). Since this was written, tear T5b has built the adapter key, the cap comparison, `caps.json` and `measure.ts` in `tools/ref/`, and the goldens use the cap; the design uses those as they are. Written 2026-12-27 from the checkout at 1fc51c5, the nightly fix (e1066d9, on master since, cited as `e1066d9:`), and Rune at fe9b5cfd (cited as `rune:`).
 
 Decisions followed: D-64 (the reference is its own milestone after Phase 2 M7, cap per channel, zero outlier pixels), D-18 (failure list before code), D-63 (generated apps, planted bugs, TypeScript hosts in Bun), D-65 (old tests stay), D-31 (blending in sRGB-encoded space), D-51 (glyph texels read exactly), D-24 and D-25 (lint).
 
