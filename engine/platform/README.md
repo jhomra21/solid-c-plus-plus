@@ -5,7 +5,7 @@ The window interface. No OS types appear in these headers. A platform library (`
 - `window.h`: `WindowSpec` (title, logical size, `visible`), `WindowMetrics` (logical size, scale, device pixels), `Event` / `EventKind` (`kCloseRequested`, `kResized`, `kExposed`), `NativeHandle` (opaque window and instance pointers for the GPU), abstract `Window` (`metrics`, `native_handle`, `show`, `is_open`, `request_close`, `poll_events`, `wait_events`, `invalidate`, `take_invalidation`), `create_window(spec)`.
 - `run_loop.h`: `FrameHandler` (`on_event`, `on_frame`, optional `deadline` and `on_deadline`) and `run(window, handler)`. Everything runs on the calling thread.
 
-`visible = false` creates the window hidden; `show()` makes it appear (D-41). On Windows the hidden window is shown *cloaked* (`DWMWA_CLOAK`), which is on the desktop but invisible, so the slow part of showing a window runs while the GPU starts; `show()` uncloaks it with the OS fade-in turned off for that one show. Without this a window is white until its first present, and a window shown after its first frame fades in over about 110 ms: both measured here, and the first fails the no-white-flash rule. macOS orders the window front in `show()` (not run here).
+`visible = false` creates the window hidden; `show()` makes it appear (D-41). On Windows the hidden window is shown *cloaked* (`DWMWA_CLOAK`), which is on the desktop but invisible, so the slow part of showing a window runs while the GPU starts; `show()` uncloaks it with the OS fade-in turned off for that one show. Without this a window is white until its first present, and a window shown after its first frame fades in over about 110 ms: both measured here, and the first fails the no-white-flash rule. macOS orders the window front in `show()`.
 
 A close request is only a request: the handler calls `Window::request_close()` when it is ready.
 
@@ -23,7 +23,14 @@ Ways this can fail, written before the code:
 6. **A stray wake** (`WM_APP` posted by `invalidate()` from another thread) is consumed and ignored by the window procedure; it only ends the wait.
 7. **A minimized window** (zero size): the renderer pauses on a zero size and the restore sends `kResized`/`kExposed`, which draws again. Not covered by an automated test yet: there is no window-control harness, so a resize, a minimize and a restore are checked by hand only.
 
-The macOS loop mirrors the Win32 one and has not been built or run here.
+On macOS an AppKit callback can queue an event without ending the OS wait, which a Win32 message cannot do. The rows below cover it.
+
+8. **macOS: a callback runs inside the wait and only queues its event** (restore from minimized, uncovered, resign key, a size change). It comes from a notification, not an `NSEvent`, so the wait goes on and the frame it asks for is not drawn until something else ends the wait. A push into the queue during a wait must end it. Check: `[event-in-wait]` in `tools/e2e/wake.test.ts`, which fires each callback from a main-queue block and fails when a wait that ran to its limit delivered the event.
+9. **macOS: a callback runs between two waits** (inside `show()` or a frame), and the next wait sleeps on the queued event. A wait with a queued event must not sleep. Check: `[event-before-wait]` in the same file.
+10. **The wake for a queued event turns into a busy loop or an extra frame**: the marker is posted only while a wait is in progress, and one wait drains the queue. Check: `[quiet-after]` in the same file (after the last event, a stretch with no frame, no event and few wakes), and the idle CPU and count rows of `timers.test.ts` and `dev.test.ts`.
+11. **An expose is counted and never drawn** in a real app: the loop sleeps on it until the exit turn. Check: `[expose-drawn]`, in the idle count rows (`tools/tear/README.md`, timing rows C10).
+
+The macOS loop is built and run on the owner's Mac and in the `macos` workflow.
 
 ## Pointer press and release (Phase 1 M4, D-57 Q3)
 
