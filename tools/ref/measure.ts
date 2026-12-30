@@ -3,7 +3,9 @@
  * (D-64, tools/ref/README.md). Build first: it runs the executables of the default debug preset (SCX_PRESET picks another).
  *
  *   bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] [--apps 2000] [--jobs 8] [--write file] [--against file] [--goldens]
+ *   bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] --scenes paint-lab
  *
+ * --scenes compares this adapter with the CPU reference renderer instead (measure-scenes.ts).
  * --write keeps this adapter's pictures in one file; --against compares them with such a file (the app count is the file's);
  * --goldens draws every golden scene and compares it with its checked-in picture, with the adapter's cap of caps.json. Reports
  * and findings go to artifacts/ref/. The exit code is 1 when a golden is over the cap or a corpus picture over the ceiling.
@@ -31,6 +33,7 @@ import { keyName, readAdapter } from "./adapter.ts";
 import { capFor, CEILING } from "./caps.ts";
 import { addHistogram, comparePictures } from "./compare.ts";
 import { assertSameCorpus, decodeCorpus, encodeCorpus, sha256 } from "./corpus.ts";
+import { measureScenes } from "./measure-scenes.ts";
 
 import type { AppSpec } from "../tear/gen/spec.ts";
 import type { Adapter } from "./adapter.ts";
@@ -291,7 +294,7 @@ async function measureCorpus(asked: Target, options: { readonly apps: number; re
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { backend: { type: "string" }, warp: { type: "boolean", default: false }, apps: { type: "string", default: "2000" }, jobs: { type: "string", default: "8" }, write: { type: "string" }, against: { type: "string" }, goldens: { type: "boolean", default: false } },
+    options: { backend: { type: "string" }, warp: { type: "boolean", default: false }, apps: { type: "string", default: "2000" }, jobs: { type: "string", default: "8" }, write: { type: "string" }, against: { type: "string" }, goldens: { type: "boolean", default: false }, scenes: { type: "string" } },
   });
 
   const asked = target(values.backend, values.warp);
@@ -299,6 +302,8 @@ async function main(): Promise<void> {
   const jobs = Number(values.jobs);
 
   if (!Number.isInteger(apps) || apps < 1 || !Number.isInteger(jobs) || jobs < 1) throw new Error("--apps and --jobs are whole numbers above 0");
+
+  if (values.scenes !== undefined) await measureScenes(values.scenes, asked, (adapter) => assertAsked(asked, adapter));
 
   if (values.goldens) {
     const { summary, adapter } = await measureGoldens(asked);
