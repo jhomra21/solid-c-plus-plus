@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "scx/platform/window.h"
@@ -34,10 +35,16 @@ class EventQueue {
   /** Queues a pointer event at a position in logical points from the top left. */
   void push_pointer(EventKind kind, double x, double y);
   std::vector<Event> take();
+  bool empty() const { return pending_.empty(); }
+  /** Called after each event is queued, whichever callback queued it. */
+  void set_listener(std::function<void()> listener);
 
  private:
+  void push(const Event& event);
+
   WindowMetrics last_;
   std::vector<Event> pending_;
+  std::function<void()> listener_;
 };
 
 }  // namespace scx::platform

@@ -35,24 +35,30 @@ void EventQueue::note_geometry(const WindowGeometry& geometry) {
 
   if (metrics.pixels == last_.pixels && metrics.scale == last_.scale) return;
   last_ = metrics;
-  pending_.push_back({.kind = EventKind::kResized, .metrics = metrics});
+  push({.kind = EventKind::kResized, .metrics = metrics});
 }
 
 void EventQueue::push_close_request() {
-  pending_.push_back({.kind = EventKind::kCloseRequested, .metrics = last_});
+  push({.kind = EventKind::kCloseRequested, .metrics = last_});
 }
 
-void EventQueue::push_exposed() {
-  pending_.push_back({.kind = EventKind::kExposed, .metrics = last_});
-}
+void EventQueue::push_exposed() { push({.kind = EventKind::kExposed, .metrics = last_}); }
 
 void EventQueue::push_pointer(EventKind kind, double x, double y) {
-  pending_.push_back({
+  push({
       .kind = kind,
       .metrics = last_,
       .x = static_cast<float>(finite_or(x, 0.0)),
       .y = static_cast<float>(finite_or(y, 0.0)),
   });
+}
+
+void EventQueue::set_listener(std::function<void()> listener) { listener_ = std::move(listener); }
+
+void EventQueue::push(const Event& event) {
+  pending_.push_back(event);
+
+  if (listener_) listener_();
 }
 
 std::vector<Event> EventQueue::take() { return std::exchange(pending_, {}); }

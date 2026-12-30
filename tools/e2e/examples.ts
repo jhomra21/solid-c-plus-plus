@@ -224,11 +224,14 @@ export function idleCountProblems(short: LoopStats, long: LoopStats): readonly s
 
   if (long.appFrames > short.appFrames) problems.push(`app frames ${short.appFrames} then ${long.appFrames}`);
 
-  // The total is not compared between the runs: the OS may give an expose a frame of its own, let it share one, or deliver it on
-  // the exit turn, where it is never drawn (tools/tear/README.md, timing rows C8).
+  // The total is not compared between the runs: the OS may give an expose a frame of its own or let it share one
+  // (tools/tear/README.md, timing rows C8).
   const accounted = 1 + long.resized + long.exposed + long.appFrames;
 
   if (long.frames > accounted) problems.push(`${long.frames} frames with ${accounted} accounted for`);
+
+  // An expose that the loop slept on is handled on the exit turn and never drawn (timing rows C10).
+  if (long.exposed > 0 && long.frames < 2) problems.push(`${long.exposed} exposes and no frame after the first`);
 
   // A wait that runs to its limit ends at a deadline, so more of them than deadlines is a poll. Windows may end a wait a little
   // early, which leaves a deadline with none, so the two runs are not compared with each other.

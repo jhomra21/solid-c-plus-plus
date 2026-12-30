@@ -6,6 +6,7 @@ The Cocoa implementation of `scx-platform`. It has no public headers; link `scx:
 - `metrics().scale` is `NSWindow.backingScaleFactor` (2.0 on a Retina display). Logical size is the view's bounds; device pixels are the rounded product.
 - `kResized` is queued from `setFrameSize:` and `viewDidChangeBackingProperties` (moving between displays), and only when the device size or scale actually changed.
 - `windowShouldClose:` queues `kCloseRequested` and returns NO. The window closes when the app calls `request_close()`, as on Windows.
+- AppKit can call the delegate and view from a notification while `wait_events()` blocks, which does not end the wait. So a push into the event queue during a wait posts the `wake()` marker, and a wait that starts with queued events does not sleep (`engine/platform/README.md`, failures 8 to 11).
 - `poll_events()` drains `NSApp` without blocking. The process becomes a regular foreground app (`NSApplicationActivationPolicyRegular`) the first time a window is created.
 - `native_handle()` returns the `NSView` as `NativeHandle::Kind::kCocoaView`. `scx-gpu` reads its layer.
 
@@ -15,6 +16,8 @@ The Cocoa implementation of `scx-platform`. It has no public headers; link `scx:
 | --- | --- |
 | `src/cocoa_window.mm` | Cocoa glue only: the view, the delegate, the window, the event pump. Built with `-fobjc-arc`. |
 | `src/window_state.h/.cc` | Plain C++: `make_metrics` (rounding, bad scale and size handling) and `EventQueue` (resize de-duplication, close requests). These are linted by anti-slop-cpp; the `.mm` file is not. |
+
+`wake-lab/main.mm` builds `scx-wake-lab`, which runs a hidden window on the real run loop and fires each callback during and between waits; `tools/e2e/wake.test.ts` reads its report.
 
 Objective-C types, `__bridge` casts and `.mm` files stay inside this library. Only `-fobjc-arc` on `OBJCXX` sources is set; the `.cc` file never sees ARC.
 

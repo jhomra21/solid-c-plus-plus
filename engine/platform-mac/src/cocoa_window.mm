@@ -165,6 +165,8 @@ class CocoaWindow final : public Window {
   ScxView* view_ = nil;
   ScxWindowDelegate* delegate_ = nil;
   EventQueue events_;
+  // True while wait_events blocks in the OS wait.
+  bool waiting_ = false;
 };
 
 WindowGeometry CocoaWindow::geometry() const {
@@ -197,6 +199,10 @@ void CocoaWindow::attach(const WindowSpec& spec) {
   window_.delegate = delegate_;
 
   events_.reset(geometry());
+  // AppKit also calls back from notifications, which do not end the OS wait by themselves.
+  events_.set_listener([this] {
+    if (waiting_) wake();
+  });
   delegate_.onCloseRequest = ^{
     events_.push_close_request();
   };
@@ -287,6 +293,9 @@ std::vector<Event> CocoaWindow::poll_events() {
 }
 
 std::vector<Event> CocoaWindow::wait_events(std::optional<std::chrono::milliseconds> timeout) {
+  // Queued since the last take, inside show() or a frame: there is nothing to sleep for.
+  if (!events_.empty()) return poll_events();
+
   @autoreleasepool {
     NSDate* const until =
         timeout
@@ -294,10 +303,12 @@ std::vector<Event> CocoaWindow::wait_events(std::optional<std::chrono::milliseco
             : [NSDate distantFuture];
 
     // Blocks in the run loop, using no CPU, until an event, wake() or the timeout.
+    waiting_ = true;
     NSEvent* const event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                               untilDate:until
                                                  inMode:NSDefaultRunLoopMode
                                                 dequeue:YES];
+    waiting_ = false;
 
     if (event != nil) [NSApp sendEvent:event];
   }

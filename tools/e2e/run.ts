@@ -45,6 +45,7 @@ const ALONE = {
   "startup.test.ts": "launches real windows and reads the time of each startup step",
   "stress-daw.test.ts": "times frames and counts allocations",
   "timers.test.ts": "times timers, measures idle CPU and counts wake-ups",
+  "wake.test.ts": "counts wake-ups on its window",
   "wasm.test.ts": "times frames in a browser and builds the web site",
 } satisfies Readonly<Record<string, string>>;
 
