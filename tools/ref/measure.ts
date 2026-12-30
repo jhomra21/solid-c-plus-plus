@@ -3,7 +3,7 @@
  * (D-64, tools/ref/README.md). Build first: it runs the executables of the default debug preset (SCX_PRESET picks another).
  *
  *   bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] [--apps 2000] [--jobs 8] [--write file] [--against file] [--goldens]
- *   bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] --scenes paint-lab
+ *   bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] --scenes paint-lab|hello|cards|all
  *
  * --scenes compares this adapter with the CPU reference renderer instead (measure-scenes.ts).
  * --write keeps this adapter's pictures in one file; --against compares them with such a file (the app count is the file's);
