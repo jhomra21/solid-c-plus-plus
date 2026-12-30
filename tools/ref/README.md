@@ -1,6 +1,6 @@
 # tools/ref: the picture cap (D-64, tear T5)
 
-A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, only the input is built (milestone R0): the scene file and its reader, `scene.ts`. See "The scene file" below.
+A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`) and boxes (R1) are built; glyphs are not. See "The scene file" and "The box reference renderer" below.
 
 ## State (2026-12-28): the goldens use the cap
 
@@ -106,9 +106,54 @@ Replay: `bun tools/ref/measure.ts --warp --against artifacts/ref/corpus-d3d11.sc
 
 A hello frame at 800 by 600 with the 512 atlas is 263,108 bytes. The reader refuses a wrong magic, version or stride, a length that does not match the counts, runs that do not draw every instance once in list order, a flag bit the schema does not name, and a schema with a kind, field, type or flag it has no rule for.
 
+## The box reference renderer (R1)
+
+`render(scene)` in `render.ts` gives what every pixel of a scene's picture must be, from the box instances alone: `distance.ts` (design section 3.2), `box.ts` (3.3, 3.4, 3.6) and `render.ts` (3.1, 3.8, and the safe pixels of section 6). It is written from the design, never from the shader (`independence.test.ts`; the measuring files are on its exempt list). A finding is never a pass.
+
+```sh
+bun test tools/ref
+bun tools/ref/measure.ts [--backend d3d11|d3d12] [--warp] --scenes paint-lab
+```
+
+The second command draws every paint-lab scene without text at scale 1, 1.5 and 2, compares it with the reference at the ceiling of 2 and exits 1 for a pixel over it or a finding, keeping the scene file and both pictures under `artifacts/ref/findings/`.
+
+Where the design left a choice:
+
+- Findings, and the instance is not drawn: a value that is read and is not finite; a box without size (paint emits none); a negative radius, clip size or clip radius; any glyph. A clip of zero size is evaluated as written. Opacity, blur and border width outside paint's range are evaluated as written, and the source is limited to 0 to 1.
+- A pixel center on a quad edge cannot have half a level at stake while opacity is at most 1: a shadow's coverage there is at most 0.00135, 0.34 levels. So the edge-tie finding fires only for an opacity above 1.
+- A pixel is safe only if the clear color is also a quarter level from a rounding boundary. A shadow's coverage counts as exactly 0 or 1 where `erf` is 1 to double precision.
+- "50% red over white is 255, 128, 128" holds for opacity 0.5, where green is a tie at 127.5. A fill alpha byte of 128 gives 255, 127, 127.
+
+### The shadow model's own error (row R22)
+
+Against the Gaussian blur of the box, at a corner of a box far larger than the blur (`shadow.test.ts`). The largest error anywhere is at the corner point itself, where the model says 0.5 and the blur is 0.25.
+
+| Sigma | Anywhere | At pixel centers, corner on a whole pixel |
+| --- | --- | --- |
+| 2 | 0.250000 (63.75 levels) | 0.240257 (61.27 levels) |
+| 8 | 0.250000 (63.75 levels) | 0.249379 (63.59 levels) |
+| 32 | 0.250000 (63.75 levels) | 0.249961 (63.74 levels) |
+
+A box much smaller than the blur is further off: the model tends to 0.5 at its center and the blur to 0.
+
+### Paint-lab against the reference (2026-12-30, RTX 5070 Ti, driver 32.0.16.2101, WARP 10.0.26100.9818)
+
+30 pictures: ten scenes at three scales. `combined`, `clip`, `clip-transform` and `transform` are left out, since they have text. Scale is in device pixels, so the 1.5 scale has fractional edges. Metal is not measured.
+
+| Adapter | Worst | Pixels at 0, 1, 2, more | Over 2 | Safe pixels that differ (of 5,094,555) |
+| --- | --- | --- | --- | --- |
+| D3D11 hardware | 246 | 5421647, 146299, 2, 52 | 52 | 52 |
+| D3D12 hardware | 246 | 5421647, 146299, 2, 52 | 52 | 52 |
+| D3D11 WARP | 1 | 5511306, 56694, 0, 0 | 0 | 0 |
+| D3D12 WARP | 1 | 5511306, 56694, 0, 0 | 0 | 0 |
+
+The reference takes 11 to 66 ms a picture, about 1 s for the 30.
+
+**Open finding: a hard gradient stop through a column of pixel centers, on the RTX.** `gradient` at 1.5x, box `hard`: rect [252, 192, 195, 105], direction (1, 0), both stops 0.5. The centers of column 349 are at x = 349.5, the box's own middle, so there q.x = 0, L = 195 and s = 0.5 exactly, on all 105 rows. By section 3.3, s >= a gives the second color, (255, 0, 0). WARP draws it. The RTX draws the first color, (59, 130, 246), in rows 192 to 243 and the second in rows 244 to 296, on D3D11 and D3D12. The likely reason is that the GPU's s is not exactly 0.5 there (not established; the shader was not read for this). `engine/gpu/README.md` row 5 asks only that the pixel at the stop be one of the two colors, so the engine's own rule holds. The design's section 3 and its safe-pixel rule do not cover a pixel on a discontinuity; that is a question for the owner before R3 gates safe pixels.
+
 ## The reference renderer: ways this can fail
 
-Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-design.md` (rows R1 to R24) and, from R25, the further ways milestone R0 can fail. "Proven by" is the milestone of that file's section 10 whose test or step proves the row. The renderer itself (distance, coverage, blending) starts at R1.
+Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-design.md` (rows R1 to R24) and, from R25, the further ways milestone R0 can fail. "Proven by" is the milestone of that file's section 10 whose test or step proves the row. The box renderer (distance, coverage, blending) is R1.
 
 | # | How it goes wrong | Check | Proven by |
 | --- | --- | --- | --- |
