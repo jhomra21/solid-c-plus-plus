@@ -179,8 +179,28 @@ export function loopStats(stdout: string): LoopStats {
 
   if (line === undefined) throw new Error(`the run printed no stats line: ${stdout.slice(-400)}`);
 
-  // SAFETY: windowed_run.cc prints this line with exactly these members, all whole numbers.
-  return JSON.parse(line) as LoopStats;
+  // The line starts with "{", so this is an object. Any member may be missing or not a number: count() looks before it is used.
+  const parsed: Partial<LoopStats> = JSON.parse(line);
+
+  // A member that is missing would make every comparison of the count rows false, so they would pass.
+  const count = (member: keyof LoopStats): number => {
+    const value = parsed[member];
+
+    if (!Number.isInteger(value)) throw new Error(`the stats line has no whole number "${member}": ${line}`);
+
+    return Number(value);
+  };
+
+  return {
+    frames: count("frames"),
+    appFrames: count("appFrames"),
+    resized: count("resized"),
+    exposed: count("exposed"),
+    wakes: count("wakes"),
+    timedWakes: count("timedWakes"),
+    deadlines: count("deadlines"),
+    jsEntries: count("jsEntries"),
+  };
 }
 
 /** A finished run of a windowed host: its CPU time and its counts. */
