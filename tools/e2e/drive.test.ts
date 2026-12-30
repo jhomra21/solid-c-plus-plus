@@ -14,22 +14,26 @@
  */
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { bundleApp } from "../../packages/solid/bundle.ts";
+import { readScene } from "../ref/scene.ts";
 
 import { binary, DEFAULT_BACKEND } from "./js.ts";
 import { tapScriptInto } from "./script-helpers.ts";
+
+import type { RefScene } from "../ref/scene.ts";
 
 /** Outputs sit in artifacts/e2e/drive/. The host is scx-app with a Solid bundle; the tap script is Phase 1's tap.json. */
 const DIRECTORY = join("artifacts", "e2e", "drive");
 const HELLO = join(DIRECTORY, "hello.js");
 const TIMER = join(DIRECTORY, "timer.js");
+const FIELDS = join(DIRECTORY, "fields.js");
 const TIMEOUT_MS = 60_000;
 
 /** A reply line of --drive or --script: the fields the cases read. */
-type Line = { readonly type?: string; readonly n?: number; readonly message?: string; readonly treeHash?: string; readonly sha256?: string; readonly size?: readonly number[]; readonly damage?: string; readonly kept?: boolean; readonly key?: string | null; readonly id?: number | null; readonly handlers?: number | null; readonly jsEntries?: number | null };
+type Line = { readonly type?: string; readonly n?: number; readonly message?: string; readonly treeHash?: string; readonly sha256?: string; readonly size?: readonly number[]; readonly damage?: string; readonly kept?: boolean; readonly key?: string | null; readonly id?: number | null; readonly scene?: { readonly rects: number; readonly glyphs: number; readonly runs: number }; readonly handlers?: number | null; readonly jsEntries?: number | null };
 
 type Done = { readonly code: number | null; readonly out: string; readonly err: string; readonly lines: readonly Line[] };
 
@@ -57,6 +61,7 @@ beforeAll(async () => {
   mkdirSync(DIRECTORY, { recursive: true });
   await bundleApp(join("examples", "hello", "app.tsx"), HELLO);
   await bundleApp(join("tools", "e2e", "fixtures", "timers", "fill-timer.tsx"), TIMER);
+  await bundleApp(join("tools", "e2e", "fixtures", "scene", "fields.tsx"), FIELDS);
 }, TIMEOUT_MS);
 
 describe("--drive", () => {
@@ -319,5 +324,175 @@ describe("--drive snap and hit", () => {
     const run = await drive(hello, '{"step":"state"}\n');
 
     expect(run.lines[0]?.handlers).toBeNull();
+  }, TIMEOUT_MS);
+});
+
+/** The `scene` field of snap (reference renderer R0, D-64): rows 81 to 88 of engine/scx/README.md. */
+const snapStep = (fields: { readonly scene?: string | number; readonly raw?: string }) => `${JSON.stringify({ step: "snap", ...fields })}\n`;
+
+const sceneAt = (path: string) => readScene(readFileSync(path));
+
+/** The draw order as letters, so a case can say which kind came first. */
+const orderOf = (scene: RefScene) => scene.order.map((draw) => (draw.glyph ? "g" : "r")).join("");
+
+const pixel = (raw: Uint8Array, width: number, x: number, y: number) => [...raw.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+
+const fields = ["--bundle", FIELDS, "--size", "320x200"];
+
+describe("--drive snap scene", () => {
+  test("[scene-counts] a hello snap writes a scene whose counts are the reply's and whose size is the picture's", async () => {
+    const path = join(DIRECTORY, "hello.scene");
+    const raw = join(DIRECTORY, "hello.raw");
+    const run = await drive(hello, snapStep({ scene: path, raw }));
+    const reply = run.lines[0];
+    const scene = sceneAt(path);
+
+    expect(run.code).toBe(0);
+    expect(reply?.scene).toMatchObject({ rects: scene.rects.length, glyphs: scene.glyphs.length });
+    expect(scene.glyphs.length).toBeGreaterThan(0);
+    expect(scene.order).toHaveLength(scene.rects.length + scene.glyphs.length);
+    expect(reply?.size).toEqual([scene.width, scene.height]);
+    expect(readFileSync(raw).length).toBe(scene.width * scene.height * 4);
+    expect(scene.atlas.pixels.length).toBe(scene.atlas.side ** 2);
+    expect(scene.atlas.version).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test("[scene-same-frame] two snaps with a change between them give two scenes, each of its own picture, in tree order", async () => {
+    const names = ["before", "after"].map((name) => ({ scene: join(DIRECTORY, `${name}.scene`), raw: join(DIRECTORY, `${name}.raw`) }));
+    const input = `${snapStep(names[0]!)}{"step":"call","fn":"scxApp.toggle"}\n${snapStep(names[1]!)}`;
+    const run = await drive(fields, input, { SCX_BATCH: "on" });
+    const replies = run.lines.filter((line) => line.type === "snap");
+    const scenes = names.map((name) => sceneAt(name.scene));
+
+    expect(run.code).toBe(0);
+    expect(scenes.map((scene) => scene.rects.at(-1)?.fill)).toEqual([[0x33, 0x77, 0xcc, 255], [0xcc, 0x33, 0x77, 255]]);
+    expect(names.map((name) => pixel(readFileSync(name.raw), 320, 260, 40))).toEqual([[0x33, 0x77, 0xcc, 255], [0xcc, 0x33, 0x77, 255]]);
+    expect(scenes.map((scene) => orderOf(scene))).toEqual(["rrggr", "rrggr"]);
+    expect(replies.map((reply) => reply.scene)).toEqual([{ rects: 3, glyphs: 2, runs: 3 }, { rects: 3, glyphs: 2, runs: 3 }]);
+  }, TIMEOUT_MS);
+
+  test("[scene-layout] [scene-header] boxes, a shadow and glyphs painted by C++ come back field by field, at scale 1.5", async () => {
+    const path = join(DIRECTORY, "fields.scene");
+    const raw = join(DIRECTORY, "fields.raw");
+    const run = await drive([...fields, "--scale", "1.5"], snapStep({ scene: path, raw }));
+    const scene = sceneAt(path);
+    const [shadow, box] = scene.rects;
+    const clip = [15, 30, 300, 180] as const;
+
+    expect(run.code).toBe(0);
+    expect([scene.width, scene.height, scene.scale]).toEqual([480, 300, 1.5]);
+    expect([...(run.lines[0]?.size ?? [])]).toEqual([480, 300]);
+    // scx-app's background: the drive interface cannot set the clear color, it is the app's.
+    expect(scene.clear).toEqual([Math.fround(18 / 255), Math.fround(19 / 255), Math.fround(20 / 255)]);
+    expect(pixel(readFileSync(raw), 480, 479, 299)).toEqual([18, 19, 20, 255]);
+    expect(box).toEqual({
+      rect: [33, 42, 225, 135], radii: [4.5, 7.5, 10.5, 13.5], gradient: [1, 0, 0.25, 0.75], clip,
+      fill: [0x10, 0x20, 0x30, 0xc0], fill_to: [0xa1, 0xb2, 0xc3, 0xd4], border_color: [0x40, 0x50, 0x60, 0x70],
+      border_width: 3, opacity: 0.5, blur: 0, clip_radius: 21, flags: 0b110,
+    });
+    expect(shadow).toEqual({
+      rect: [37.5, 49.5, 228, 138], radii: [6, 9, 12, 15], gradient: [0, 0, 0, 0], clip,
+      fill: [0x0a, 0x14, 0x1e, 0x80], fill_to: [0, 0, 0, 0], border_color: [0, 0, 0, 0],
+      border_width: 0, opacity: 0.5, blur: 7.5, clip_radius: 21, flags: 0b101,
+    });
+    expect(scene.glyphs).toHaveLength(2);
+
+    for (const glyph of scene.glyphs) {
+      const [x, y, width, height] = glyph.rect;
+      const [u, v, across, down] = glyph.uv;
+      const [left, top] = [u * scene.atlas.side, v * scene.atlas.side];
+      const rows = Array.from({ length: height }, (_, row) => scene.atlas.pixels.subarray((top + row) * scene.atlas.side + left, (top + row) * scene.atlas.side + left + width));
+
+      expect({ clip: glyph.clip, color: glyph.color, opacity: glyph.opacity, clip_radius: glyph.clip_radius, flags: glyph.flags }).toEqual({ clip, color: [0xe0, 0xd0, 0xc0, 0xb0], opacity: 0.75, clip_radius: 21, flags: 0b100 });
+      expect([across * scene.atlas.side, down * scene.atlas.side]).toEqual([width, height]);
+      expect([x, y, left, top].every((value) => Number.isInteger(value))).toBeTrue();
+      expect(x).toBeGreaterThanOrEqual(45);
+      expect(y).toBeGreaterThanOrEqual(60);
+      expect(rows.some((row) => row.some((coverage) => coverage > 0))).toBeTrue();
+    }
+
+    expect(scene.glyphs[0]?.uv).not.toEqual(scene.glyphs[1]?.uv);
+  }, TIMEOUT_MS);
+
+  test("[scene-on-demand] without scene no file appears, and the picture is the same with it", async () => {
+    const folder = resolve(DIRECTORY, "on-demand");
+
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(folder, { recursive: true });
+    const child = Bun.spawn([resolve(binary("scx-app", DEFAULT_BACKEND)), "--drive", "--bundle", resolve(FIELDS)], { cwd: folder, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const reader = child.stdout.getReader();
+
+    const reply = async (input: string) => {
+      void child.stdin.write(input);
+      void child.stdin.flush();
+      let text = "";
+
+      while (!text.includes("\n")) {
+        const chunk = await reader.read();
+
+        if (chunk.done) throw new Error("scx-app ended while a reply was awaited");
+        text += new TextDecoder().decode(chunk.value);
+      }
+
+      return parse(text)[0];
+    };
+
+    const without = await reply(snapStep({}));
+    const after = readdirSync(folder);
+    const withScene = await reply(snapStep({ scene: "frame.scene" }));
+
+    void child.stdin.end();
+    await child.exited;
+    expect(after).toEqual([]);
+    expect(without?.scene).toBeUndefined();
+    expect(readdirSync(folder)).toEqual(["frame.scene"]);
+    expect(withScene?.sha256).toBe(without?.sha256);
+  }, TIMEOUT_MS);
+
+  test("[scene-unwritable] a path that cannot be written and a field that is no path are error lines, and nothing is left", async () => {
+    const folder = join(DIRECTORY, "unwritable");
+    const taken = join(folder, "a-folder");
+
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(taken, { recursive: true });
+    const run = await drive(hello, [join(folder, "no-such-folder", "a.scene"), taken, 1, ""].map((scene) => snapStep({ scene })).join("") + snapStep({}));
+
+    expect(run.code).toBe(1);
+    expect(run.lines.map((line) => line.type)).toEqual(["error", "error", "error", "error", "snap"]);
+    expect(String(run.lines[0]?.message)).toContain("no-such-folder");
+    expect(String(run.lines[1]?.message)).toContain("a-folder");
+    expect(String(run.lines[2]?.message)).toContain('"scene"');
+    expect(String(run.lines[3]?.message)).toContain('"scene"');
+    expect(readdirSync(folder)).toEqual(["a-folder"]);
+    expect(readdirSync(taken)).toEqual([]);
+  }, TIMEOUT_MS);
+
+  test("[scene-stale] a failed snap leaves no scene of an earlier one", async () => {
+    const path = join(DIRECTORY, "stale.scene");
+
+    writeFileSync(path, "an earlier run's scene");
+    const run = await drive(hello, snapStep({ scene: path }), { SCX_GPU_ADAPTER: "none" });
+
+    expect(run.code).toBe(1);
+    expect(existsSync(path)).toBeFalse();
+  }, TIMEOUT_MS);
+
+  test("[scene-gen] scx-gen writes a scene, here one with a box and no glyph", async () => {
+    const spec = join(DIRECTORY, "scene-gen.json");
+    const path = join(DIRECTORY, "gen.scene");
+
+    writeFileSync(spec, JSON.stringify({ nodes: [{ parent: -1, kind: "View", props: [{ prop: "widthPercent", bits: 0x42_c8_00_00 }, { prop: "heightPercent", bits: 0x42_c8_00_00 }, { prop: "fill", bits: 0x11_22_33_ff }] }] }));
+    const child = Bun.spawn([binary("scx-gen", DEFAULT_BACKEND), "--drive"], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_GEN_SPEC: spec } });
+
+    void child.stdin.write(snapStep({ scene: path }));
+    void child.stdin.end();
+    const [out, err, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
+
+    expect([code, parse(out)[0]?.type, err]).toEqual([0, "snap", expect.any(String)]);
+    const scene = sceneAt(path);
+
+    expect(scene.rects.map((rect) => rect.fill)).toEqual([[0x11, 0x22, 0x33, 0xff]]);
+    expect(scene.glyphs).toEqual([]);
+    expect(parse(out)[0]?.scene).toEqual({ rects: 1, glyphs: 0, runs: 1 });
   }, TIMEOUT_MS);
 });

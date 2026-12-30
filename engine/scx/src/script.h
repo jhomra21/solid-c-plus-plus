@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <iosfwd>
@@ -26,6 +27,15 @@ struct SnapRequest {
   bool cull = true;
   std::optional<std::filesystem::path> png;
   std::optional<std::filesystem::path> raw;
+  /** The scene file of the drawn frame (scene_file.h). */
+  std::optional<std::filesystem::path> scene;
+};
+
+/** What paint counted in the frame whose scene file was written. */
+struct SceneCounts {
+  std::uint32_t rects = 0;
+  std::uint32_t glyphs = 0;
+  std::uint32_t runs = 0;
 };
 
 /** What a snapshot found: the pixels' hash and which path drew them. */
@@ -38,6 +48,8 @@ struct SnapReply {
   std::string batch;
   /** A frame was kept from before, so the compare had something to compare with. */
   bool kept = false;
+  /** Set when the request asked for a scene file. */
+  std::optional<SceneCounts> scene;
 };
 
 /** Saves a frame of the current state as a PNG. Headless runs make the renderer on first use. */
