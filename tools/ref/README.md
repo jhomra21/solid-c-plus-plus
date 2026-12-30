@@ -1,6 +1,6 @@
 # tools/ref: the picture cap (D-64, tear T5)
 
-A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64, later) reuses them; it is not built.
+A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, only the input is built (milestone R0): the scene file and its reader, `scene.ts`. See "The scene file" below.
 
 ## State (2026-12-28): the goldens use the cap
 
@@ -81,6 +81,32 @@ Each is one row of pixels on a horizontal edge at a fractional position. No box 
 - **1792 and 1905: several antialiased edges on one row.** Three or four boxes end on the same fractional row, and each blend rounds to 8 bits. With 1 to 4 boxes at coverage 0.046, arithmetic with rounding after each blend gives 27,20,21; 28,26,23; 28,32,30; 36,38,30. The RTX gives the same but one green level at four boxes; WARP is off by 1, 1, 2 and 3 in one channel. The difference grows with the number of edges. Why WARP rounds each step differently (coverage or blend precision) is not established.
 
 Replay: `bun tools/ref/measure.ts --warp --against artifacts/ref/corpus-d3d11.scxc` writes each app's spec and both pictures to `artifacts/ref/findings/d3d11-warp/app-<n>/`.
+
+## The scene file
+
+`{"step":"snap","scene":PATH}` of `--drive` (engine/scx/README.md) writes the frame it has just drawn: the instances in tree order (the renderer may get them regrouped by the batcher) and the CPU glyph atlas. `readScene(bytes)` in `scene.ts` reads it. Little-endian, one file:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | magic `SCXS` |
+| 4 | 4 | version, u32, 1 |
+| 8 | 4 | viewport width in device pixels, u32 |
+| 12 | 4 | viewport height, u32 |
+| 16 | 12 | clear color r, g, b, three f32 in 0 to 1 |
+| 28 | 4 | device scale, f32 |
+| 32 | 4 | box instance stride, u32 (96) |
+| 36 | 4 | glyph instance stride, u32 (64) |
+| 40 | 4 | box count, u32 |
+| 44 | 4 | glyph count, u32 |
+| 48 | 4 | run count, u32 |
+| 52 | 4 | atlas side in pixels, u32 |
+| 56 | 8 | atlas version, u64 |
+| 64 | boxes × 96 | `PaintInstance` bytes, the layout of `schema/instance.json` |
+| then | glyphs × 64 | `GlyphInstance` bytes |
+| then | runs × 12 | per draw run: kind (0 boxes, 1 glyphs), first, count, three u32 |
+| then | side² | the atlas, one byte of coverage per pixel, row by row from the top |
+
+A hello frame at 800 by 600 with the 512 atlas is 263,108 bytes. The reader refuses a wrong magic, version or stride, a length that does not match the counts, runs that do not draw every instance once in list order, a flag bit the schema does not name, and a schema with a kind, field, type or flag it has no rule for.
 
 ## The reference renderer: ways this can fail
 

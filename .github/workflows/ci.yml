@@ -81,6 +81,8 @@ jobs:
 
       - run: bun run web:build
       - run: bun test tools/build/emsdk.test.ts
+      # The reference renderer's own cases (tools/ref/README.md, row R32): test:e2e runs only tools/e2e.
+      - run: bun test tools/ref
 
       - name: E2E without a GPU
         env:
