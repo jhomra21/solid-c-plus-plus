@@ -310,7 +310,7 @@ describe("tools/bench/ab-stress.ts", () => {
     const folder = join(ROOT, name);
 
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "app.exe"), Buffer.concat([Buffer.from([0x4d, 0x5a, 0, 0xff]), Buffer.from(loaded ?? "no path here"), Buffer.from([0, 0xfe, 0])]));
+    writeFileSync(join(folder, "app.exe"), Buffer.concat([Buffer.from([0x4d, 0x5a, 0xff, 0]), Buffer.from(loaded ?? "no path here"), Buffer.from([0, 0xfe, 0])]));
     writeFileSync(join(folder, "stress-daw.js"), "");
 
     if (beside !== undefined) writeFileSync(join(folder, RUNTIME), beside);
