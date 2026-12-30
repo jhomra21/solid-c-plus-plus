@@ -64,7 +64,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ElementType, Prop } from "../../schema/generated/schema.ts";
-import { find, readDump, runExecutable } from "./examples.ts";
+import { find, loopStats, readDump, runExecutable } from "./examples.ts";
 import { liveRecord, nodeId, OpBatch } from "./ops.ts";
 import { readTrace } from "./script-helpers.ts";
 
@@ -471,21 +471,6 @@ function frameLines(path: string): Frame[] {
   return (readTrace(path) as readonly Frame[]).filter((line) => line.type === "frame");
 }
 
-type Stats = { readonly frames: number; readonly resized: number; readonly exposed: number };
-
-function stats(stdout: string): Stats {
-  const line = stdout.split(/\r?\n/u).find((entry) => entry.includes('"type":"stats"'));
-
-  // SAFETY: the runner's stats line has these counts (engine/scx/README.md).
-  const parsed = JSON.parse(line ?? "{}") as { frames?: number; resized?: number; exposed?: number };
-
-  return { frames: parsed.frames ?? -1, resized: parsed.resized ?? -1, exposed: parsed.exposed ?? -1 };
-}
-
-function drawnCount(stdout: string): number {
-  return stats(stdout).frames;
-}
-
 function rectOf(box: { x: number; y: number; width: number; height: number } | undefined): Rect {
   return [box?.x ?? 0, box?.y ?? 0, box?.width ?? 0, box?.height ?? 0];
 }
@@ -551,7 +536,7 @@ describe("damage in the real apps", () => {
     // No timing: how long the window takes to settle depends on the machine (ASan on a paravirtual Metal device is slow). A frame
     // after the first needs a reason the OS gave (the Mac exposes a window when it first becomes visible), never a tree change.
     const later = frames.slice(1);
-    const counts = stats(run.stdout);
+    const counts = loopStats(run.stdout);
 
     expect(later.filter((frame) => frame.cause === undefined || /invalidate/u.test(frame.cause)), "frames with no OS event behind them").toEqual([]);
     expect(counts.frames).toBeLessThanOrEqual(1 + counts.resized + counts.exposed);
@@ -572,6 +557,6 @@ describe("damage in the real apps", () => {
     expect(skipped.length).toBeGreaterThanOrEqual(8);
     expect(skipped.every((frame) => frame.damage === null)).toBe(true);
     expect(frames.filter((frame) => frame.drawn === true).length).toBeLessThanOrEqual(3);
-    expect(drawnCount(run.stdout)).toBeLessThanOrEqual(3);
+    expect(loopStats(run.stdout).frames).toBeLessThanOrEqual(3);
   }, TIMEOUT_MS);
 });
