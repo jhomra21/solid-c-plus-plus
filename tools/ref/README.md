@@ -81,3 +81,42 @@ Each is one row of pixels on a horizontal edge at a fractional position. No box 
 - **1792 and 1905: several antialiased edges on one row.** Three or four boxes end on the same fractional row, and each blend rounds to 8 bits. With 1 to 4 boxes at coverage 0.046, arithmetic with rounding after each blend gives 27,20,21; 28,26,23; 28,32,30; 36,38,30. The RTX gives the same but one green level at four boxes; WARP is off by 1, 1, 2 and 3 in one channel. The difference grows with the number of edges. Why WARP rounds each step differently (coverage or blend precision) is not established.
 
 Replay: `bun tools/ref/measure.ts --warp --against artifacts/ref/corpus-d3d11.scxc` writes each app's spec and both pictures to `artifacts/ref/findings/d3d11-warp/app-<n>/`.
+
+## The reference renderer: ways this can fail
+
+Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-design.md` (rows R1 to R24) and, from R25, the further ways milestone R0 can fail. "Proven by" is the milestone of that file's section 10 whose test or step proves the row. The renderer itself (distance, coverage, blending) starts at R1.
+
+| # | How it goes wrong | Check | Proven by |
+| --- | --- | --- | --- |
+| R1 | The reference repeats the shader's bug because it was written from the shader. [written-apart] | An independence test on the imports and text of `tools/ref`; the formulas come from the design, not the shader; every formula has an analytic check with numbers worked by hand. | R1 |
+| R2 | The reference is wrong on its own and the cap hides it. [analytic] | The analytic checks are exact or within 1e-3; the safe-pixel rule; the plants. | R1 |
+| R3 | The scene file is not the frame that was drawn. [same-frame] | The `snap` step writes the scene from the frame it drew. `drive.test.ts`: two snaps with a change between them give two scene files that differ, each with the state of its own picture. | R0 |
+| R4 | The reader decodes the bytes wrongly and both sides still agree (red and blue swapped in the reader and in a GPU bug). [layout-read] | Offsets come from `schema/instance.json`. An instance with a distinct value in every field comes back with each field right, and boxes and glyphs written by the C++ side do too. The strides in the header are checked. | R0 |
+| R5 | The comparison passes because the picture is blank. [non-blank] | A floor on the share of cases with pixels other than the clear color and on pixels owned by an instance. | R4 |
+| R6 | A pixel center lies on a quad edge and the two sides apply different tie rules. [edge-ties] | The reference reports such a pixel with half a level or more at stake as a finding; the count must be 0 on the corpus. | R1 |
+| R7 | The generator never makes a state, so its formula is never compared. [coverage-ref] | Coverage shares that the run must reach. | R4 |
+| R8 | The cap is set to whatever makes the run pass. [caps-measured] | Caps are measured maxima under the ceiling; `caps.json` changes only with the adapter, scenes and histogram; the plants must fail. | R4 |
+| R9 | The comparison uses an average or a share. [zero-over] | One altered pixel in a copy of a passing picture fails at cap + 1 and passes at cap. | R4 |
+| R10 | The reference refuses a scene (a finding) and the rule treats that as a pass. [findings-fail] | A finding fails the rule; a case feeds a non-finite rectangle. | R1 |
+| R11 | A plant does not reach the shader, so the plant run proves nothing. [plant-in-shader] | The substitution must match exactly once or the process exits with an error; the plant run requires the rule's name in the failure. | R4 |
+| R12 | A planted shader comes from the shader cache of the honest one, or the reverse. [cache-off] | Plant runs set `SCX_SHADER_CACHE=off`; an honest run after a plant run draws the honest picture. | R4 |
+| R13 | The GPU atlas is checked against a CPU atlas read at another time. [atlas-now] | The atlas is written by the same step as the pixels, after the draw. Its version is in the file, and the step fails when it is not the one the renderer uploaded. | R0, R2 |
+| R14 | A full atlas is reset during the frame and the scene holds stale uv. [atlas-reset] | A case with a tiny atlas forces a reset and must still match. | R2 |
+| R15 | Batched and tree order differ for an honest reason and the rule blames the shader. [order-first] | The engine's own batch check runs first; its failure is reported as that. | R4 |
+| R16 | The reference is too slow and its cases get cut. [time-ref] | Its time per case is printed and summed; a total over budget is reported, not cut. | R4 |
+| R17 | The Mac or WARP differs by more than the cap for a reason nobody understands. [adapter-finding] | A finding with its scene saved, sent to the owner; the cap is not raised. | R3 |
+| R18 | Floating point in the reference differs between Bun on Windows and on the Mac. [ref-same-everywhere] | 50 scene files are rendered on both; the outputs are byte-equal, or the differences are listed. | R3 |
+| R19 | The safe-pixel rule marks pixels safe that are not. [safe-is-safe] | A margin of a quarter level; the measurement counts safe pixels that differ per adapter, which must be 0. | R3 |
+| R20 | The scene step leaks into a release build's behavior or cost. [scene-on-demand] | Nothing is kept, copied or written unless a `snap` asks for `scene`. `drive.test.ts`: without it no file appears, and the picture hash equals that of a snap with it. | R0 |
+| R21 | Clear color, viewport size or scale in the file is not what was used. [header-true] | The header's size equals the picture's; a case with a clear color that is not the default and scale 1.5. | R0 |
+| R22 | The reference and the GPU agree and the model itself is wrong (the shadow is not a Gaussian at corners). [model-stated] | Not caught by the comparison, by design. The analytic checks state the model's own error as numbers here; the hand probes and Rune parity stay (D-65). | R1 |
+| R23 | A new instance field or kind is added and the reference ignores it. [layout-version] | The reader fails on a kind, field, type or flag of `schema/instance.json` it has no rule for, and on a stride that is not the schema's. | R0 |
+| R24 | The run has no native build or no adapter and reports a pass. [native-reported] | Counted and printed; the Windows and macOS jobs fail when the binary is missing. | R4 |
+| R25 | The scene file is half written (a full disk, a killed process) and is read as a whole one. [scene-whole] | Written beside the path and renamed into place; the reader refuses a cut file, extra bytes and counts that do not fit the length. | R0 |
+| R26 | A file left by an earlier run is read as this step's, because this step wrote none. [scene-stale] | The step removes the file at the path before it draws; a snap that fails leaves none. | R0 |
+| R27 | The path cannot be written and the step reports a picture as if the scene were there. [scene-unwritable] | An error line that names the path, the run goes on, nothing is left beside the path. | R0 |
+| R28 | A frame with no glyphs, or no boxes, or nothing at all, is refused or misread. [scene-empty] | Written with a count of 0 and read back. | R0 |
+| R29 | The draw order in the file misses, repeats or overruns an instance. [scene-order] | The reader refuses runs that do not name every instance of each kind exactly once, in list order, as paint writes them. | R0 |
+| R30 | An instance carries a flag bit the schema does not name, and the reference ignores it. [scene-flags] | The reader refuses it. | R0 |
+| R31 | Only JS apps can write a scene, so the C++ hosts are never checked. [scene-gen] | `scx-gen --drive` writes one too. | R0 |
+| R32 | The reader's cases never run in CI, because `test:e2e` runs only `tools/e2e`. [reader-runs] | The `ci` workflow runs `bun test tools/ref`. | R0 |
