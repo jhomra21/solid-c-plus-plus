@@ -3,7 +3,7 @@
  * on made-up files; what git reports runs on a clone of this repository, whose origin/master is set to its own HEAD. The clone is
  * outside the repository, or `bun test tools/lint` would run the test files inside it too.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,11 @@ import { affectedFiles, changedSelection } from "./changed.ts";
 
 const CLONE = mkdtempSync(join(tmpdir(), "scx-lint-changed-"));
 const HEADER = "engine/core/include/scx/core/geometry.h";
+
+/** The clone copies the whole repository and every case runs git on it several times. On a slow disk or a busy machine that takes longer than the 5 s Bun gives a hook or a test. */
+const GIT_TIMEOUT_MS = 60_000;
+
+setDefaultTimeout(GIT_TIMEOUT_MS);
 
 function affected(files: Readonly<Record<string, string>>, changed: readonly string[]): string[] {
   const contents = new Map(Object.entries(files));
@@ -78,7 +83,7 @@ describe("what git reports", () => {
 
     if ((await child.exited) !== 0) throw new Error("git clone failed");
     await clean();
-  });
+  }, GIT_TIMEOUT_MS);
 
   afterAll(() => {
     rmSync(CLONE, { recursive: true, force: true });
