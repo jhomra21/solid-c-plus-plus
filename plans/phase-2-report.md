@@ -67,8 +67,7 @@ Mac pending: A/B against 89341b1 for stress, startup, paint and pictures, `bun r
 ## Open items carried forward
 
 - The fuzzer for layout ended twice with an access violation on this PC during very long runs, never again and never on hosted machines. The cause is unknown (D-67).
-- Tall boxes: the edge of a box that reaches more than 4,096 px off the window can be a few levels off. The fix is parked because it slows paint by about 3% (D-68). It returns before the DAW needs long scrolled content.
-- Two generated apps with several antialiased edges on one row differ by 3 levels on WARP (D-64).
+- Tall boxes: the edge of a box of 100,000 px or more can be up to 2 levels off. The full fix is parked because it slows paint by about 3% (D-68). It returns before the DAW needs long scrolled content.
 - Hosted macOS jobs often get no runner, so each milestone is checked on the owner's Mac (D-65).
 - Three CI failures without a known cause, once each: a lint-rules hook over its 5 s limit, a 10 s `describe` timeout, and "failed to spawn bun".
 - From Phase 1 and still open: reuse of an unchanged subtree's paint, the small rise of `record` and `submit` p95, 6 to 7 MB more on Metal, Win32 resize and capture loss, Cocoa at 1x.
