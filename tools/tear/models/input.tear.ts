@@ -13,6 +13,7 @@
  *  - overflow-counted: a flood past the event buffer runs or counts every tap (T5 part 3, row G4).
  */
 
+import "../hosts/describe-loaded.ts";
 import { g, generated } from "@anomaly/tear/mbt";
 
 import { BURST, INPUT_COVER, PICK, PLACE, WAITS, inputModel } from "../gen/input-model.ts";

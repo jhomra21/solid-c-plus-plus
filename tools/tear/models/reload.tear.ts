@@ -9,6 +9,7 @@
  * Coverage: reload:ok, reload:failed, reload:input-then-reload, reload:timer-live, reload:half-written, reload:host-saw-partial.
  */
 
+import "../hosts/describe-loaded.ts";
 import { g, generated } from "@anomaly/tear/mbt";
 
 import { BURST, DELAYS, PICK, PLACE, WAITS } from "../gen/input-model.ts";

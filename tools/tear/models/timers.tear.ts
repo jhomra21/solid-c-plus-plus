@@ -12,6 +12,7 @@
  * timer:clear-in-callback.
  */
 
+import "../hosts/describe-loaded.ts";
 import { g, generated } from "@anomaly/tear/mbt";
 
 import { DELAYS, TIMER_COVER, WAITS, inputModel } from "../gen/input-model.ts";
