@@ -10,7 +10,9 @@ import type { Sample } from "./box.ts";
 import type { BoxInstance, GlyphInstance, RefScene, Vec4 } from "./scene.ts";
 
 /** How an adapter blends into an 8-bit target (section 3.8): the source kept exact, or first rounded to bytes. */
-export type Blend = "exact" | "rounded";
+export const BLENDS = ["exact", "rounded"] as const;
+
+export type Blend = (typeof BLENDS)[number];
 
 export type RefFrame = {
   readonly rgba: Uint8Array;

@@ -12,7 +12,7 @@ import { addHistogram, countDelta, pixelDelta } from "./compare.ts";
 import { render } from "./render.ts";
 
 import type { Histogram, Picture } from "./compare.ts";
-import type { RefFrame } from "./render.ts";
+import type { Blend, RefFrame } from "./render.ts";
 import type { BoxInstance, RefScene } from "./scene.ts";
 
 /** `single`: changed by exactly one instance; `composite`: by two or more; `clear`: by none. */
@@ -145,12 +145,12 @@ function assertSameSize({ width, height }: RefScene, gpu: Picture): void {
   if (gpu.width !== width || gpu.height !== height || gpu.rgba.length !== width * height * 4) throw new Error(`the picture is ${gpu.width}x${gpu.height} and the scene ${width}x${height}`);
 }
 
-export function judge(scene: RefScene, gpu: Picture): Judged {
+export function judge(scene: RefScene, gpu: Picture, blend: Blend): Judged {
   const { width, height } = scene;
 
   assertSameSize(scene, gpu);
   const started = performance.now();
-  const frame = render(scene);
+  const frame = render(scene, blend);
   const milliseconds = Math.round(performance.now() - started);
   const tally = emptyTally();
   const marks: Marks = { over: 0, worst: undefined, firstOver: undefined, firstUnsafe: undefined };
@@ -177,6 +177,21 @@ function judged(scene: RefScene, frame: RefFrame, gpu: Picture, tally: Tally, ma
 
   return { expected, tally, over: marks.over, worst: spot(marks.worst), firstOver: spot(marks.firstOver), firstUnsafe: spot(marks.firstUnsafe), findings: frame.findings, failed, milliseconds };
 }
+
+export const otherThan = (blend: Blend): Blend => (blend === "exact" ? "rounded" : "exact");
+
+/** What the way that is not recorded gives on the same pictures, so that a wrong record shows on every run. */
+export type Otherwise = { over: number; safeDiffer: number; failed: number };
+
+export function addOtherwise(into: Otherwise, scene: RefScene, gpu: Picture, recorded: Blend): void {
+  const { over, tally, failed } = judge(scene, gpu, otherThan(recorded));
+
+  into.over += over;
+  into.safeDiffer += tally.differ;
+  into.failed += failed ? 1 : 0;
+}
+
+export const otherText = (blend: Blend, { over, safeDiffer, failed }: Otherwise, what: string) => `the other way, ${otherThan(blend)}, on the same pictures: ${over} pixels over ${CEILING}, ${safeDiffer} safe pixels that differ, ${failed} ${what} fail`;
 
 export type Kept = { readonly scene: Uint8Array; readonly picture: Picture };
 
