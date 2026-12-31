@@ -1,6 +1,6 @@
 # tools/ref: the picture cap (D-64, tear T5)
 
-A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`), boxes (R1) and glyphs (R2) are built. See "The scene file" and "The reference renderer" below.
+A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`), boxes (R1) and glyphs (R2) are built, and the measurement against it (R3) is done for the Windows adapters. See "The scene file", "The reference renderer" and "The corpus against the reference" below.
 
 ## State (2026-12-28): the goldens use the cap
 
@@ -54,8 +54,8 @@ Pixels at a delta of 0, 1, 2 and more. Goldens are against the checked-in pictur
 | --- | --- | --- |
 | D3D11 hardware | worst 0: 6441760, 0, 0, 0 | worst 0 (second run): 309232000, 0, 0, 0 |
 | D3D12 hardware | worst 0: 6441760, 0, 0, 0 | worst 0: 309232000, 0, 0, 0 |
-| D3D11 WARP | worst 2: 6299031, 142728, 1, 0 | worst 4: 308034777, 1190292, 6408, 523 |
-| D3D12 WARP | worst 2: 6299031, 142728, 1, 0 | worst 4: 308034777, 1190292, 6408, 523 |
+| D3D11 WARP | worst 2: 6299031, 142728, 1, 0 | worst 2: 308190406, 1038675, 2919, 0 (2026-12-30) |
+| D3D12 WARP | worst 2: 6299031, 142728, 1, 0 | worst 2: 308190406, 1038675, 2919, 0 (2026-12-30) |
 | Hosted Windows WARP (CI 52192245745, pictures) | worst 2: 6299031, 142728, 1, 0 | not measured |
 | Hosted macOS Metal (CI 52191891328, pictures) | worst 2: 6242241, 199389, 130, 0 | not measured |
 
@@ -145,27 +145,126 @@ A box much smaller than the blur is further off: the model tends to 0.5 at its c
 
 ### The scenes against the reference (2026-12-30, RTX 5070 Ti, driver 32.0.16.2101, WARP 10.0.26100.9818)
 
-51 pictures: the 14 paint-lab scenes, hello's two and cards, each at three scales. Scale is in device pixels, so the 1.5 scale has fractional edges. Metal is not measured in R2.
+51 pictures: the 14 paint-lab scenes, hello's two and cards, each at three scales. Scale is in device pixels, so the 1.5 scale has fractional edges.
 
 | Adapter | Worst | Pixels at 0, 1, 2, more | Over 2 | Safe pixels that differ (of 9,637,312) |
 | --- | --- | --- | --- | --- |
-| D3D11 hardware | 246 | 10303259, 275851, 38, 52 | 52 | 52 |
-| D3D12 hardware | 246 | 10303259, 275851, 38, 52 | 52 | 52 |
-| D3D11 WARP | 2 | 10400818, 178352, 30, 0 | 0 | 0 |
-| D3D12 WARP | 2 | 10400818, 178352, 30, 0 | 0 | 0 |
+| D3D11 hardware | 2 | 10303307, 275849, 44, 0 | 0 | 0 |
+| D3D12 hardware | 2 | 10303307, 275849, 44, 0 | 0 | 0 |
+| D3D11 WARP | 2 | 10401058, 178112, 30, 0 | 0 | 0 |
+| D3D12 WARP | 2 | 10401058, 178112, 30, 0 | 0 | 0 |
 
-Of those, the 42,497 pixels that a glyph drew last:
+Of those, the 42,497 pixels that a glyph changed last:
 
 | Adapter | Pixels at 0, 1, 2, more |
 | --- | --- |
 | D3D11 and D3D12 hardware | 38619, 3870, 8, 0 |
 | D3D11 and D3D12 WARP | 39612, 2879, 6, 0 |
 
-The reference takes 9 to 149 ms a picture, about 1.7 s for the 51.
+The reference takes 8 to 109 ms a picture, about 2 s for the 51.
 
 A glyph pixel at 2 worked by hand (hello `off` at 1x, pixel (161, 80), over (18, 19, 20), two neighboring glyphs of color (239, 240, 242) with atlas bytes 8 and 40): the first gives 25, 26, 27 and the second 59, 60, 61, which is what the reference has. The RTX draws 57, 59, 61. The two blends' rounding adds up (section 6); the pixel is not safe.
 
-**Open finding: a hard gradient stop through a column of pixel centers, on the RTX.** `gradient` at 1.5x, box `hard`: rect [252, 192, 195, 105], direction (1, 0), both stops 0.5. The centers of column 349 are at x = 349.5, the box's own middle, so there q.x = 0, L = 195 and s = 0.5 exactly, on all 105 rows. By section 3.3, s >= a gives the second color, (255, 0, 0). WARP draws it. The RTX draws the first color, (59, 130, 246), in rows 192 to 243 and the second in rows 244 to 296, on D3D11 and D3D12. The likely reason is that the GPU's s is not exactly 0.5 there (not established; the shader was not read for this). `engine/gpu/README.md` row 5 asks only that the pixel at the stop be one of the two colors, so the engine's own rule holds. The design's section 3 and its safe-pixel rule do not cover a pixel on a discontinuity; that is a question for the owner before R3 gates safe pixels.
+**Gradient finding (closed).** In R2 the RTX drew a hard gradient stop through a column of pixel centers in two colors (`gradient` at 1.5x, box `hard`: 52 safe pixels, 246 levels). The box shader interpolated a pixel's offset from the box's center, and a GPU's interpolation is not exact. It now takes the offset from the pixel's own position (`engine/gpu/README.md`, row 16). The tables above are measured after that change.
+
+Each instance kind alone (design section 6) is covered by scenes that already exist, so none was added:
+
+| Kind | Scene |
+| --- | --- |
+| plain box, rounded and ringed | `radius` |
+| border | `border` |
+| gradient | `gradient` |
+| shadow | `shadow` |
+| glyph | hello `off` and `on` (with plain boxes) |
+| clipped box | `clip`, `clip-nested` |
+| clipped glyph | `clip`, `clip-transform` |
+| gradient with a border | only in `combined` |
+
+No scene clips a border, a gradient or a shadow; the generated apps do. The generated apps have no gradient with a border.
+
+## The corpus against the reference (R3)
+
+```sh
+bun tools/ref/measure.ts [--backend d3d12] [--warp] --apps 2000 --reference --jobs 6
+```
+
+Each of the 2,000 apps is drawn by one child, which writes the picture and the scene file of the same frame. A pixel over 2, a safe pixel that differs or a finding of the reference fails the run and keeps the app's spec, scene file and both pictures under `artifacts/ref/findings/<backend>-<hardware|warp>/reference-app-<n>/`. The totals by class and kind go to `artifacts/ref/measure/`. A run takes 3 to 5 minutes; the reference is about 25 s of it.
+
+**The run fails on all four Windows adapters** (findings A and B below). 2026-12-30, 309,232,000 pixels, 332 blank pictures, 300,142,319 safe pixels (97.06%). D3D11 and D3D12 give the same numbers on each adapter.
+
+| | RTX 5070 Ti | WARP |
+| --- | --- | --- |
+| All, pixels at 0, 1, 2, more | worst 4: 306242063, 2975856, 13834, 247 | worst 4: 305540280, 3677564, 13908, 248 |
+| Safe pixels that differ (row R19, must be 0) | 26372 (0.0088%) | 27733 (0.0092%) |
+| Apps that fail | 32 | 32 |
+| class single | worst 2: 19771394, 1019848, 66, 0 | worst 2: 19520634, 1270608, 66, 0 |
+| class composite | worst 4: 35843481, 1956008, 13768, 247 | worst 4: 35392458, 2406956, 13842, 248 |
+| class clear | worst 0: 250627188, 0, 0, 0 | worst 0: 250627188, 0, 0, 0 |
+| plain | 4: 43544474, 2120821, 8513, 242 | 4: 42766818, 2899160, 7830, 242 |
+| plain clipped | 3: 9358571, 153585, 4028, 5 | 3: 9354206, 156591, 5386, 6 |
+| gradient | 2: 1122703, 424303, 616, 0 | 2: 1162159, 384811, 652, 0 |
+| gradient clipped | 2: 206081, 108596, 657, 0 | 2: 244878, 70437, 19, 0 |
+| border | 1: 39252, 627, 0, 0 | 1: 39252, 627, 0, 0 |
+| border clipped | 1: 44344, 54, 0, 0 | 0: 44398, 0, 0, 0 |
+| shadow | 2: 613894, 157814, 16, 0 | 2: 616266, 155442, 16, 0 |
+| shadow clipped | 0: 255, 0, 0, 0 | 0: 255, 0, 0, 0 |
+| glyph | 1: 519488, 5808, 0, 0 | 1: 519026, 6270, 0, 0 |
+| glyph clipped | 2: 165813, 4248, 4, 0 | 2: 165834, 4226, 5, 0 |
+
+A class is `single` when exactly one instance changed the pixel, `composite` when two or more did, `clear` when none did. A kind is that of the last instance that changed the pixel. `caps.json` records these with the scenes added, under `reference`. The composite class measured 4, so it has no cap (`null`): a cap is never above 2, and the number is a question for the owner.
+
+The failing apps on the RTX: 274, 291, 304, 341, 386, 410, 460, 612, 633, 703, 780, 890, 928, 985, 1023, 1030, 1070, 1114, 1206, 1268, 1299, 1445, 1460, 1476, 1495, 1496, 1538, 1622, 1811, 1855, 1905, 1971. On WARP, 928 and 1023 pass and 1605 and 1885 fail. Apps 291, 633, 1030, 1206, 1299, 1855 and 1905 (and 1605 on WARP) have pixels over 2; the rest only differ on safe pixels.
+
+### Finding A: the GPUs seem to round each draw's source to bytes (open)
+
+The reference keeps the source color and alpha as doubles and rounds after each blend, as the design says (section 3.8). The pictures of the RTX and WARP fit a blend whose source is rounded to bytes first. This is inferred from the pictures, not documented by either driver.
+
+App 1299 at (0, 30), scale 1, not safe. Under three clipped edge draws of alpha 15.439/255 lies (208, 48, 48). Red:
+
+| Draw | Source (float) | Reference | Source rounded to 13, 12, 3 with alpha 15 |
+| --- | --- | --- | --- |
+| 4 | 12.594 | 12.594 + 208 x 239.561/255 = 208 | 13 + 208 x 240/255 = 208.76, 209 |
+| 5 | 11.625 | 11.625 + 208 x 0.93946 = 207.03, 207 | 12 + 209 x 240/255 = 208.71, 209 |
+| 6 | 2.906 | 2.906 + 207 x 0.93946 = 197.37, 197 | 3 + 209 x 240/255 = 199.71, 200 |
+
+The reference has 197, the GPU 200. Rounding once at the end gives 197.4.
+
+Safe pixels differ for the same reason, on a single draw:
+
+- App 612 at (0, 2): (171, 39, 39) with alpha 209 in place of (170.857, 39.429, 39.429) with 209.464, over (208, 48, 48). Red is 170.857 + 208 x 45.536/255 = 208 in the reference and 171 + 208 x 46/255 = 208.52, 209 on the GPU.
+- App 274 at (0, 131): source blue 61.215 with alpha 174.558 over 192. The reference has 121.78, 122; rounded, 61 + 192 x 80/255 = 121.24, 121.
+
+With the source rounded, the reference gives the GPU's bytes at the worked pixel of apps 291, 633, 1030, 1206, 1299, 1905 and, on WARP, 1605. Over the 32 RTX apps, pixels over 2 go from 247 to 0 and differing safe pixels from 26372 to 3102. When each source byte may be off by up to 0.6 of a unit, every differing pixel of the failing apps is reachable except app 1855's row 50 (on WARP, when a result within 0.01 of a tie may also round either way). That second test is permissive: it shows the difference can come from source precision, not that it does.
+
+So the safe-pixel rule of section 6 marks pixels safe that are not, and row R19 fails. A rule that would hold needs a margin for the source's quantization. That changes the design, so the reference is unchanged.
+
+### Finding B: a very tall box (open, known)
+
+App 1855, row 50, 468 pixels. Boxes about 309,977 px tall have their top at y = 50.818359375. The true coverage of row 50 is 0.181640625 (alpha 46.318), which the reference uses. With the box's center in a 32-bit float the coverage comes out 0.1875 (alpha 47.81), and with that the GPU's bytes are reachable. At (10, 50) the reference has (104, 125, 125) and the RTX (107, 126, 126), after several such edges stacked. **The GPU is off.** This is the limit of `engine/gpu/README.md` row 18, parked (D-68).
+
+## The fixed scenes (row R18)
+
+`fixed/scenes.br` (79,559 bytes, brotli) holds 50 scene files with the reference's picture of each as computed on the PC: the 14 paint-lab scenes, hello's two and cards at 1.5x, and the first 33 generated apps at seed 1, at 1x, 1.5x and 2x in turn. `fixed/hashes.txt` holds the SHA-256 of each scene file and of the reference's output (picture, safe mask, draws, owners, findings).
+
+```sh
+bun tools/ref/hashes.ts          # one hash per scene, then the scenes that differ; no GPU, about 1 s
+bun test tools/ref               # the same comparison as a test; the ubuntu CI job runs it
+bun tools/ref/fixed-scenes.ts    # draws the set again and records it; only when the set is meant to change
+```
+
+On the PC (win32 x64) two runs give the same hashes and none differ. The ubuntu x64 CI job gives the recorded hashes too (run 52878879027); the Mac's arm64 is not checked yet. A difference lists each scene with the number of pixels and the levels; it is reported, not rounded away.
+
+## Measuring on a Mac (Metal is not measured yet)
+
+```sh
+git fetch && git switch ci/ref-r3
+bun install && bun run configure && bun run build
+bun tools/ref/hashes.ts                                    # the reference against the PC's hashes
+bun tools/ref/measure.ts --scenes all
+bun tools/ref/measure.ts --apps 2000 --reference --jobs 6
+```
+
+The results land in `artifacts/ref/measure/default-hardware-all.json` and `default-hardware-reference.json`. A Metal row in `caps.json` takes its `reference` entry from the two added together.
 
 ## The reference renderer: ways this can fail
 
