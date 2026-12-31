@@ -1,5 +1,5 @@
 {
-  "note": "cap is the goldens' cap: measured 2026-12-27 (D-64, tear T5), gating since the golden switch (tools/e2e/golden.ts). reference is what the adapter measured against the CPU reference renderer; a class that measured over 2 has cap null and is an open finding (tools/ref/README.md). Histograms count pixels at 0, 1, 2 and more levels.",
+  "note": "cap is the goldens' cap: measured 2026-12-27 (D-64, tear T5), gating since the golden switch (tools/e2e/golden.ts). reference is what the adapter measured against the CPU reference renderer; a class that measured over 2 has cap null and is an open finding (tools/ref/README.md). Histograms count pixels at 0, 1, 2 and more levels. reference.blend is how the adapter blends, the source exact or rounded to bytes, and otherBlend what the other way gave on the same pictures.",
   "rows": [
     {
       "backend": "d3d11",
@@ -15,11 +15,13 @@
         "date": "2026-12-31",
         "pictures": 2051,
         "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
-        "safeDiffer": 26372,
-        "single": { "cap": 2, "worst": 2, "histogram": [24491938, 1054967, 66, 0] },
-        "composite": { "cap": null, "worst": 4, "histogram": [36667480, 2195694, 13812, 247] },
-        "clear": { "cap": 1, "worst": 1, "histogram": [255385952, 1044, 0, 0] },
-        "safePixels": 309779631
+        "blend": "rounded",
+        "safeDiffer": 0,
+        "single": { "cap": 1, "worst": 1, "histogram": [25195244, 347297, 0, 0] },
+        "composite": { "cap": 2, "worst": 2, "histogram": [38009719, 868116, 4994, 0] },
+        "clear": { "cap": 0, "worst": 0, "histogram": [255385830, 0, 0, 0] },
+        "safePixels": 309505650,
+        "otherBlend": { "over": 247, "safeDiffer": 26372 }
       }
     },
     {
@@ -36,11 +38,13 @@
         "date": "2026-12-31",
         "pictures": 2051,
         "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
-        "safeDiffer": 26372,
-        "single": { "cap": 2, "worst": 2, "histogram": [24491938, 1054967, 66, 0] },
-        "composite": { "cap": null, "worst": 4, "histogram": [36667480, 2195694, 13812, 247] },
-        "clear": { "cap": 1, "worst": 1, "histogram": [255385952, 1044, 0, 0] },
-        "safePixels": 309779631
+        "blend": "rounded",
+        "safeDiffer": 0,
+        "single": { "cap": 1, "worst": 1, "histogram": [25195244, 347297, 0, 0] },
+        "composite": { "cap": 2, "worst": 2, "histogram": [38009719, 868116, 4994, 0] },
+        "clear": { "cap": 0, "worst": 0, "histogram": [255385830, 0, 0, 0] },
+        "safePixels": 309505650,
+        "otherBlend": { "over": 247, "safeDiffer": 26372 }
       }
     },
     {
@@ -57,11 +61,13 @@
         "date": "2026-12-31",
         "pictures": 2051,
         "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
-        "safeDiffer": 27733,
-        "single": { "cap": 2, "worst": 2, "histogram": [24251676, 1295229, 66, 0] },
-        "composite": { "cap": null, "worst": 4, "histogram": [36303832, 2559281, 13872, 248] },
-        "clear": { "cap": 1, "worst": 1, "histogram": [255385830, 1166, 0, 0] },
-        "safePixels": 309779631
+        "blend": "rounded",
+        "safeDiffer": 0,
+        "single": { "cap": 1, "worst": 1, "histogram": [25535060, 7481, 0, 0] },
+        "composite": { "cap": 2, "worst": 2, "histogram": [38801225, 81254, 350, 0] },
+        "clear": { "cap": 0, "worst": 0, "histogram": [255385830, 0, 0, 0] },
+        "safePixels": 309505650,
+        "otherBlend": { "over": 248, "safeDiffer": 27733 }
       }
     },
     {
@@ -78,11 +84,36 @@
         "date": "2026-12-31",
         "pictures": 2051,
         "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
-        "safeDiffer": 27733,
-        "single": { "cap": 2, "worst": 2, "histogram": [24251676, 1295229, 66, 0] },
-        "composite": { "cap": null, "worst": 4, "histogram": [36303832, 2559281, 13872, 248] },
-        "clear": { "cap": 1, "worst": 1, "histogram": [255385830, 1166, 0, 0] },
-        "safePixels": 309779631
+        "blend": "rounded",
+        "safeDiffer": 0,
+        "single": { "cap": 1, "worst": 1, "histogram": [25535060, 7481, 0, 0] },
+        "composite": { "cap": 2, "worst": 2, "histogram": [38801225, 81254, 350, 0] },
+        "clear": { "cap": 0, "worst": 0, "histogram": [255385830, 0, 0, 0] },
+        "safePixels": 309505650,
+        "otherBlend": { "over": 248, "safeDiffer": 27733 }
+      }
+    },
+    {
+      "backend": "metal",
+      "kind": "integrated",
+      "vendor": "0x106b",
+      "cap": 2,
+      "date": "2026-12-31",
+      "adapter": "Apple M3 Pro [apple]",
+      "driver": "Metal driver on macOS Version 27.2 (Build 26B123)",
+      "goldens": { "pictures": 35, "histogram": [6242241, 199383, 136, 0] },
+      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de", "histogram": [307715302, 1503043, 13411, 244] },
+      "reference": {
+        "date": "2026-12-31",
+        "pictures": 2051,
+        "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
+        "blend": "exact",
+        "safeDiffer": 0,
+        "single": { "cap": 1, "worst": 1, "histogram": [24892099, 654872, 0, 0] },
+        "composite": { "cap": 2, "worst": 2, "histogram": [37926986, 949846, 401, 0] },
+        "clear": { "cap": 0, "worst": 0, "histogram": [255386996, 0, 0, 0] },
+        "safePixels": 309779631,
+        "otherBlend": { "over": 245, "safeDiffer": 3 }
       }
     },
     {

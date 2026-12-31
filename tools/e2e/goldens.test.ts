@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { keyName, readAdapter } from "../ref/adapter.ts";
-import { capFor, CEILING, parseCaps } from "../ref/caps.ts";
+import { blendFor, capFor, CEILING, parseCaps, wayText } from "../ref/caps.ts";
 import { comparePictures } from "../ref/compare.ts";
 import { assertSameCorpus, decodeCorpus, encodeCorpus } from "../ref/corpus.ts";
 import { loadPng, PRIMARY, runExecutable, SCENARIOS } from "./examples.ts";
@@ -219,9 +219,40 @@ describe("[caps-file] tools/ref/caps.json", () => {
     expect(() => parseCaps(JSON.stringify({ rows: [{ ...row, cap: 1 }, { ...row, cap: 1 }] }))).toThrow("two rows");
   });
 
-  test("[reference-caps] a Direct3D row says what it measured against the reference, and each cap is the worst of its histogram", () => {
+  test("[way-right] [unmeasured-said] each measured adapter has its way of blending, and one without a record is said to be unmeasured", () => {
+    for (const backend of ["d3d11", "d3d12"]) {
+      expect(blendFor({ backend, kind: "discrete", vendor: 0x10de })).toEqual({ blend: "rounded", recorded: true });
+      expect(blendFor({ backend, kind: "software", vendor: 0x1414 })).toEqual({ blend: "rounded", recorded: true });
+    }
+
+    expect(blendFor({ backend: "metal", kind: "integrated", vendor: 0x106b })).toEqual({ blend: "exact", recorded: true });
+    expect(blendFor({ backend: "webgpu", kind: "unknown", vendor: 0x10de })).toEqual({ blend: "exact", recorded: false });
+    expect(blendFor(NO_ROW.key)).toEqual({ blend: "exact", recorded: false });
+    expect(wayText(NO_ROW.key, blendFor(NO_ROW.key))).toBe("blending: exact, not measured: tools/ref/caps.json records no way for vulkan/discrete/0x1002");
+    expect(wayText(RTX.key, blendFor(RTX.key))).toBe("blending: rounded, recorded for d3d11/discrete/0x10de in tools/ref/caps.json");
+  });
+
+  test("[way-right] an entry whose own way measured worse than the other, an unknown way or no numbers of the other is refused", () => {
+    const clean: Measured = { cap: 0, worst: 0, histogram: [1, 0, 0, 0] };
+    const over: Measured = { cap: null, worst: 3, histogram: [10, 0, 0, 3] };
+    const entry = { date: "2026-12-31", pictures: 1, blend: "rounded", safeDiffer: 4, single: clean, composite: clean, clear: clean, otherBlend: { over: 0, safeDiffer: 4 } };
+    const parsed = (more: Partial<typeof entry>) => () => parseCaps(JSON.stringify({ rows: [{ backend: "metal", kind: "integrated", vendor: "0x106b", cap: 2, reference: { ...entry, ...more } }] }));
+
+    // Equal on both counts says nothing against the way.
+    expect(parsed({})).not.toThrow();
+    expect(parsed({ composite: over, otherBlend: { over: 3, safeDiffer: 4 } })).not.toThrow();
+    expect(parsed({ composite: over, otherBlend: { over: 2, safeDiffer: 9 } })).toThrow("the other way measured better");
+    expect(parsed({ otherBlend: { over: 0, safeDiffer: 3 } })).toThrow("the other way measured better");
+    expect(parsed({ blend: "nearest" })).toThrow("neither exact nor rounded");
+    expect(parsed({ blend: undefined })).toThrow("neither exact nor rounded");
+    expect(parsed({ otherBlend: undefined })).toThrow("the other way of blending");
+    expect(parsed({ otherBlend: { over: -1, safeDiffer: 0 } })).toThrow("the other way of blending");
+    expect(() => parseCaps(JSON.stringify({ rows: [{ backend: "metal", kind: "integrated", vendor: "0x106b", cap: 2 }] }))).toThrow("no reference entry");
+  });
+
+  test("[reference-caps] a Direct3D or Metal row says what it measured against the reference, and each cap is the worst of its histogram", () => {
     const measured: Measured = { cap: 2, worst: 2, histogram: [10, 2, 1, 0] };
-    const reference = { date: "2026-12-30", pictures: 1, safeDiffer: 0, single: measured, composite: measured, clear: { cap: 0, worst: 0, histogram: [1, 0, 0, 0] } };
+    const reference = { date: "2026-12-30", pictures: 1, blend: "exact", safeDiffer: 0, single: measured, composite: measured, clear: { cap: 0, worst: 0, histogram: [1, 0, 0, 0] }, otherBlend: { over: 5, safeDiffer: 5 } };
     const file = (more: { readonly reference?: Partial<typeof reference> }) => JSON.stringify({ rows: [{ backend: "d3d11", kind: "discrete", vendor: "0x10de", cap: 0, ...more }] });
     const broken = (more: Partial<typeof reference>) => () => parseCaps(file({ reference: { ...reference, ...more } }));
 
