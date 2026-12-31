@@ -6,7 +6,7 @@ A picture from one adapter, backend or machine may differ from another's by at m
 
 No pixel of a checked-in golden may be further off than the cap of the adapter that drew the picture (`tools/e2e/golden.ts`): 0 on the RTX, 2 on WARP, and the ceiling 2 on an adapter with no row, which the run says. D-57's share of 0.5% is gone. It covers `goldens.test.ts`, `paint-lab.test.ts` and, under Chromium's row, `wasm.test.ts`'s script pictures against native. Two runs on one machine stay byte-exact.
 
-The owner switched with findings still open in the generated corpus on WARP (below). The cap is not raised for them.
+The owner switched with findings still open in the generated corpus on WARP. They are closed since (below), without a change of the cap.
 
 ## Ways this can fail
 
@@ -65,7 +65,9 @@ Metal has no row in `caps.json` yet: the run above did not record the vendor id,
 
 Not measured: the M3 Pro, the hosted runners' corpus, and Chromium on the corpus.
 
-## Findings: three apps over 2 on WARP
+## Findings: three apps over 2 on WARP (closed on 2026-12-30)
+
+All three came from the box shader's interpolated offset from the center. It now takes the offset from the pixel's own position (`engine/gpu/README.md`, row 16). With that, hardware D3D11 against D3D11 WARP on the 2,000 apps: worst 2, pixels at 0, 1, 2 and more 308190406, 1038675, 2919, 0. On hardware D3D11, 287 of the 2,000 pictures changed, by at most 4 levels. What follows is what was found before.
 
 Each is one row of pixels on a horizontal edge at a fractional position. No box is in another place and no glyph reads another texel. The same three show on D3D11 and D3D12.
 
