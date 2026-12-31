@@ -72,6 +72,8 @@ export type DriveStep = {
   readonly cull?: boolean;
   readonly png?: string;
   readonly raw?: string;
+  /** Where the snap writes the scene file of the frame it drew (tools/ref/README.md). */
+  readonly scene?: string;
   readonly x?: number;
   readonly y?: number;
   readonly burst?: number;
@@ -86,7 +88,7 @@ export type NativeHost = {
   tree(): Promise<string>;
   state(): Promise<State>;
   /** Draws the frame as a capture and reads it back: the hash, and which path drew it. `raw` keeps the pixels in a file. */
-  snap(options?: { readonly cold?: boolean; readonly cull?: boolean; readonly png?: string; readonly raw?: string }): Promise<Snap>;
+  snap(options?: { readonly cold?: boolean; readonly cull?: boolean; readonly png?: string; readonly raw?: string; readonly scene?: string | undefined }): Promise<Snap>;
   hit(x: number, y: number): Promise<Hit>;
   /** Where the host keeps its files for the case. */
   readonly directory: string;
@@ -268,7 +270,7 @@ class Child implements NativeHost {
     return (await this.send({ step: "state" })) as State;
   }
 
-  async snap(options: { readonly cold?: boolean; readonly cull?: boolean; readonly png?: string; readonly raw?: string } = {}): Promise<Snap> {
+  async snap(options: { readonly cold?: boolean; readonly cull?: boolean; readonly png?: string; readonly raw?: string; readonly scene?: string | undefined } = {}): Promise<Snap> {
     // SAFETY: the snap reply has every field of Snap (engine/scx/src/drive.cc, `snap`).
     return (await this.send({ step: "snap", ...options })) as Snap;
   }

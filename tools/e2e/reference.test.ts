@@ -4,20 +4,22 @@
  * The pictures, the reference's and the scenes stay under artifacts/e2e/reference/ with report.json.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { bundleApp } from "../../packages/solid/bundle.ts";
 import { CEILING } from "../ref/caps.ts";
 import { comparePictures, compareSafe } from "../ref/compare.ts";
+import { judge as judgePicture, keep, kindOf } from "../ref/judge.ts";
 import { render } from "../ref/render.ts";
 import { readScene } from "../ref/scene.ts";
+import { BLUE, box, CLIP, GRADIENT, RED, sceneOf, WHITE } from "../ref/test-scenes.ts";
 
 import { binary, DEFAULT_BACKEND } from "./js.ts";
 import { encodePng } from "./png.ts";
 
 import type { Picture } from "../ref/compare.ts";
-import type { GlyphInstance, RefScene } from "../ref/scene.ts";
+import type { BoxInstance, GlyphInstance, RefScene } from "../ref/scene.ts";
 
 const DIRECTORY = join("artifacts", "e2e", "reference");
 const BUNDLE = join(DIRECTORY, "atlas.js");
@@ -83,6 +85,63 @@ function texels({ uv, rect }: GlyphInstance, { atlas }: RefScene) {
 
 /** Where and what each glyph draws, whatever place it has in its atlas. */
 const drawnGlyphs = (scene: RefScene) => scene.glyphs.map((glyph) => ({ rect: glyph.rect, color: glyph.color, rows: texels(glyph, scene).rows }));
+
+/** A plain box and an opaque gradient box over its corner, with what a GPU that agrees would draw. */
+function overlapping(more: Partial<BoxInstance> = {}) {
+  const plain = box([0, 0, 4, 4], WHITE);
+  const over = box([2, 2, 4, 4], RED, { flags: GRADIENT, gradient: [1, 0, 0, 1], fill_to: BLUE, ...more });
+  const scene = sceneOf({ width: 10, height: 10 }, [plain, over]);
+
+  return { scene, gpu: { width: 10, height: 10, rgba: render(scene).rgba } };
+}
+
+/** The picture with `levels` added to the red of each pixel named, or taken from it where it would pass 255. */
+function off(picture: Picture, pixels: readonly number[], levels: number): Picture {
+  const rgba = picture.rgba.slice();
+
+  for (const pixel of pixels) {
+    const at = pixel * 4;
+    const red = rgba[at] ?? 0;
+
+    rgba[at] = red + levels > 255 ? red - levels : red + levels;
+  }
+
+  return { ...picture, rgba };
+}
+
+describe("a picture against the reference's", () => {
+  test("[split-right] every pixel is counted once by class and once by the kind that changed it last", () => {
+    const { scene, gpu } = overlapping();
+    const { tally, failed } = judgePicture(scene, gpu);
+    const pixels = (groups: ReadonlyMap<string, { readonly pixels: number }>) => Object.fromEntries([...groups].flatMap(([name, group]) => (group.pixels > 0 ? [[name, group.pixels]] : [])));
+
+    expect(failed).toBe(false);
+    expect(pixels(tally.classes)).toEqual({ single: 24, composite: 4, clear: 72 });
+    expect(pixels(tally.kinds)).toEqual({ plain: 12, gradient: 16, "clear color": 72 });
+    expect(tally.all.pixels).toBe(100);
+    expect(kindOf(overlapping({ flags: GRADIENT | CLIP, clip: [0, 0, 10, 10] }).scene, 1)).toBe("gradient clipped");
+  });
+
+  test("[fail-kept] [safe-gates] a level on a safe pixel, three on any, or a finding fails and keeps what replays it", () => {
+    const { scene, gpu } = overlapping();
+    const honest = judgePicture(scene, gpu);
+    const unsafe = judgePicture(scene, off(gpu, [0], 1));
+    const over = judgePicture(scene, off(gpu, [99], CEILING + 1));
+    const refused = judgePicture(sceneOf({ width: 10, height: 10 }, [box([Number.NaN, 0, 4, 4], WHITE)]), { width: 10, height: 10, rgba: render(sceneOf({ width: 10, height: 10 }, [])).rgba });
+    const folder = join(DIRECTORY, "kept");
+
+    expect(honest).toMatchObject({ failed: false, over: 0 });
+    expect(unsafe).toMatchObject({ failed: true, over: 0, firstUnsafe: { x: 0, y: 0, delta: 1 } });
+    expect(unsafe.tally.differ).toBe(1);
+    expect(over).toMatchObject({ failed: true, over: 1, firstOver: { x: 9, y: 9, delta: CEILING + 1 } });
+    expect(refused.failed).toBe(true);
+    expect(refused.findings).toHaveLength(1);
+
+    rmSync(folder, { recursive: true, force: true });
+    keep(folder, { scene: new Uint8Array([1]), picture: gpu }, unsafe, "{}\n");
+    expect(["scene.bin", "gpu.rgba", "gpu.png", "ref.png", "finding.json"].filter((file) => !existsSync(join(folder, file)))).toEqual([]);
+  });
+});
 
 describe("the reference where the atlas changes", () => {
   beforeAll(async () => {
