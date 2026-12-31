@@ -1,7 +1,7 @@
 /**
  * The fixed scene files that show whether the reference computes the same pictures on every machine (row R18 of the design). One
- * packed file holds each scene file and the reference's picture of it on the PC; `fixed/hashes.txt` holds, per scene, the SHA-256
- * of the scene file and of the reference's output there.
+ * packed file holds each scene file and the reference's exact picture of it on the PC; `fixed/hashes.txt` holds, per scene, the
+ * SHA-256 of the scene file and of the reference's output there with each way of blending, exact then rounded.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { render } from "./render.ts";
 import { readScene } from "./scene.ts";
 
-import type { RefFrame } from "./render.ts";
+import type { Blend, RefFrame } from "./render.ts";
 
 export const FIXED_SCENES = join(import.meta.dir, "fixed", "scenes.br");
 export const FIXED_HASHES = join(import.meta.dir, "fixed", "hashes.txt");
@@ -57,21 +57,24 @@ export function unpackFixed(file: Uint8Array): Fixed[] {
 
 export const readFixed = () => unpackFixed(new Uint8Array(readFileSync(FIXED_SCENES)));
 
-export type Recorded = { readonly scene: string; readonly output: string };
+export type Recorded = { readonly scene: string } & Readonly<Record<Blend, string>>;
+
+/** The reference's output for one scene with each way of blending. */
+export type Frames = Readonly<Record<Blend, RefFrame>>;
 
 export function parseHashes(text: string): ReadonlyMap<string, Recorded> {
   const lines = text.replaceAll("\r", "").split("\n").filter((line) => line !== "");
 
   return new Map(lines.map((line) => {
-    const [scene = "", output = "", name = ""] = line.split(" ");
+    const [scene = "", exact = "", rounded = "", name = ""] = line.split(" ");
 
-    return [name, { scene, output }];
+    return [name, { scene, exact, rounded }];
   }));
 }
 
 export const readHashes = () => parseHashes(readFileSync(FIXED_HASHES, "utf8"));
 
-export const hashLine = (scene: Uint8Array, frame: RefFrame, name: string) => `${sha256(scene)} ${outputHash(frame)} ${name}`;
+export const hashLine = (scene: Uint8Array, { exact, rounded }: Frames, name: string) => `${sha256(scene)} ${outputHash(exact)} ${outputHash(rounded)} ${name}`;
 
 /** How far two pictures of the same size are apart. */
 function apart(expected: Uint8Array, actual: Uint8Array) {
@@ -91,20 +94,32 @@ function apart(expected: Uint8Array, actual: Uint8Array) {
   return { pixels, worst };
 }
 
+/** How the exact output is not the recorded one. The packed picture is this way's, so the size is known. */
+function exactDifference(picture: Uint8Array, hash: string, frame: RefFrame): string | undefined {
+  if (outputHash(frame) === hash) return undefined;
+
+  if (frame.rgba.length !== picture.length) return `the picture has ${frame.rgba.length} bytes, the recorded one ${picture.length}`;
+  const { pixels, worst } = apart(picture, frame.rgba);
+
+  if (pixels === 0) return "the picture is the recorded one; the safe pixels, draws, owners or findings differ";
+
+  return `${pixels} pixels of the picture differ from the recorded one, by at most ${worst} levels`;
+}
+
+function roundedDifference(hash: string, frame: RefFrame): string | undefined {
+  return outputHash(frame) === hash ? undefined : "the rounded output is not the recorded one (no rounded picture is stored, so by how much is not known)";
+}
+
 /** Why one scene's output here is not the recorded one; nothing when it is. */
-export function difference({ name, scene, picture }: Fixed, recorded: Recorded | undefined, frame: RefFrame): string | undefined {
+export function difference({ name, scene, picture }: Fixed, recorded: Recorded | undefined, { exact, rounded }: Frames): string | undefined {
   if (recorded === undefined) return `${name}: no recorded hashes`;
 
   if (sha256(scene) !== recorded.scene) return `${name}: the scene file is not the recorded one`;
+  const wrong = [exactDifference(picture, recorded.exact, exact), roundedDifference(recorded.rounded, rounded)].filter((part) => part !== undefined);
 
-  if (outputHash(frame) === recorded.output) return undefined;
-
-  if (frame.rgba.length !== picture.length) return `${name}: the picture has ${frame.rgba.length} bytes, the recorded one ${picture.length}`;
-  const { pixels, worst } = apart(picture, frame.rgba);
-
-  if (pixels === 0) return `${name}: the picture is the recorded one; the safe pixels, draws, owners or findings differ`;
-
-  return `${name}: ${pixels} pixels of the picture differ from the recorded one, by at most ${worst} levels`;
+  return wrong.length === 0 ? undefined : `${name}: ${wrong.join("; ")}`;
 }
 
-export const renderFixed = ({ scene }: Fixed) => render(readScene(scene));
+export const renderFixed = ({ scene }: Fixed, blend: Blend) => render(readScene(scene), blend);
+
+export const renderBoth = (fixed: Fixed): Frames => ({ exact: renderFixed(fixed, "exact"), rounded: renderFixed(fixed, "rounded") });
