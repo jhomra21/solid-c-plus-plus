@@ -1,5 +1,5 @@
 {
-  "note": "Measured 2026-12-27 (D-64, tear T5). Gating since the golden switch: tools/e2e/golden.ts allows no golden pixel further off than the adapter's cap. Two WARP corpus findings stay open (tools/ref/README.md). Histograms count pixels at 0, 1, 2 and more levels.",
+  "note": "cap is the goldens' cap: measured 2026-12-27 (D-64, tear T5), gating since the golden switch (tools/e2e/golden.ts). reference is what the adapter measured against the CPU reference renderer; a class that measured over 2 has cap null and is an open finding (tools/ref/README.md). Histograms count pixels at 0, 1, 2 and more levels.",
   "rows": [
     {
       "backend": "d3d11",
@@ -10,7 +10,17 @@
       "adapter": "NVIDIA GeForce RTX 5070 Ti [nvidia]",
       "driver": "D3D11 driver version 32.0.16.2101",
       "goldens": { "pictures": 35, "histogram": [6441760, 0, 0, 0] },
-      "corpus": { "what": "2000 apps at seed 1, a second run against the first", "histogram": [309232000, 0, 0, 0] }
+      "corpus": { "what": "2000 apps at seed 1, a second run against the first", "histogram": [309232000, 0, 0, 0] },
+      "reference": {
+        "date": "2026-12-31",
+        "pictures": 2051,
+        "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
+        "safeDiffer": 26372,
+        "single": { "cap": 2, "worst": 2, "histogram": [24491938, 1054967, 66, 0] },
+        "composite": { "cap": null, "worst": 4, "histogram": [36667480, 2195694, 13812, 247] },
+        "clear": { "cap": 1, "worst": 1, "histogram": [255385952, 1044, 0, 0] },
+        "safePixels": 309779631
+      }
     },
     {
       "backend": "d3d12",
@@ -21,7 +31,17 @@
       "adapter": "NVIDIA GeForce RTX 5070 Ti [nvidia]",
       "driver": "D3D12 driver version 32.0.16.2101",
       "goldens": { "pictures": 35, "histogram": [6441760, 0, 0, 0] },
-      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de", "histogram": [309232000, 0, 0, 0] }
+      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de", "histogram": [309232000, 0, 0, 0] },
+      "reference": {
+        "date": "2026-12-31",
+        "pictures": 2051,
+        "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
+        "safeDiffer": 26372,
+        "single": { "cap": 2, "worst": 2, "histogram": [24491938, 1054967, 66, 0] },
+        "composite": { "cap": null, "worst": 4, "histogram": [36667480, 2195694, 13812, 247] },
+        "clear": { "cap": 1, "worst": 1, "histogram": [255385952, 1044, 0, 0] },
+        "safePixels": 309779631
+      }
     },
     {
       "backend": "d3d11",
@@ -32,7 +52,17 @@
       "adapter": "Microsoft Basic Render Driver [microsoft]",
       "driver": "D3D11 driver version 10.0.26100.9818; hosted Windows goldens (CI run 52192245745) have the same histogram",
       "goldens": { "pictures": 35, "histogram": [6299031, 142728, 1, 0] },
-      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de; OPEN: 3 apps over the cap, worst 4", "histogram": [308034777, 1190292, 6408, 523] }
+      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de", "histogram": [308190406, 1038675, 2919, 0] },
+      "reference": {
+        "date": "2026-12-31",
+        "pictures": 2051,
+        "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
+        "safeDiffer": 27733,
+        "single": { "cap": 2, "worst": 2, "histogram": [24251676, 1295229, 66, 0] },
+        "composite": { "cap": null, "worst": 4, "histogram": [36303832, 2559281, 13872, 248] },
+        "clear": { "cap": 1, "worst": 1, "histogram": [255385830, 1166, 0, 0] },
+        "safePixels": 309779631
+      }
     },
     {
       "backend": "d3d12",
@@ -43,7 +73,17 @@
       "adapter": "Microsoft Basic Render Driver [microsoft]",
       "driver": "D3D12 driver version 10.0.26100.9818",
       "goldens": { "pictures": 35, "histogram": [6299031, 142728, 1, 0] },
-      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de; OPEN: 3 apps over the cap, worst 4", "histogram": [308034777, 1190292, 6408, 523] }
+      "corpus": { "what": "2000 apps at seed 1, against d3d11/discrete/0x10de", "histogram": [308190406, 1038675, 2919, 0] },
+      "reference": {
+        "date": "2026-12-31",
+        "pictures": 2051,
+        "what": "2000 apps at seed 1 and the 51 scenes, against the CPU reference renderer",
+        "safeDiffer": 27733,
+        "single": { "cap": 2, "worst": 2, "histogram": [24251676, 1295229, 66, 0] },
+        "composite": { "cap": null, "worst": 4, "histogram": [36303832, 2559281, 13872, 248] },
+        "clear": { "cap": 1, "worst": 1, "histogram": [255385830, 1166, 0, 0] },
+        "safePixels": 309779631
+      }
     },
     {
       "backend": "webgpu",
