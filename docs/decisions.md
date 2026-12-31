@@ -714,3 +714,8 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **First version:** open apps, quick answers, clipboard history, file search and window snapping.
 - **Rejected:** building it after Phase 5 in one go; building only what it needs before anything else; a C++-only UI; adding Linux to scx first.
 - **Plan and open questions:** [plans/launcher.md](../plans/launcher.md).
+
+**D-72. Phase 2 is closed.** (2026-12-31)
+- **Owner:** accepted `plans/phase-2-report.md` (03ebb23). Every exit criterion holds on Windows, in Helium and on the Mac.
+- **Consequence:** the CPU reference renderer (D-64) may now be merged, once its steps are reviewed and green in CI. Phase 3 starts with a written design, together with the launcher's first step (D-71).
+- **Still open:** the items at the end of the report. One is not settled by the measurements: with 64 changed items per frame, the box shader fix may cost up to about 0.016 ms p95 on the Mac (limit 2 ms). Rejected: repeating that measurement before closing the phase.

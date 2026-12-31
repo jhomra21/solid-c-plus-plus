@@ -1,6 +1,6 @@
 # Phase 2 report: JS bridge, Solid packages, WASM
 
-Status: complete, 2026-12-31, and waiting for the owner. Phase 2 is closed when the owner accepts this report (a new decision in `docs/decisions.md`).
+Status: accepted by the owner on 2026-12-31 (D-72). Phase 2 is closed.
 
 Scope and definitions: `plans/phase-2-design.md` and D-61. Testing: D-62, D-63 and D-65. Pictures: D-64. Layout: D-67. Machines: Windows (Ryzen 9 9900X, RTX 5070 Ti, D3D11) and a Mac (M3 Pro, Metal).
 
