@@ -9,6 +9,9 @@ import { glyphRefusal, glyphSample } from "./glyph.ts";
 import type { Sample } from "./box.ts";
 import type { BoxInstance, GlyphInstance, RefScene, Vec4 } from "./scene.ts";
 
+/** How an adapter blends into an 8-bit target (section 3.8): the source kept exact, or first rounded to bytes. */
+export type Blend = "exact" | "rounded";
+
 export type RefFrame = {
   readonly rgba: Uint8Array;
   /** Per pixel, the index in `order` of the last instance that changed it, or -1. */
@@ -69,25 +72,35 @@ function quadOf({ rect, blur, flags }: BoxInstance): Vec4 {
   return [rect[0] - grown, rect[1] - grown, rect[0] + rect[2] + grown, rect[1] + rect[3] + grown];
 }
 
-type Canvas = { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly owner: Int32Array; readonly draws: Uint8Array; readonly safe: Uint8Array };
+type Canvas = { readonly width: number; readonly height: number; readonly way: Blend; readonly rgba: Uint8Array; readonly owner: Int32Array; readonly draws: Uint8Array; readonly safe: Uint8Array };
 
-function canvasOf({ width, height, clear }: RefScene): Canvas {
+function canvasOf({ width, height, clear }: RefScene, way: Blend): Canvas {
   const count = width * height;
   const pixel = [byteOf(clear[0]), byteOf(clear[1]), byteOf(clear[2]), 255];
   const rgba = new Uint8Array(count * 4);
 
   for (let at = 0; at < rgba.length; at += 4) rgba.set(pixel, at);
 
-  return { width, height, rgba, owner: new Int32Array(count).fill(-1), draws: new Uint8Array(count), safe: new Uint8Array(count).fill(clear.every(clearOfBoundary) ? 1 : 0) };
+  return { width, height, way, rgba, owner: new Int32Array(count).fill(-1), draws: new Uint8Array(count), safe: new Uint8Array(count).fill(clear.every(clearOfBoundary) ? 1 : 0) };
 }
 
 type Blended = { readonly changed: boolean; readonly safe: boolean; /** The largest change of a channel in levels, before rounding. */ readonly stake: number };
 
+type Source = { readonly color: Vec4; /** False when a driver's rounding of the source itself could go either way. */ readonly clear: boolean };
+
+/** The source as the blend reads it. */
+function sourceOf(color: Vec4, way: Blend): Source {
+  if (way === "exact") return { color, clear: true };
+  const [r, g, b, a] = color;
+
+  return { color: [byteOf(r) / 255, byteOf(g) / 255, byteOf(b) / 255, byteOf(a) / 255], clear: color.every(clearOfBoundary) };
+}
+
 /** Source over the stored bytes, rounded to bytes again: what an 8-bit target does after every instance. */
-function blend(rgba: Uint8Array, at: number, color: Vec4): Blended {
+function blendInto(rgba: Uint8Array, at: number, { color, clear }: Source): Blended {
   const keep = 1 - color[3];
   let changed = false;
-  let safe = true;
+  let safe = clear;
   let stake = 0;
 
   for (let channel = 0; channel < 4; channel += 1) {
@@ -128,7 +141,7 @@ function fill(canvas: Canvas, [left, top, right, bottom]: Vec4, draw: number, sa
     for (let x = columns.first; x <= columns.last; x += 1) {
       const pixel = y * canvas.width + x;
       const sample = sampleAt(x + 0.5, y + 0.5);
-      const blended = blend(canvas.rgba, pixel * 4, sample.color);
+      const blended = blendInto(canvas.rgba, pixel * 4, sourceOf(sample.color, canvas.way));
       const onEdge = x + 0.5 === left || x + 0.5 === right || y + 0.5 === top || y + 0.5 === bottom;
 
       if (onEdge && blended.stake >= 0.5) tie ??= { x, y, stake: blended.stake };
@@ -185,8 +198,8 @@ function addGlyphAt(canvas: Canvas, { glyphs, atlas }: RefScene, index: number, 
   return glyph === undefined ? undefined : addGlyph(canvas, glyph, atlas, draw);
 }
 
-export function render(scene: RefScene): RefFrame {
-  const canvas = canvasOf(scene);
+export function render(scene: RefScene, blend: Blend = "exact"): RefFrame {
+  const canvas = canvasOf(scene, blend);
   const findings = frameFindings(scene);
 
   for (const [draw, { glyph, index }] of scene.order.entries()) {

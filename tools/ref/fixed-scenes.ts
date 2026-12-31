@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { APPS, assertAsked, corpusSpecs, drawEach, scenesOf, shoot, target } from "./apps.ts";
-import { FIXED_HASHES, FIXED_SCENES, hashLine, packFixed, renderFixed, sha256 } from "./fixed.ts";
+import { FIXED_HASHES, FIXED_SCENES, hashLine, packFixed, renderBoth, renderFixed, sha256 } from "./fixed.ts";
 
 import type { Target } from "./apps.ts";
 import type { Fixed } from "./fixed.ts";
@@ -49,13 +49,13 @@ const scenes = await named(asked);
 
 scenes.push(...(await corpus(asked, COUNT - scenes.length)));
 
-const fixed: Fixed[] = scenes.map(({ name, scene }) => ({ name, scene, picture: renderFixed({ name, scene, picture: new Uint8Array() }).rgba }));
+const fixed: Fixed[] = scenes.map(({ name, scene }) => ({ name, scene, picture: renderFixed({ name, scene, picture: new Uint8Array() }, "exact").rgba }));
 const file = packFixed(fixed);
 
 mkdirSync(dirname(FIXED_SCENES), { recursive: true });
 
 writeFileSync(FIXED_SCENES, file);
 
-writeFileSync(FIXED_HASHES, fixed.map((entry) => `${hashLine(entry.scene, renderFixed(entry), entry.name)}\n`).join(""));
+writeFileSync(FIXED_HASHES, fixed.map((entry) => `${hashLine(entry.scene, renderBoth(entry), entry.name)}\n`).join(""));
 
 console.log(`wrote ${fixed.length} scenes: ${FIXED_SCENES}, ${file.length} bytes, SHA-256 ${sha256(new Uint8Array(file))}`);
