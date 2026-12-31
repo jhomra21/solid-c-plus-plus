@@ -8,15 +8,15 @@ import { join } from "node:path";
 
 import { keyName } from "./adapter.ts";
 import { APPS, assertAsked, OUT, SCALES, scenesOf, shoot } from "./apps.ts";
-import { CEILING } from "./caps.ts";
+import { blendFor, CEILING, wayText } from "./caps.ts";
 import { addHistogram } from "./compare.ts";
-import { addTally, emptyTally, failureOf, groupText, judge, keep, printTally, safeText, tallyJson } from "./judge.ts";
+import { addOtherwise, addTally, emptyTally, failureOf, groupText, judge, keep, otherText, otherThan, printTally, safeText, tallyJson } from "./judge.ts";
 import { readScene } from "./scene.ts";
 
 import type { Adapter } from "./adapter.ts";
 import type { NamedScene, Target } from "./apps.ts";
 import type { Histogram } from "./compare.ts";
-import type { Group, Judged, Tally } from "./judge.ts";
+import type { Group, Judged, Otherwise, Tally } from "./judge.ts";
 
 type Row = { readonly set: string; readonly scene: string; readonly scale: number; readonly judged: Judged };
 
@@ -42,7 +42,7 @@ function print({ set, scene, scale, judged }: Row): void {
   for (const finding of findings) console.log(`  FINDING ${finding}`);
 }
 
-type Measured = { readonly rows: Row[]; adapter: Adapter | undefined };
+type Measured = { readonly rows: Row[]; readonly otherwise: Otherwise; adapter: Adapter | undefined };
 
 /** Draws one scene at every scale. */
 async function measureScene(set: string, named: NamedScene, asked: Target, into: Measured): Promise<void> {
@@ -51,7 +51,11 @@ async function measureScene(set: string, named: NamedScene, asked: Target, into:
 
     assertAsked(asked, shot.adapter);
     into.adapter = shot.adapter;
-    const judged = judge(readScene(shot.scene), shot.picture);
+    const drawn = readScene(shot.scene);
+    const { blend } = blendFor(shot.adapter.key);
+    const judged = judge(drawn, shot.picture, blend);
+
+    addOtherwise(into.otherwise, drawn, shot.picture, blend);
     const row = { set, scene: named.name, scale, judged };
 
     if (judged.failed) keep(join(OUT, "findings", asked.slug, `${set}-${named.name}-x${scale}`), { scene: shot.scene, picture: shot.picture }, judged, `${JSON.stringify({ set, scene: named.name, scale, ...failureOf(judged) }, null, 2)}\n`);
@@ -69,16 +73,17 @@ function appsOf(asked: string): (readonly [string, string])[] {
 }
 
 export async function measureScenes(sets: string, asked: Target): Promise<void> {
-  const measured: Measured = { rows: [], adapter: undefined };
+  const measured: Measured = { rows: [], otherwise: { over: 0, safeDiffer: 0, failed: 0 }, adapter: undefined };
 
   for (const [set, executable] of appsOf(sets)) {
     for (const named of await scenesOf(executable, asked)) await measureScene(set, named, asked, measured);
   }
 
-  const { rows, adapter } = measured;
+  const { rows, otherwise, adapter } = measured;
 
   if (adapter === undefined || rows.length === 0) throw new Error(`no scene of ${sets} was compared with the reference`);
   const file = join(OUT, "measure", `${asked.slug}-${sets}.json`);
+  const way = blendFor(adapter.key);
   const total = emptyTally();
 
   for (const row of rows) addTally(total, row.judged.tally);
@@ -88,9 +93,11 @@ export async function measureScenes(sets: string, asked: Target): Promise<void> 
   const pictures = rows.map(({ set, scene, scale, judged }) => ({ set, scene, scale, ...tallyJson(judged.tally), ...failureOf(judged) }));
 
   mkdirSync(join(OUT, "measure"), { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ adapter: keyName(adapter.key), name: adapter.name, driver: adapter.driver, date: new Date().toISOString().slice(0, 10), total: tallyJson(total), rows: pictures }, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify({ adapter: keyName(adapter.key), name: adapter.name, driver: adapter.driver, date: new Date().toISOString().slice(0, 10), ...way, total: tallyJson(total), otherBlend: { blend: otherThan(way.blend), ...otherwise }, rows: pictures }, null, 2)}\n`);
   console.log(`reference against ${keyName(adapter.key)} (${adapter.name}, ${adapter.driver}): ${rows.length} pictures, ${groupText(total.all)}; ${rows.reduce((sum, row) => sum + row.judged.over, 0)} over ${CEILING}; ${safeText(total)}; glyphs: ${groupText(glyphs)}; ${failed} pictures failed; reference ${Math.min(...milliseconds)} to ${Math.max(...milliseconds)} ms a picture, ${milliseconds.reduce((sum, value) => sum + value, 0)} ms in all; ${file}`);
   printTally(total);
+  console.log(wayText(adapter.key, way));
+  console.log(otherText(way.blend, otherwise, "pictures"));
 
   if (glyphs.pixels === 0) throw new Error(`no pixel of ${sets} is a glyph's, so no text was compared`);
 

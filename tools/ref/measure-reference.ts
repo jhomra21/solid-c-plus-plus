@@ -8,19 +8,23 @@ import { join } from "node:path";
 
 import { keyName } from "./adapter.ts";
 import { blank, corpusSpecs, drawEach, OUT, SEED } from "./apps.ts";
-import { addTally, emptyTally, failureOf, groupText, judge, keep, printTally, safeText, tallyJson } from "./judge.ts";
+import { blendFor, wayText } from "./caps.ts";
+import { addOtherwise, addTally, emptyTally, failureOf, groupText, judge, keep, otherText, otherThan, printTally, safeText, tallyJson } from "./judge.ts";
 import { readScene } from "./scene.ts";
 
 import type { AppSpec } from "../tear/gen/spec.ts";
 import type { Drawn, Target } from "./apps.ts";
-import type { Tally } from "./judge.ts";
+import type { Otherwise, Tally } from "./judge.ts";
 
-type Totals = { readonly tally: Tally; readonly failures: string[]; pictures: number; blanks: number; milliseconds: number };
+type Totals = { readonly tally: Tally; readonly otherwise: Otherwise; readonly failures: string[]; pictures: number; blanks: number; milliseconds: number };
 
 function take(totals: Totals, asked: Target, at: number, app: Drawn, spec: AppSpec | undefined): void {
   if (app.scene === undefined) throw new Error(`app ${at} has no scene file`);
-  const judged = judge(readScene(app.scene), app.picture);
+  const scene = readScene(app.scene);
+  const { blend } = blendFor(app.adapter.key);
+  const judged = judge(scene, app.picture, blend);
 
+  addOtherwise(totals.otherwise, scene, app.picture, blend);
   totals.pictures += 1;
   totals.blanks += blank(app.picture) ? 1 : 0;
   totals.milliseconds += judged.milliseconds;
@@ -37,11 +41,11 @@ function take(totals: Totals, asked: Target, at: number, app: Drawn, spec: AppSp
 
 export async function measureReference(asked: Target, apps: number, jobs: number): Promise<void> {
   const specs = corpusSpecs(apps);
-  const totals: Totals = { tally: emptyTally(), failures: [], pictures: 0, blanks: 0, milliseconds: 0 };
+  const totals: Totals = { tally: emptyTally(), otherwise: { over: 0, safeDiffer: 0, failed: 0 }, failures: [], pictures: 0, blanks: 0, milliseconds: 0 };
   const started = performance.now();
   const adapter = await drawEach(specs, asked, { jobs, withScene: true }, (at, app) => take(totals, asked, at, app, specs[at]));
   const seconds = Math.round((performance.now() - started) / 1000);
-  const { tally, failures, pictures, blanks, milliseconds } = totals;
+  const { tally, otherwise, failures, pictures, blanks, milliseconds } = totals;
 
   if (pictures !== apps) throw new Error(`${pictures} of ${apps} apps were compared`);
 
@@ -49,11 +53,14 @@ export async function measureReference(asked: Target, apps: number, jobs: number
 
   if (tally.safe === 0) throw new Error("no pixel of the corpus is safe, so the safe-pixel rule compared nothing");
   const file = join(OUT, "measure", `${asked.slug}-reference.json`);
+  const way = blendFor(adapter.key);
 
   mkdirSync(join(OUT, "measure"), { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ adapter: keyName(adapter.key), name: adapter.name, driver: adapter.driver, date: new Date().toISOString().slice(0, 10), seed: SEED, apps: pictures, blanks, seconds, ...tallyJson(tally), failures }, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify({ adapter: keyName(adapter.key), name: adapter.name, driver: adapter.driver, date: new Date().toISOString().slice(0, 10), seed: SEED, apps: pictures, blanks, seconds, ...way, ...tallyJson(tally), failures, otherBlend: { blend: otherThan(way.blend), ...otherwise } }, null, 2)}\n`);
   console.log(`reference against ${keyName(adapter.key)} (${adapter.name}, ${adapter.driver}): ${pictures} apps in ${seconds} s with ${jobs} at a time (${blanks} blank; reference ${milliseconds} ms in all); ${groupText(tally.all)}; ${safeText(tally)}; ${failures.length} apps failed; ${file}`);
   printTally(tally);
+  console.log(wayText(adapter.key, way));
+  console.log(otherText(way.blend, otherwise, "apps"));
 
   if (failures.length > 0) process.exitCode = 1;
 }

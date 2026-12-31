@@ -1,6 +1,7 @@
 /**
  * The reference renderer against the GPU where the glyph atlas changes (rows R13, R14 and R55 to R57 of tools/ref/README.md). Each
  * case drives fixtures/reference/atlas.tsx: a snap, scxApp.change() for new letters, and a second snap, each with its scene file.
+ * The reference blends as tools/ref/caps.json records for the adapter that drew the run.
  * The pictures, the reference's and the scenes stay under artifacts/e2e/reference/ with report.json.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
@@ -8,7 +9,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 
 import { bundleApp } from "../../packages/solid/bundle.ts";
-import { CEILING } from "../ref/caps.ts";
+import { readAdapter } from "../ref/adapter.ts";
+import { blendFor, CEILING } from "../ref/caps.ts";
 import { comparePictures, compareSafe } from "../ref/compare.ts";
 import { judge as judgePicture, keep, kindOf } from "../ref/judge.ts";
 import { render } from "../ref/render.ts";
@@ -19,6 +21,7 @@ import { binary, DEFAULT_BACKEND } from "./js.ts";
 import { encodePng } from "./png.ts";
 
 import type { Picture } from "../ref/compare.ts";
+import type { Blend } from "../ref/render.ts";
 import type { BoxInstance, GlyphInstance, RefScene } from "../ref/scene.ts";
 
 const DIRECTORY = join("artifacts", "e2e", "reference");
@@ -31,7 +34,7 @@ const SMALL_ATLAS = 112;
 /** The glyphs of the line that stays, which the fixture draws first. */
 const STAYS = 6;
 
-type Frame = { readonly gpu: Picture; readonly scene: RefScene };
+type Frame = { readonly gpu: Picture; readonly scene: RefScene; readonly blend: Blend };
 
 /** The two frames of one run, with the files of each in `directory`. */
 async function run(name: string, args: readonly string[]): Promise<readonly [Frame, Frame]> {
@@ -42,28 +45,29 @@ async function run(name: string, args: readonly string[]): Promise<readonly [Fra
   rmSync(directory, { recursive: true, force: true });
   mkdirSync(directory, { recursive: true });
   const input = `${[snap("before"), JSON.stringify({ step: "call", fn: "scxApp.change" }), snap("after")].join("\n")}\n`;
-  const child = Bun.spawn([binary("scx-app", DEFAULT_BACKEND), "--drive", "--bundle", BUNDLE, "--size", "320x140", ...args], { stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "1" }, timeout: TIMEOUT_MS });
+  const child = Bun.spawn([binary("scx-app", DEFAULT_BACKEND), "--drive", "--bundle", BUNDLE, "--size", "320x140", ...args], { stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "1", SCX_CACHE_DIR: join(directory, "cache"), SCX_SHADER_CACHE: "" }, timeout: TIMEOUT_MS });
   const [out, err, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 
   expect(code, `${out}${err}`).toBe(0);
+  const { blend } = blendFor(readAdapter(err, join(directory, "cache")).key);
 
   const frame = (label: string): Frame => {
     const scene = readScene(new Uint8Array(readFileSync(paths(label).scene)));
 
-    return { scene, gpu: { width: scene.width, height: scene.height, rgba: new Uint8Array(readFileSync(paths(label).raw)) } };
+    return { scene, blend, gpu: { width: scene.width, height: scene.height, rgba: new Uint8Array(readFileSync(paths(label).raw)) } };
   };
 
   return [frame("before"), frame("after")];
 }
 
 /** The reference's picture of a frame against the GPU's, kept as two PNGs and a line of the report. */
-function judge(name: string, { gpu, scene }: Frame) {
-  const reference = render(scene);
+function judge(name: string, { gpu, scene, blend }: Frame) {
+  const reference = render(scene, blend);
   const expected = { width: scene.width, height: scene.height, rgba: reference.rgba };
   const result = comparePictures(expected, gpu, CEILING);
   const safe = compareSafe(reference.safe, expected, gpu);
   const glyphPixels = reference.owner.filter((draw) => scene.order[draw]?.glyph === true).length;
-  const report = { frame: name, findings: reference.findings, maxDelta: result.maxDelta, histogram: result.histogram, over: result.over, safe: safe.safe, safeDiffering: safe.differ, glyphPixels, atlasVersion: scene.atlas.version };
+  const report = { frame: name, blend, findings: reference.findings, maxDelta: result.maxDelta, histogram: result.histogram, over: result.over, safe: safe.safe, safeDiffering: safe.differ, glyphPixels, atlasVersion: scene.atlas.version };
 
   writeFileSync(join(DIRECTORY, `${name}.gpu.png`), encodePng(gpu));
   writeFileSync(join(DIRECTORY, `${name}.ref.png`), encodePng(expected));
@@ -112,7 +116,7 @@ function off(picture: Picture, pixels: readonly number[], levels: number): Pictu
 describe("a picture against the reference's", () => {
   test("[split-right] every pixel is counted once by class and once by the kind that changed it last", () => {
     const { scene, gpu } = overlapping();
-    const { tally, failed } = judgePicture(scene, gpu);
+    const { tally, failed } = judgePicture(scene, gpu, "exact");
     const pixels = (groups: ReadonlyMap<string, { readonly pixels: number }>) => Object.fromEntries([...groups].flatMap(([name, group]) => (group.pixels > 0 ? [[name, group.pixels]] : [])));
 
     expect(failed).toBe(false);
@@ -124,10 +128,10 @@ describe("a picture against the reference's", () => {
 
   test("[fail-kept] [safe-gates] a level on a safe pixel, three on any, or a finding fails and keeps what replays it", () => {
     const { scene, gpu } = overlapping();
-    const honest = judgePicture(scene, gpu);
-    const unsafe = judgePicture(scene, off(gpu, [0], 1));
-    const over = judgePicture(scene, off(gpu, [99], CEILING + 1));
-    const refused = judgePicture(sceneOf({ width: 10, height: 10 }, [box([Number.NaN, 0, 4, 4], WHITE)]), { width: 10, height: 10, rgba: render(sceneOf({ width: 10, height: 10 }, [])).rgba });
+    const honest = judgePicture(scene, gpu, "exact");
+    const unsafe = judgePicture(scene, off(gpu, [0], 1), "exact");
+    const over = judgePicture(scene, off(gpu, [99], CEILING + 1), "exact");
+    const refused = judgePicture(sceneOf({ width: 10, height: 10 }, [box([Number.NaN, 0, 4, 4], WHITE)]), { width: 10, height: 10, rgba: render(sceneOf({ width: 10, height: 10 }, [])).rgba }, "exact");
     const folder = join(DIRECTORY, "kept");
 
     expect(honest).toMatchObject({ failed: false, over: 0 });
@@ -140,6 +144,19 @@ describe("a picture against the reference's", () => {
     rmSync(folder, { recursive: true, force: true });
     keep(folder, { scene: new Uint8Array([1]), picture: gpu }, unsafe, "{}\n");
     expect(["scene.bin", "gpu.rgba", "gpu.png", "ref.png", "finding.json"].filter((file) => !existsSync(join(folder, file)))).toEqual([]);
+  });
+});
+
+describe("a picture against the way it was blended", () => {
+  test("[way-everywhere] the way given to the comparison decides which picture passes", () => {
+    // (208, 48, 48) at alpha 209.464 levels over itself. Exact: 208, 48, 48, far from any tie, so safe. Rounded: the source is
+    // (171, 39, 39) with alpha 209, and 171 + 208 * 46/255 = 208.52, so red is 209.
+    const color: readonly [number, number, number, number] = [208, 48, 48, 255];
+    const scene = sceneOf({ width: 2, height: 2, clear: [208 / 255, 48 / 255, 48 / 255] }, [box([0, 0, 2, 2], color, { opacity: 209.464 / 255 })]);
+    const gpu = { width: 2, height: 2, rgba: render(scene, "rounded").rgba };
+
+    expect(judgePicture(scene, gpu, "rounded")).toMatchObject({ failed: false, tally: { differ: 0, safe: 0 } });
+    expect(judgePicture(scene, gpu, "exact")).toMatchObject({ failed: true, tally: { differ: 4, safe: 4 } });
   });
 });
 
@@ -160,7 +177,7 @@ describe("the reference where the atlas changes", () => {
 
     // The second frame's letters were added to the atlas between the two, so the first atlas would draw another picture.
     expect(after.scene.atlas.version).toBeGreaterThan(before.scene.atlas.version);
-    const stale = render({ ...after.scene, atlas: before.scene.atlas });
+    const stale = render({ ...after.scene, atlas: before.scene.atlas }, after.blend);
 
     expect(comparePictures({ ...after.gpu, rgba: stale.rgba }, after.gpu, CEILING).over).toBeGreaterThan(100);
   }, TIMEOUT_MS);
