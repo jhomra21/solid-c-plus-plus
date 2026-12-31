@@ -1,4 +1,4 @@
-# Launcher plan
+# Scx-launch: the launcher plan
 
 Status: outline (D-71, 2026-12-29). Each step gets its own short design and failure list (D-18) before code.
 
@@ -43,9 +43,9 @@ A global shortcut and a hidden, borderless window are planned nowhere yet or onl
 - **File search:** use the system's own index where possible (Spotlight, Windows Search) before building one. To be researched for L2.
 - **Download size:** `scx-hello-solid.exe` is 40.6 MB, mostly V8 (`scx-hello.exe`, without JS, is 12.3 MB). Measure the compressed installer in L4.
 
-## Open questions for the owner
+## Decided by the owner (2026-12-31)
 
-- The name.
-- Whether it lives in this repository or its own. Proposal: here, until the engine's API is stable.
-- The default shortcut on each platform.
-- Whether D-66 (nothing is shown until all features are built) also covers the launcher. Until answered, it does.
+- **Name:** Scx-launch.
+- **Place:** in this repository. It can move out when the engine's API is stable.
+- **Default shortcut:** Alt+Space on Windows and Option+Space on macOS, and the user can change it. On Windows it takes the place of the shortcut for a window's system menu. Check for conflicts on both machines before building it.
+- **Showing it:** D-66 covers the launcher too. No posts, downloads or announcements until all engine features are built. The code is public, because the repository is.

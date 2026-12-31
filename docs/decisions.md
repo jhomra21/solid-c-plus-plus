@@ -713,9 +713,11 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Platforms:** Windows and macOS first. Linux follows when scx supports it.
 - **First version:** open apps, quick answers, clipboard history, file search and window snapping.
 - **Rejected:** building it after Phase 5 in one go; building only what it needs before anything else; a C++-only UI; adding Linux to scx first.
+- **Name, place, shortcut, showing it (owner, 2026-12-31):** it is called Scx-launch and lives in this repository until the engine's API is stable. The default shortcut is Alt+Space on Windows and Option+Space on macOS, and the user can change it. D-66 covers it: nothing is shown or released until all engine features are built. Rejected: its own repository; Ctrl+Space on both; Cmd+Space on macOS (Spotlight's shortcut); showing it as soon as it is good.
 - **Plan and open questions:** [plans/launcher.md](../plans/launcher.md).
 
 **D-72. Phase 2 is closed.** (2026-12-31)
 - **Owner:** accepted `plans/phase-2-report.md` (03ebb23). Every exit criterion holds on Windows, in Helium and on the Mac.
 - **Consequence:** the CPU reference renderer (D-64) may now be merged, once its steps are reviewed and green in CI. Phase 3 starts with a written design, together with the launcher's first step (D-71).
 - **Still open:** the items at the end of the report. One is not settled by the measurements: with 64 changed items per frame, the box shader fix may cost up to about 0.016 ms p95 on the Mac (limit 2 ms). Rejected: repeating that measurement before closing the phase.
+- **Phase 3 design (owner, 2026-12-31):** Fable 5.2 writes it at medium effort, as a document the owner approves before any code. Rejected: Opus writing it, with or without a review by Fable.
