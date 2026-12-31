@@ -16,3 +16,4 @@
 *.lib binary
 *.dll binary
 *.exe binary
+*.br binary

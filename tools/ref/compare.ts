@@ -29,7 +29,7 @@ export function pixelDelta(a: Uint8Array, from: number, b: Uint8Array, to: numbe
   return worst;
 }
 
-function count(histogram: Histogram, delta: number): void {
+export function countDelta(histogram: Histogram, delta: number): void {
   if (delta === 0) histogram[0] += 1;
   else if (delta === 1) histogram[1] += 1;
   else if (delta === 2) histogram[2] += 1;
@@ -48,7 +48,7 @@ export function comparePictures(a: Picture, b: Picture, cap: number, { wanted, d
       if (wanted !== undefined && !wanted(x, y)) continue;
       const delta = pixelDelta(a.rgba, (y * a.width + x) * 4, b.rgba, ((y + dy) * b.width + (x + dx)) * 4);
 
-      count(histogram, delta);
+      countDelta(histogram, delta);
 
       if (delta > cap) over += 1;
 
