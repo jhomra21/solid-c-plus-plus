@@ -130,6 +130,7 @@ All upstream of the instances. Paint applies translate and scale (`engine/tree/i
 - Clear: `(clear.r, clear.g, clear.b, 1)` (`renderer.cc:417-419`), rounded to bytes.
 - For each instance in draw order (`engine/tree/src/draw_items.cc:10-28`) and each pixel it touches: source `s` is the premultiplied result above, limited to [0, 1]. Destination `D` is the stored bytes over 255. Output is `s + D · (1 - s.a)` for all four channels (`pipelines.cc:78-85`).
 - The output is rounded to the nearest byte, `floor(255·x + 0.5)`, and stored before the next instance. That is what an 8-bit target does. The exact rounding of each driver is the reason for the cap (section 6).
+- **Two ways of blending (owner, 2026-12-31, D-64).** `exact`: the rule above. `rounded`: every channel of `s`, alpha included, is first rounded to the nearest byte, and the rounded alpha gives `1 - s.a`. Which one an adapter does is measured and recorded in `caps.json`; an adapter without a record is compared with `exact`, and the run says so.
 - The read-back picture is RGBA, row 0 at the top (`engine/gpu/include/scx/gpu/renderer.h:113-117`). Alpha is compared too; it must stay 255.
 
 ### 3.9 Analytic checks of the model (pure TypeScript, no GPU)
@@ -239,7 +240,7 @@ function compareWithReference(ref: RefFrame, gpu: Uint8Array, caps: Caps): Diffe
 **What keeps the cap from hiding a real bug.**
 
 1. Zero outliers. One pixel over fails.
-2. Safe pixels must match exactly. A pixel is safe when every instance that touches it has coverage exactly 0 or 1 there, glyph coverage 0 or 255, and every blend result is at least a quarter level away from a rounding boundary. Flat interiors are safe, and a wrong colour, opacity or premultiplication of even one level shows there. The share of safe pixels per run is printed and has a floor.
+2. Safe pixels must match exactly. A pixel is safe when every instance that touches it has coverage exactly 0 or 1 there, glyph coverage 0 or 255, and every blend result is at least a quarter level away from a rounding boundary. Flat interiors are safe, and a wrong colour, opacity or premultiplication of even one level shows there. The share of safe pixels per run is printed and has a floor. With the `rounded` way (3.8) every channel of the source must also be at least a quarter level away from a rounding boundary, before it is rounded.
 3. The caps are measured maxima, not round numbers. If an adapter measures 1, its cap is 1.
 4. The caps file changes only in a commit that says which adapter, which scenes and which histogram. The rule test fails if a cap in the file is above the ceiling.
 5. The plants of section 8 include one that is one level wrong everywhere and one that is geometric and small. Both must fail on every adapter the plants run on. This is the standing proof that the cap is not too loose (the same idea as `half-pixel-still-fails`, `e1066d9:tools/tear/README.md:436`).
@@ -353,7 +354,7 @@ Settled in review (2026-12-27), because an earlier decision already answers them
 
 - That each plant in section 8 passes every existing rule. It is my reading of the rules; R4 records the truth.
 - Every time in section 9. No build, test or benchmark was run for this design (a timing-sensitive run was using the PC).
-- How each driver rounds a blend result to 8 bits, and whether NVIDIA's extra level in Rune applies to a non-sRGB target. Section 6 measures it.
+- Settled on 2026-12-31 (D-64, `tools/ref/README.md`): how each GPU rounds in a blend. The RTX and WARP fit a source rounded to 8 bits, the M3 Pro an exact one.
 - That Dawn's shader cache key includes the shader text. `engine/gpu/README.md:45` says so; I did not read Dawn. Row 12 does not depend on it.
 - macOS `pictures` and current `plants` step times after the job split.
 - That Bun's `Math.exp` and `Math.sin` give the same bits on Windows and macOS (row 18 tests it).
