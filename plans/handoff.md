@@ -7,7 +7,7 @@ When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/d
 - Phase 1 is closed (D-60). Phase 2 is closed (D-72); its design is `plans/phase-2-design.md` (D-61).
 - Phase 2 milestones M1 to M6, the tear milestones T0 to T5 (D-63) and the Yoga patch (D-67) are merged on `master`.
 - M7, the performance check against 89341b1, is done on Windows, in Helium and on the Mac: every limit holds. The numbers are in `plans/phase-2-report.md`. The raw files are not committed: `artifacts/bench/phase-2/m7/` on the PC and `artifacts/archive/m7-mac/` in the Mac checkout, which is the only copy of the Mac results.
-- The CPU reference renderer (D-64): R0 to R3 are done and reviewed on `ci/ref-r3-blend` (5d6758f, CI run 53034012601 green). R4, the tear rule with ten planted bugs, is being built on `ci/ref-r4`. Its first commit, c08bd47, is local, not linted and not type-checked.
+- The CPU reference renderer (D-64): R0 to R3 are done and reviewed on `ci/ref-r3-blend` (5d6758f, CI run 53034012601 green). R4, the tear rule with ten planted bugs, is being built on `ci/ref-r4`. Its commits were local and unchecked when this was written.
 - fd20c74 is merged: a window event that arrives while the macOS loop sleeps now wakes it. Before, a restored or uncovered window could stay undrawn.
 - a038e4e is merged: a pixel takes its place in a box from its own position, not from an interpolated value (D-64, D-68). It closed the three open corpus findings and most of the error on very tall boxes.
 
@@ -16,7 +16,7 @@ When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/d
 1. Finish and review R4, then R5 (`plans/cpu-reference-renderer-design.md`).
 2. On the Mac, run the finished code: `bun tools/ref/hashes.ts` (the `rounded` hashes have not been compared there), `bun tools/ref/measure.ts --scenes all`, `bun tools/ref/measure.ts --apps 2000 --reference --jobs 6`, the tear rule and its plants. The Mac numbers in `caps.json` come from a throwaway script, not from this code.
 3. Merge the renderer by fast-forward on the commit that is green in CI.
-4. Phase 3 (text, editing, IME), design first, together with the launcher's step L1 (D-71, `plans/launcher.md`).
+4. Phase 3 (text, editing, IME): the design is `plans/phase-3-design.md`. It is written and reviewed, and it waits for the owner's answers to its section 8. No code before the owner approves it (D-72). The launcher's step L1 is designed after that (D-71, `plans/launcher.md`).
 
 ## Rules that are easy to miss
 

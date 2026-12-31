@@ -2,6 +2,7 @@
 
 Status: design for the owner's approval (D-72). No code is written before the owner approves it and answers section 8.
 Written 2026-12-31 against master `93c37be`. Rune reference: `anomalyco/rune` at `fe9b5cfd`. Solid guidance: `solidjs/solid` main, `packages/solid/CHEATSHEET.md` and `documentation/solid-2.0/01-reactivity-batching-effects.md`.
+Reviewed by the parent agent the same day, which corrected the points listed in section 11.
 Every outside fact used here names its source. Facts that could not be checked are marked "unverified" where they appear and are collected in section 9. There are no calendar estimates in this document.
 
 ## 1. Goal and exit criteria
@@ -20,7 +21,7 @@ Exit criteria. The first four are the plan's (`plans/native-engine-plan.md`, Pha
 8. The hand checklist with real input methods (section 5.4) is filled in for macOS, Windows and Helium, and stored in the Phase 3 report.
 9. The L1 engine parts work on both machines: global shortcut, hidden borderless window with no CPU use while hidden, typed letters reaching the search field, clipboard write (section 4.9).
 
-Not in Phase 3, on purpose: `ScrollView` and wheel scrolling (Phase 4), Tab order and focus scopes (Phase 4), right-to-left mirroring of flex layout (only text direction is handled here), justified text, hyphenation, vertical text, rich text spans inside one `Text` (one style per text element stays, D-34), italic faces, password fields, spell checking, the accessibility mirror (D-10, its own phase), a `lang` prop for Han variant selection, and a composition event for JS.
+Not in Phase 3, on purpose: `ScrollView` and wheel scrolling (Phase 4), Tab order and focus scopes (Phase 4), right-to-left mirroring of flex layout (only text direction is handled here), justified text, hyphenation, vertical text, rich text spans inside one `Text` (one style per text element stays, D-34), italic faces, password fields, spell checking, the accessibility mirror (D-10, its own phase), a `lang` prop for Han variant selection, word-based line breaking for scripts written without spaces (Thai, Lao, Khmer, Burmese need a dictionary; until then such text breaks only where UAX #14 or a too-long word forces it), and a composition event for JS.
 
 ## 2. Inventory: what exists today and what changes
 
@@ -67,8 +68,8 @@ A text element's content is split into **paragraphs** at mandatory breaks (UAX #
 
 1. **Bidi.** SheenBidi resolves embedding levels for the paragraph (UAX #9 rules P2 to I2). The base direction comes from the `direction` prop: `auto` uses the first strong character (P2, P3), falling back to left-to-right.
 2. **Script runs.** `hb_unicode_script` from HarfBuzz's built-in Unicode functions gives each code point's script (UAX #24). Characters with script Common or Inherited take the script of the preceding character, or of the following one at the start of the paragraph. Script_Extensions data is not used.
-3. **Font runs.** For each extended grapheme cluster (UAX #29), the first face in the fallback chain (4.2.2) that has a glyph for every code point of the cluster is chosen. A cluster whose first code point has Emoji_Presentation, or that contains U+FE0F, tries the emoji face first; a cluster with U+FE0E skips it (UTS #51). A cluster no face covers uses the primary face and draws its `.notdef` glyph.
-4. **Shaping.** One `hb_shape` call per maximal run of equal (bidi level, script, face). The whole paragraph is given to `hb_buffer_add_utf8` as context with the run as the item range, so Arabic joining is right across run edges. The direction comes from the level, the script from step 2, the language from `hb_ot_tag_to_language` of the script's default. Cluster values are UTF-8 byte offsets; the cluster level stays `HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES`.
+3. **Font runs.** For each extended grapheme cluster (UAX #29), the first face in the fallback chain (4.2.2) that has a glyph for every code point of the cluster is chosen; default-ignorable code points (joiners, variation selectors) do not count, or a cluster that holds one would leave its font. A cluster whose first code point has Emoji_Presentation, or that contains U+FE0F, tries the emoji face first; a cluster with U+FE0E skips it (UTS #51). A cluster no face covers uses the primary face and draws its `.notdef` glyph.
+4. **Shaping.** One `hb_shape` call per maximal run of equal (bidi level, script, face). The whole paragraph is given to `hb_buffer_add_utf8` as context with the run as the item range, so Arabic joining is right across run edges. The direction comes from the level, the script from step 2. The language is `en` for Latin, as today, and unset (`HB_LANGUAGE_INVALID`) for every other script. It is never `hb_language_get_default()`, which reads the machine's locale and would make text differ between machines. Cluster values are UTF-8 byte offsets; the cluster level stays `HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES`.
 5. **Break opportunities.** libunibreak's `set_linebreaks_utf8` marks each byte as must-break, may-break or no-break (UAX #14). `set_graphemebreaks_utf8` and `set_wordbreaks_utf8` give cluster and word boundaries (UAX #29) for carets and word movement.
 
 The result of steps 1 to 5 is a `ShapedParagraph`: levels, runs, glyphs with advances in 26.6 fixed point, clusters, break classes. It does not depend on width.
@@ -88,9 +89,9 @@ Rune comparison: Rune wrote its own Unicode tables (`crates/rune-unicode`, Unico
 | SheenBidi | v3.1.0 (2026-12-06) | Apache-2.0 | repository README and release list | UAX #9 levels and line reordering; takes UTF-8 directly |
 | libunibreak | 8.0.1 (tag `libunibreak_8_0_1`, 2026-11-16) | zlib | README and `LICENCE` on master | UAX #14 line breaks, UAX #29 grapheme and word breaks |
 
-Unverified: which Unicode version SheenBidi v3.1.0 and the libunibreak 8.0.1 tag carry (the libunibreak README on master says 17.0). The three libraries may therefore disagree about characters added in Unicode 18.0 (current version, `unicode.org/versions/latest`). M1 records each library's version in `engine/text/README.md`; the effect is limited to those new characters.
+The README at the tag `libunibreak_8_0_1` says Unicode 17.0. Unverified: which Unicode version SheenBidi v3.1.0 carries. The three libraries may therefore disagree about characters added in Unicode 18.0 (current version, `unicode.org/versions/latest`). M1 records each library's version in `engine/text/README.md`; the effect is limited to those new characters.
 
-Both new libraries are plain C with no dependencies. They are added to `deps.lock.json` and built from `third_party/CMakeLists.txt` the way HarfBuzz is. Apache-2.0 and zlib are compatible with the repository's MIT license (D-37); SheenBidi's `NOTICE`, if it has one, ships with binaries (M1 checks).
+Both new libraries are plain C with no dependencies. They are added to `deps.lock.json` and built from `third_party/CMakeLists.txt` the way HarfBuzz is. Apache-2.0 and zlib are compatible with the repository's MIT license (D-37); SheenBidi has a `NOTICE` file at v3.1.0, so its text ships with the binaries (M1).
 
 The emoji properties of step 3 are not exposed by these libraries. M1 adds `tools/unicode/gen-emoji.ts`, which reads `emoji-data.txt` for the pinned Unicode version (recorded in `deps.lock.json` with its hash) and writes `engine/text/src/emoji_data.inc`. The generated file is committed, and a check in the style of `bun run schema:check` fails when it drifts from the data file.
 
@@ -177,6 +178,8 @@ Layout runs in device pixels at the frame's scale (`begin_frame(scale)`), as tod
 | AtMost | `floor(width × scale)` pixels | widest line, at most `width` |
 | Exactly | `floor(width × scale)` pixels | `width` |
 
+**Rounding.** `floor(width × scale)` alone is a trap: a text that is 101 pixels wide returns 101 / scale points, and 101 / scale × scale can come back as 100.99999, which would wrap its last word. The width in pixels is therefore `floor(width × scale + 1/64)`, in one function that both measure and paint call. Row 3 of M2 checks it at fractional scales.
+
 The height returned is line count times line height, in points. The height mode never changes line breaking in Phase 3 (`max_lines` is the only height cap).
 
 - `text_wrap: none`: the measured size does not depend on the offered width, so `YGNodeSetHasFixedMeasure(true)` stays, as today.
@@ -188,10 +191,11 @@ The height returned is line count times line height, in points. The height mode 
 #### 4.1.7 Caches and limits
 
 - **Shape cache.** Key: paragraph bytes, `TextStyle`, fonts epoch (bumped when a face joins the chain). Value: `ShapedParagraph`.
-- **Line cache.** Key: shape entry id and epoch, `LineSpec`. Value: `Line` records, visual run order, caret stops. Glyph quads are produced from the shaped glyphs when painting a line.
+- **Line cache.** Key: the paragraph's bytes and `TextStyle` (shared with the shape entry by reference, not copied), fonts epoch, `LineSpec`. Value: `Line` records, the size, ink bounds and visual run order. It does not hold caret stops, which are computed when a caret, a hit test or a selection asks, and it does not hold glyph quads, which are made when a line is painted.
+- **A line entry outlives its shape entry.** Measuring a text needs only its line entry; the shape is needed to paint a line or to break it at another width. This is what lets 10,000 cached lines fit. By arithmetic, not measured: 10,000 lines of 50 glyphs at 16 bytes a glyph are 8.0 MB of shapes, already the whole budget, while their line entries are about 1 to 2 MB. Under pressure the least recently used shapes go first, and line entries only when no unused shape is left.
 - Both are byte-budgeted LRUs under the one 8 MiB default of D-48 (`set_cache_budget` keeps its meaning). An entry used this frame is never evicted during the frame, as today.
 - Re-breaking at a new width reuses the shape entry. The rule `relayout-equals-fresh` proves the result is bit-identical to a fresh layout; Rune has the same test (`research/28`).
-- D-48's open problem stays open and is measured: a scene with more distinct visible paragraphs than the budget holds misses every frame. P1 reports the miss count.
+- D-48's open problem remains for re-breaking: when the width changes every frame and the shapes of the affected paragraphs do not fit the budget, they are shaped again every frame. P1b measures it. If it misses its limit, the owner gets the numbers and the choice of a larger budget.
 - Paint walks only the lines that intersect the clip band (binary search on `Line::top`), as Rune does (`research/27`).
 - Limits: 1,048,576 bytes laid out per text element; paragraphs longer than 65,536 bytes are shaped in chunks cut at the last break opportunity before the limit; a glyph larger than the atlas is skipped. Section 4.11 has the full list.
 
@@ -220,6 +224,8 @@ CJK and color emoji are too large to treat the same way. Sizes from the same API
 | Noto Color Emoji (CBDT bitmaps) | 10,730,124 | `googlefonts/noto-emoji` `2D/fonts/NotoColorEmoji.ttf` |
 | Noto Color Emoji (COLR v1 vectors) | 5,038,236 | `2D/fonts/Noto-COLRv1.ttf` |
 | Noto Color Emoji (COLR v1, no flags) | 3,038,756 | `2D/fonts/Noto-COLRv1-noflags.ttf` |
+
+A family with one weight in the manifest uses it for every `font_weight`: there is no synthetic bold. The CJK pack lists Regular only; an app that wants a heavier weight adds that file and its size (Bold of the full CJK font is 17,002,248 bytes).
 
 All are OFL 1.1 (noto-emoji README). Who ships these, and when, is owner question Q1. The rest of this section describes the recommended answer: **font packs**.
 
@@ -304,7 +310,7 @@ FreeType renders outline glyphs as today. For a glyph of the emoji face, `hb_ras
 **Experiment E1 (first task of M5, before any other M5 code).** Build `harfbuzz-raster` from the pinned 15.2.0 sources for Windows, macOS and WASM inside `third_party/CMakeLists.txt`; rasterize 20 emoji from `Noto-COLRv1.ttf` at 16, 32 and 64 px in a headless tool.
 - Pass (it builds on all three, the images are non-empty, and the WASM code grows by less than 300 KB brotli): continue with this design.
 - Fail on build or size: stop and report to the owner; the fallback is option B of Q2 (CBDT bitmaps through FreeType with libpng and zlib, or decoded with `stb_image` from the pinned stb), which needs its own short design note.
-- Unverified until E1: the source file list of `harfbuzz-raster` (there is no `src/harfbuzz-raster.cc` amalgam at 15.2.0; the list is in `src/meson.build`), and whether it handles CBDT and sbix (NEWS for 13.0.0 says only `hb-vector` does).
+- The sources at 15.2.0 are `hb-raster-image.cc`, `hb-raster-draw.cc`, `hb-raster-paint.cc` and `hb-static.cc` (`src/meson.build`); libpng is an optional dependency there. Unverified until E1: the WASM size, and whether it handles CBDT and sbix.
 
 #### 4.3.2 Atlas
 
@@ -356,7 +362,7 @@ For each line the layout builds a list of **caret stops** sorted by x: for each 
 - **Hit testing** (`Layout::hit`) picks the line by y (clamped to the first and last line) and the nearest stop by x.
 - One caret is drawn, at the stop the affinity names. No split caret.
 
-Unverified: how Rune moves in bidi text (`crates/rune-text/src/layout/cursor.rs` was not read to the end). The choice here is ours: one behaviour on every platform, checkable by a rule (`move-inverse`).
+Rune also steps through the line's clusters in visual order (`visual_step`, `crates/rune-text/src/layout/cursor/selection.rs`). Whether its edge cases at a direction boundary equal ours was not compared.
 
 #### 4.4.3 Pointer
 
@@ -446,7 +452,7 @@ class EditState {
   std::string_view text() const;
   Range selection() const;                           // anchor, focus, affinity: byte offsets
   const Composition* composition() const;            // nullptr when none
-  std::uint32_t seq() const;                         // +1 on every change to text()
+  std::uint32_t seq() const;                         // +1 on every change to text() made by the user
 
   Change run(Command, const Navigator&);             // kCopy, kCut, kPaste need the clipboard: see below
   Change insert(std::string_view utf8);              // typed or pasted text, replaces the selection
@@ -480,14 +486,15 @@ Follows Rune (`crates/rune-edit/src/history.rs`): 128 steps and 1 MiB of history
 
 Solid 2's guidance for form inputs is the model (`CHEATSHEET.md`, form inputs): `value={x()}` writes the property each time the binding re-runs and never compares with what is shown; typing is not reverted while the signal does not change; to refuse or transform input the app writes the result back itself; `defaultValue` is the uncontrolled form. `TextInput` behaves the same way.
 
-The writer sends two props together: `value` (the string) and `value_seq` (the `seq` of the last `input` event JS has handled for this node, 0 if none). The engine compares with its own state:
+The writer sends two props together: `value` (the string) and `value_seq` (the `seq` of the last `input` event JS has handled for this node, 0 if none). `seq` counts the user's edits only: typing, paste, cut, undo, redo, a committed composition. A change made by the app does not raise it. Otherwise the app's next write would carry a lower number than the engine's and would be ignored as stale, although no keystroke is waiting. The engine compares with its own state:
 
 | # | Case | Engine state when the op arrives | What the engine does |
 | --- | --- | --- | --- |
 | 1 | Echo. The user typed "a"; `onInput` set the signal; the binding re-ran and wrote "a". | text equals the value | Nothing. Selection, composition and undo are untouched. |
 | 2 | Stale echo. The user typed "ab"; JS has only handled the event for "a" and writes "a". | `value_seq` is lower than the engine's `seq` | Ignores the value. JS will handle the newer event and write again. React Native solves the same race the same way (`mostRecentEventCount`; from memory, unverified). |
-| 3 | Transform or refusal. `onInput` got "abc1" and wrote "abc". | `value_seq` equals `seq`, text differs | Replaces the text. The caret is mapped through the difference: common prefix and suffix are found, a caret after the changed part moves by the length difference, a caret inside it goes to its end. Undo history is cleared. `seq` goes up; no `input` event is sent for an app-made change. |
+| 3 | Transform or refusal. `onInput` got "abc1" and wrote "abc". | `value_seq` equals `seq`, text differs | Replaces the text. The caret is mapped through the difference: common prefix and suffix are found, a caret after the changed part moves by the length difference, a caret inside it goes to its end. Undo history is cleared. `seq` does not change, and no `input` event is sent for an app-made change. |
 | 4 | The app sets a value while the field is not focused (a reset, loaded data). | not focused | As case 3, with the caret at the end. |
+| 4b | The app writes twice, with no typing in between (load a value, then clear it). | `value_seq` equals `seq` both times | Both are applied, in order. |
 | 5 | The app writes during a composition, and the value equals the committed text. | composing, text equals value | Nothing; the composition goes on. This is the normal case, because `input` events fire only when committed text changes. |
 | 6 | The app writes during a composition, and the value differs. | composing, `value_seq` equals `seq` | The composition is cancelled (the platform is told, 4.6.1), then case 3. Rune does the same (`Event::Cancel`: "edit under it: dropped"). |
 | 7 | The app does not write. `onInput` ran and the signal did not change. | | The typed text stays, as in Solid's DOM renderer. |
@@ -598,7 +605,7 @@ D-10 allows one hidden text input in the platform layer. It is a `<textarea>` cr
 - It has DOM focus exactly while an editable node has engine focus. Key events for everything else are heard on `window` (`keydown`, `keyup`), which adds nothing to the DOM.
 - It is kept empty: after every commit or cancel its value is cleared. Rune does the same (`crates/rune/src/platform/web/bridge.js`, "resynced to empty after each edit"). The cost: the input method gets no surrounding text, so reconversion and context-aware prediction do not work in the browser.
 - Events: `compositionstart`, `compositionupdate` (preedit from `event.data`, caret from `selectionStart`), `compositionend` (commit, or cancel when the data is empty); `beforeinput` with `inputType` `insertText`, `insertFromPaste`, `insertReplacementText`, `deleteContentBackward` and the rest is cancelled with `preventDefault()` outside a composition and turned into the matching engine call, so the browser never edits the textarea itself; `keydown` during a composition (`event.isComposing`) is not forwarded as a key.
-- Clipboard: `copy`, `cut` and `paste` events on the document. `paste` reads `clipboardData.getData("text/plain")`; `copy` and `cut` call `clipboardData.setData`. These need no permission prompt. A programmatic write (the launcher's "Return copies the result") uses `navigator.clipboard.writeText`, which needs a user gesture; a refused write is reported to the caller.
+- Clipboard: `copy`, `cut` and `paste` events on the document. `paste` reads `clipboardData.getData("text/plain")`; `copy` and `cut` call `clipboardData.setData`. These need no permission prompt. A programmatic write (the launcher's "Return copies the result") uses `navigator.clipboard.writeText`, which needs a user gesture; a refused write settles as `false`. `readText` in the browser may show a permission prompt, so the engine itself never calls it: pasting uses the `paste` event.
 - `EditContext` is not used. MDN marks it experimental with limited availability (`developer.mozilla.org/en-US/docs/Web/API/EditContext_API`), and a textarea works in every browser. Rune's research reached the same conclusion and kept it as a later enhancement (`research/05`).
 
 #### 4.6.4 Windows
@@ -612,7 +619,12 @@ This section assumes the recommended answer to Q3 (TSF). The Windows platform la
 - Clause styles come from the display attribute property (`GUID_PROP_ATTRIBUTE`, `ITfDisplayAttributeMgr`). If that part proves costly, M10 may ship with one underline for the whole preedit and say so in its report.
 - `reset_composition()` calls `ITfContextOwnerCompositionServices::TerminateComposition`.
 - Keys without an input method: `WM_KEYDOWN` and `WM_KEYUP` become key events; `WM_CHAR` (produced by the `TranslateMessage` call that is already there) becomes `kTextInput`. A high surrogate is held until its low surrogate arrives; a lone surrogate becomes U+FFFD. Dead keys need nothing: Windows composes them and sends the result as `WM_CHAR`.
-- Unverified: all TSF interface and method names above are from memory of the API and must be read on Microsoft's pages before code (`learn.microsoft.com/windows/win32/tsf`). The reason to prefer TSF is checked only through two bug reports (section 8, Q3).
+- The setup steps match Microsoft's "Text Stores" page (`learn.microsoft.com/windows/win32/tsf/text-stores`). Still unverified: the names in the other points, which must be read on Microsoft's pages before code.
+- **Open: who gives TSF the keys.** The thread manager offers `ITfKeystrokeMgr` with `TestKeyDown` and `KeyDown` (Microsoft's reference), which an application calls from its message loop. Whether we must call it, or the default message path is enough, is not known and decides how `wait_events` changes.
+
+**Experiment E4 (first task of M10b, before any other M10b code).** A throwaway window with a minimal text store: type and convert Japanese with Microsoft IME, type Pinyin, insert an emoji with Win+., dictate with Win+H.
+- All four arrive: continue, and record which key path was needed.
+- Voice typing alone fails, or the store needs much more than this section describes: stop and take the result to the owner with option B or C of Q3. The reason to prefer TSF is checked only through two bug reports (section 8, Q3).
 
 Rune comparison: Rune uses IMM32 (`ImmGetCompositionStringW` with `GCS_COMPSTR`, `GCS_COMPCLAUSE`, `GCS_RESULTSTR`; `ImmSetCandidateWindow`; reconversion through `WM_IME_REQUEST`, `crates/rune-host/src/platform/ime/windows.rs`).
 
@@ -658,6 +670,8 @@ struct Event {
 `schema/keys.json` is new and generated like the other schema files: the named keys (Enter, Tab, Backspace, Delete, Escape, the arrows, Home, End, PageUp, PageDown, Insert, F1 to F24, the modifier keys) with the DOM `KeyboardEvent.key` string for each, and the HID usage to DOM `code` string table. `key` for a letter is the character the key produces with Shift applied and no other modifier, as the DOM does. Rune's key type also carries a logical key and modifiers (`crates/rune-core/src/keys.rs`).
 
 Mapping: Win32 virtual keys and scan codes (`MapVirtualKeyW`), Cocoa `keyCode` and `charactersIgnoringModifiers`, DOM `key` and `code`. Each platform has a table file; the tables are tested by the posted-key cases of M4.
+
+**AltGr.** On Windows, AltGr arrives as Ctrl+Alt. German, Polish and many other layouts type `@`, `€`, `{` or `ą` with it. A key down whose Ctrl and Alt come from AltGr is reported without either modifier, runs no binding, and its character arrives as text. Rune tracks AltGr the same way (`crates/rune-el/src/input/physical_input.rs`). Alt combinations arrive as `WM_SYSKEYDOWN` and are read there too; Alt+F4 and, unless an app took it, Alt+Space stay with Windows.
 
 #### 4.7.2 Focus
 
@@ -745,7 +759,7 @@ caretRect(id: number): number;
 inputText(id: number): number;
 ```
 
-`focused`, `selection` and `caretRect` are the plan's reads. They get fast variants under the Phase 2 rules (answer only when nothing is pending). `inputText` is plain. `packages/solid/src/utf8.ts` gains a decoder, because bare V8 has no `TextDecoder`.
+`focused`, `selection` and `caretRect` are the plan's reads. All of them are plain host functions: the V8 fast path was measured in Phase 2 and removed (D-61 M3). `packages/solid/src/utf8.ts` gains a decoder, because bare V8 has no `TextDecoder`.
 
 #### 4.8.5 Solid API
 
@@ -767,7 +781,8 @@ export function select(node: SceneNode, start: number, end: number): void;
 export function focused(): SceneNode | undefined;
 export function selection(node: SceneNode): { start: number; end: number; direction: "none" | "forward" | "backward" } | undefined;
 export function caretRect(node: SceneNode): Rect | undefined;
-export const clipboard: { writeText(text: string): boolean; readText(): string | undefined };
+/** Both settle in a microtask on native. The browser's clipboard is asynchronous and may refuse, so both are promises everywhere. */
+export const clipboard: { writeText(text: string): Promise<boolean>; readText(): Promise<string | undefined> };
 
 // packages/primitives/src/primitives.tsx
 export function Text(props: {
@@ -815,7 +830,10 @@ namespace scx::platform {
 struct Chord { std::uint8_t mods = 0; std::uint16_t code = 0; };    // physical key, as KeyInfo::code
 enum class ShortcutError : std::uint8_t { kTaken, kUnsupported, kInvalid };
 /** Registers a system-wide shortcut delivered to this window as EventKind::kShortcut with `id`. */
-std::expected<void, ShortcutError> register_shortcut(Window&, std::uint32_t id, Chord);
+/** kToggleWindow: the engine itself shows and activates the window, or hides it when it is in front,
+ *  before any JS runs. kNotify: only the event is sent. */
+enum class ShortcutAction : std::uint8_t { kNotify, kToggleWindow };
+std::expected<void, ShortcutError> register_shortcut(Window&, std::uint32_t id, Chord, ShortcutAction);
 void unregister_shortcut(Window&, std::uint32_t id);
 }
 ```
@@ -824,7 +842,7 @@ void unregister_shortcut(Window&, std::uint32_t id);
 - macOS: Carbon `RegisterEventHotKey` with an `InstallEventHandler` on the application target. It needs no Accessibility or Input Monitoring permission, while `NSEvent.addGlobalMonitorForEvents` does for keys (Apple's page: "Key-related events may only be monitored if accessibility is enabled") and cannot consume the key.
 - Both match Rune (`crates/rune-shell/src/shortcuts/windows.rs` and `macos.rs`).
 - The browser returns `kUnsupported`.
-- JS: `shortcuts.register(id, chord)` and an `onShortcut` handler, exposed as a typed service (D-17) from `engine/runtime`.
+- JS: `shortcuts.register(id, chord, { toggleWindow })` and an `onShortcut` handler, exposed as a typed service (D-17) from `engine/runtime`.
 
 **Experiment E2 (in M11, both machines).** Register Alt+Space on Windows and Option+Space on macOS (D-71's defaults).
 - Windows: Alt+Space is the system menu shortcut of the focused window. Record whether `RegisterHotKey` succeeds, and whether the menu still opens in Notepad, a terminal and a browser.
@@ -840,6 +858,7 @@ struct WindowSpec {
   bool decorations = true;     // false: no title bar or frame
   bool taskbar = true;         // false: not in the taskbar or the Dock's window list
   bool always_on_top = false;
+  bool panel = false;          // takes the keyboard without activating the app (macOS); on Windows as `taskbar = false`
 };
 class Window {
   /* existing members, then: */
@@ -850,7 +869,8 @@ class Window {
 ```
 
 - Windows: `WS_POPUP` with `WS_EX_TOOLWINDOW` when `taskbar` is false; `hide()` is `ShowWindow(SW_HIDE)`; `activate()` is `ShowWindow(SW_SHOW)` then `SetForegroundWindow`. Microsoft's page lists when a process may set the foreground window; one condition is "the calling process received the last input event". Unverified: that a `WM_HOTKEY` counts as that. E3 checks it.
-- macOS: a borderless `NSWindow` subclass whose `canBecomeKeyWindow` returns YES; `activate()` is `[NSApp activate]` (or `activateIgnoringOtherApps:` on older systems) and `makeKeyAndOrderFront:`; `hide()` is `orderOut:`. Unverified against Apple's current pages.
+- macOS: an ordinary window activates with `[NSApp activate]` and `makeKeyAndOrderFront:`. A launcher window (`panel`) is a borderless `NSPanel` with the style `nonactivatingPanel`, which Apple describes as a panel "that does not activate the owning app", and whose `canBecomeKeyWindow` returns YES. It takes the keyboard while the app in front stays active, so hiding it gives the keyboard straight back. Rune's launcher preset is such a panel (`WindowOptions::launcher_panel`, `crates/rune/src/window/spec/options_tests.rs`). `hide()` is `orderOut:`. An app that wants no Dock icon sets the activation policy `Accessory`; that is a setting of the app, not of the window. Unverified: that the panel gets the keyboard in every case (another app in full screen, another Space). E3 checks both.
+- Windows: hiding the window must give the keyboard back to the window that had it. `activate()` remembers `GetForegroundWindow()`, and `hide()` returns to it if it still exists and the launcher is still in front. E3 checks it.
 - **No CPU while hidden.** The loop already draws on demand and sleeps in `wait_events`. While hidden: `invalidate()` is remembered but no frame is drawn, the caret blink timer is stopped, and `deadline()` returns none unless an app timer is due. One frame is drawn on `activate()` before the window is shown, so the user never sees a stale picture; this reuses the hidden-until-first-frame path that exists.
 - Check: `tools/e2e/wake.test.ts` gains a hidden case that measures process CPU time over 10 seconds hidden. Limit: under 10 ms of CPU time on both machines (P8).
 - Rune plans show and hide transitions without stealing focus in `crates/rune-window/src/win32/show_plan.rs`; we need only the two transitions above.
@@ -860,7 +880,8 @@ class Window {
 Two gaps can lose letters. The engine closes the one it owns.
 
 1. **Inside the app** (ours): the window is active but JS has not run or the frame is not drawn. Because C++ owns the text, key and text events that arrive after activation are applied to the focused `text_input` at once, before any JS and before the first frame. Focus survives `hide()`, so the search field is still focused when the window comes back; `auto_focus` covers the first show.
-2. **Before the window is active** (the OS): letters typed between the shortcut and activation go to the app that was in front. The engine keeps this short by doing nothing between `kShortcut` and `activate()` except the call itself; the app handler runs after.
+2. **Before the window is active** (the OS): letters typed between the shortcut and activation go to the app that was in front. With `ShortcutAction::kToggleWindow` the engine calls `activate()` itself as soon as the shortcut arrives, and the app's handler runs after. If the app's JS had to call it, every letter typed until then would be lost.
+   This pulls against drawing a fresh frame before showing the window (4.9.2). E3 measures both orders, and M11 keeps the one that loses no letters; if that shows an old picture for a frame, the last picture is cleared when the window hides.
 
 **Experiment E3 (in M11, both machines).** A tool sends the shortcut and then 10 letters with 0, 5, 10 and 20 ms between events (`SendInput` on Windows, `CGEventPost` on macOS), 50 times each, and counts letters that reached the field. Zero lost at 10 ms and above: done. Any lost: the result goes to the L1 design, which owns the limit (`plans/launcher.md`); a known remedy is to keep the window shown but off screen, which trades against "no CPU while hidden".
 
@@ -883,14 +904,14 @@ Method for every row (D-58 A, D-59, D-68): release build, `--bench-clock warm`, 
 
 | # | What | Scene and how it is measured | Limit |
 | --- | --- | --- | --- |
-| P1 | 10,000 lines of cached text | New scene `text-lab --scene lines10k`: a column of 10,000 `Text` elements, each one distinct line of 40 to 60 Latin characters, `text_wrap: none`. Measure the layout phase of a frame in which every text is dirty and the shape cache is warm, 200 frames. Also report the cache miss count and bytes, because 10,000 distinct lines test D-48's budget. | p95 under 4 ms (the plan's number) |
+| P1 | 10,000 lines of cached text | New scene `text-lab --scene lines10k`: a column of 10,000 `Text` elements, each one distinct line of 40 to 60 Latin characters, `text_wrap: none`. Measure the layout phase of a frame in which every text is dirty and the shape cache is warm, 200 frames. Also report the miss count and the bytes of both levels. No line may be shaped again during the 200 frames; if any is, the split of 4.1.7 does not work and the number is not a cached one. | p95 under 4 ms (the plan's number) |
 | P1b | Re-wrap at a new width | `text-lab --scene wrap10k`: paragraphs that break into 10,000 lines in total; the container width changes every frame. Layout phase. | Proposed: p95 under 8.3 ms. Set after M2 measures. |
 | P2 | Typing latency | `text-lab --scene editor` (a 2,000-character multi-line field). A script types 200 keys, one per frame. The trace records the key event's time and the present of the frame that shows it. | Every key is in the next presented frame; `work` p95 of a typing frame under 2 ms (D-59's gate) |
 | P3 | First layout of uncached text | 1,000 distinct lines of 60 characters, cold caches, for Latin, Arabic, Devanagari and CJK. | Reported, no limit: it sets the expectation for opening a long view. |
 | P4 | Memory | Live memory of `hello` and `stress-daw` after 60 seconds, against Phase 2 (Windows 97.2 MB live for stress; Mac 91.3 MB above bare Metal). Text caches stay inside D-48's 8 MiB. The RGBA atlas (4 MiB at side 1,024, plus its CPU copy) exists only after the first color glyph. | No growth beyond run-to-run noise in scenes without new features; proposed: `text-lab` under Phase 2 `hello` plus 24 MB |
 | P5 | WASM payload | Brotli size of the code, measured by the existing payload check, per milestone. Phase 2: about 731 KB. | Under 3 MB (existing). Proposed working limit: 1.2 MB. |
 | P6 | WASM fonts | The fonts line of `hello` (160,952 bytes brotli today). Fallback families are lazy, so it must not change. Report the brotli size of each lazy family. | `hello` unchanged |
-| P7 | No regression of Phase 2 | `stress-daw` `work` p95 against Phase 2 (Windows 0.752 and 0.608 ms; Mac 0.256 and 0.198 ms), startup (Windows about 140 ms; Mac 74 to 77 ms), the 2 ms `work` gates, the reads bench. | Not worse than the base by more than run-to-run noise |
+| P7 | No regression of Phase 2 | `stress-daw` `work` p95 against Phase 2 (Windows 0.752 and 0.608 ms; Mac 0.256 and 0.198 ms), startup (Windows about 140 ms; Mac 74 to 77 ms), and the 2 ms `work` gates. | Not worse than the base by more than run-to-run noise |
 | P8 | Hidden window | Process CPU time over 10 seconds hidden (4.9.2). | Under 10 ms |
 | P9 | Wake to first frame | Time from `kShortcut` to the present of the first frame after `activate()`. | Reported; the L1 design sets the limit (`plans/launcher.md`) |
 
@@ -953,6 +974,7 @@ Generators (`tools/tear/gen/`): the text classes grow to cover every script of t
 | `composition-never-in-text` | No preedit byte is in the text or in an `input` event before a commit. | `ime-preedit-leaks` |
 | `value-echo-is-noop` | Writing the current text changes nothing, including selection, composition and undo. | `echo-resets-caret` |
 | `stale-value-ignored` | A value with an older `value_seq` changes nothing. | `value-stale-applied` |
+| `app-write-lands` | When JS has handled every `input` event, the app's write is what the field shows, however many writes came before it. | `app-write-raises-seq` |
 | `one-focus` | At most one node is focused, it is alive, attached and focusable. | `focus-stays-on-removed-node` |
 | `keys-reach-the-focused` | A key's records go to the focused node and its listening ancestors, nearest first, and to no other node. | `key-to-first-listener` |
 | `offsets-are-utf16` | Every offset JS reads or writes round-trips through the engine for strings with astral characters. | `selection-offset-as-bytes` |
@@ -1043,6 +1065,8 @@ Order and parallel work:
 | M10 IME: macOS and Windows | M9 | the two platforms with each other | `engine/platform-win`, `engine/platform-mac` with M11 |
 | M11 Launcher engine parts | M4; its E3 needs M8 | M5, M9 | as M10 |
 | M12 Performance, golden set, report | all | nothing | |
+
+**Order of work.** Scx-launch L1 needs M0, M1, M2, M4, M6, M7, M8 and M11, and no input method or color emoji. So those come first, L1 is built on them, and M3, M5, M9 and M10 follow or run beside it where the table allows. L1 then uses typing in Latin script only until M10, which is a known limit of its first step and not of the phase.
 
 ### M0. Schema for Phase 3
 
@@ -1185,10 +1209,12 @@ class Focus {
 | 8 | `focus` on a node that is not focusable, detached or destroyed. | `[focus-command-invalid]`: ignored, no record. |
 | 9 | Focus and blur records arrive in the wrong order. | `[blur-before-focus]` |
 | 10 | The event buffer fills with repeats. | `[key-flood]`: drops counted, focus state right. |
+| 10b | AltGr runs a Ctrl binding, or its character is lost. | `[altgr-types]`: posted AltGr+Q on a German layout types `@` and selects, copies or quits nothing. |
+| 10c | Alt+F4 stops working because the engine takes system keys. | `[system-keys-pass]` |
 | 11 | Cmd+Q does nothing on macOS (the README notes no menu). | `[quit-key]`: Cmd+Q asks to close, as the close button does. |
 | 12 | Browser shortcuts (reload, devtools) are swallowed. | `[browser-keys-pass]`: `preventDefault` only for keys the engine consumed. |
 
-**Checks.** Rows; reads bench for `focused` (plain and fast variants agree).
+**Checks.** Rows.
 **Exit.** Rows pass on three hosts.
 **Must not change.** Pointer press behaviour and the `press` event; the event record size; the Phase 2 events tests.
 
@@ -1266,6 +1292,7 @@ class Focus {
 | 8 | Commit is not one undo step, or cancel leaves the deleted selection deleted without an undo step. | `[composition-undo]` |
 | 9 | A value echo moves the caret or clears undo. | `[rule:value-echo-is-noop]` |
 | 10 | A stale value is applied. | `[rule:stale-value-ignored]` |
+| 10b | The app's second write is ignored because its first one raised `seq`. | `[rule:app-write-lands]` |
 | 11 | The caret after a transform is wrong. | `[caret-through-diff]` table: prefix, suffix, middle, full replacement. |
 | 12 | Backspace after a combining mark, on an emoji family, on CR LF. | `[backspace-units]` |
 | 13 | Single-line insert keeps a newline; NUL survives. | `[insert-cleaning]` |
@@ -1378,6 +1405,8 @@ class Focus {
 | 6 | Letters typed before JS runs are lost. | `[early-keys-land]`: `shortcut`, then `type` in the same script tick, with a bundle that sleeps 200 ms in its handler. |
 | 7 | Focus is lost across hide and show. | `[focus-survives-hide]` |
 | 8 | The window does not take the keyboard on wake. | `[wake-takes-focus]` on both machines, real shortcut by posted input; E3. |
+| 8b | Hiding the launcher does not give the keyboard back to the app that had it. | `[hide-returns-focus]`: a helper window has the keyboard, wake, hide, then posted letters reach the helper. |
+| 8c | The launcher activates its app on macOS, so the front app's menu bar and windows change. | `[panel-keeps-front-app]`: the frontmost application is the same before and after. |
 | 9 | The borderless window has a frame, a taskbar entry or a Dock window entry. | `[borderless]`: window style bits read back; by eye once. |
 | 10 | `hide()` during a composition or a drag. | `[hide-mid-composition]`: finished, as deactivation is. |
 | 11 | The blink timer wakes the hidden app. | `[hidden-no-timers]`: no `deadline` while hidden. |
@@ -1406,7 +1435,7 @@ class Focus {
 
 ## 7. Carried risks
 
-1. **TSF is the largest unknown.** The design's TSF details are unverified, no script can exercise a real text service, and Rune offers no reference because it uses IMM32. If M10b stalls, Q3's option B is the way back, and M9's interface does not change.
+1. **TSF is the largest unknown.** Beyond the setup steps, the design's TSF details are unverified, no script can exercise a real text service, and Rune offers no reference because it uses IMM32. If M10b stalls, Q3's option B is the way back, and M9's interface does not change.
 2. **HarfBuzz's raster library** is new to this project and declared stable only in the 15 series. E1 guards the build; picture quality against other renderers is judged by eye on the `emoji` golden.
 3. **Default wrap and Phase 2 numbers.** Removing fixed-measure from every text may cost layout time in `stress-daw`. M2 measures first. The fallback is Q4's other option.
 4. **Three Unicode data sets.** HarfBuzz (18.0), libunibreak and SheenBidi may differ for new characters. Low impact; recorded in M1.
@@ -1414,7 +1443,7 @@ class Focus {
 6. **The stale-write hole** in 4.5.4 case 2. One dispatch wide today; Phase 4's render thread widens it, and its design must revisit `value_seq`.
 7. **The browser's empty textarea** gives input methods no context: no reconversion, weaker prediction. A sliding window of surrounding text (Rune's research describes one) is a later improvement that needs no interface change, because `ImeSnapshot` already carries the window.
 8. **D-48's budget** with many distinct visible paragraphs is still unsolved; P1 reports how close 10,000 lines come.
-9. **Visual caret movement** is our own rule, not copied from a reference. The rules `move-inverse` and `hit-roundtrip` check consistency, not that a native speaker finds it natural; the hand checklist should include a right-to-left reader if the owner can arrange one.
+9. **Visual caret movement** follows the same idea as Rune, but its edge cases are our own rule. The rules `move-inverse` and `hit-roundtrip` check consistency, not that a native speaker finds it natural; the hand checklist should include a right-to-left reader if the owner can arrange one.
 10. **Early keys before activation** are the OS's gap. E3 measures it; the engine cannot close it alone.
 11. **System font discovery** is untestable in goldens and varies by machine. It is a last resort and is marked in the dump.
 12. **Han variants.** With no `lang` prop, Japanese text set in the Simplified Chinese build of the CJK pack shows Chinese glyph forms. An app for Japanese users ships the JP subset first in its manifest.
@@ -1455,16 +1484,16 @@ Arabic, Hebrew and Devanagari cost 0.69 MB together and are bundled. CJK costs 4
 
 Checked facts name their source where they are used. These could not be checked and are marked for the worker of the named milestone to check before code:
 
-1. The Unicode versions of SheenBidi v3.1.0 and of the libunibreak 8.0.1 tag (M1).
-2. Whether SheenBidi ships a `NOTICE` file that binaries must carry (M1).
-3. The source file list needed to build `harfbuzz-raster` at 15.2.0, its WASM size, and whether it renders CBDT and sbix (E1, M5).
-4. Every TSF interface and method named in 4.6.4, and that `InsertTextAtSelection` is how voice typing and the emoji panel deliver text. The need for TSF rests on two third-party bug reports, not on a Microsoft page (M10b).
+1. The Unicode version of SheenBidi v3.1.0 (M1).
+2. (Settled in review: SheenBidi ships a `NOTICE` file.)
+3. The WASM size of `harfbuzz-raster`, and whether it renders CBDT and sbix (E1, M5).
+4. The TSF names in 4.6.4 beyond the setup steps, who gives TSF the keys (E4), and that `InsertTextAtSelection` is how voice typing and the emoji panel deliver text. The need for TSF rests on two third-party bug reports, not on a Microsoft page (M10b).
 5. The CoreText and DirectWrite calls named in 4.2.5 (M3).
 6. That a `WM_HOTKEY` satisfies `SetForegroundWindow`'s "received the last input event" condition (E3, M11).
-7. The macOS calls for a borderless key window and activation (M11).
+7. That a non-activating panel gets the keyboard in full screen and on another Space (E3, M11).
 8. Whether Alt+Space and Option+Space can be taken without the front app also reacting (E2, M11).
 9. React Native's `mostRecentEventCount` as the precedent for `value_seq`: from memory.
-10. How Rune moves the caret in bidi text, and whether Rune's `Text` wraps by default.
+10. Whether Rune's `Text` wraps by default.
 11. That Segoe UI Emoji and Apple Color Emoji would be unusable under Q2's option A (they are COLR and sbix by secondary sources only). It matters only under Q1's option B.
 12. `documentation/solid-2.0/` files 02 to 05 and `MIGRATION.md` were not read; the `TextInput` rules rest on the cheat sheet and RFC 01.
 13. The exact step syntax of `ScriptMachine` was not re-read for this document; 5.3 gives fields, not syntax.
@@ -1493,3 +1522,18 @@ Checked facts name their source where they are used. These could not be checked 
 | D-68, D-69, D-70 | Used in section 6's preamble. |
 | D-71 | Used: 4.9; E2 may send the default shortcut back to the owner. |
 | D-72 | This document. |
+
+## 11. Corrections made in review (2026-12-31)
+
+The parent agent read the whole document and compared it with the code, with Rune at `fe9b5cfd` and with the sources it names. Versions, licenses, font sizes, HarfBuzz's raster API and both bug reports of Q3 were confirmed. Changed:
+
+1. `seq` counts only the user's edits. Before, the app's second write in a row would have been ignored (4.5.4, new rule `app-write-lands`).
+2. A line entry outlives its shape entry, and caret stops are not cached. Before, the plan's 10,000 cached lines did not fit the 8 MiB budget, by arithmetic (4.1.7, P1).
+3. The clipboard API returns promises, because the browser's is asynchronous (4.8.5).
+4. The V8 fast path for reads is gone from the design; Phase 2 removed it (4.8.4).
+5. The launcher window is a non-activating panel on macOS, the engine itself shows it when the shortcut arrives, and hiding it gives the keyboard back (4.9).
+6. AltGr on Windows is text, not Ctrl+Alt (4.7.1).
+7. One rounding rule for wrap widths, so a label does not wrap its last word at a fractional scale (4.1.6).
+8. The shaping language never comes from the machine's locale, and joiners do not push a cluster into another font (4.1.1).
+9. An experiment comes before the Windows text store, because it is not known who must give it the keys (E4, 4.6.4).
+10. The order of work puts what Scx-launch L1 needs first (section 6). Thai and similar scripts are named as out of scope (section 1).
