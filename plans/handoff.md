@@ -1,4 +1,4 @@
-# Handoff: where the work stands (2026-12-30)
+# Handoff: where the work stands (2026-12-31)
 
 When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/decisions.md` (D-61 to D-71) and `plans/phase-2-report.md` first.
 
@@ -6,17 +6,18 @@ When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/d
 
 - Phase 1 is closed (D-60). Phase 2 follows `plans/phase-2-design.md`, accepted as D-61.
 - Phase 2 milestones M1 to M6, the tear milestones T0 to T5 (D-63) and the Yoga patch (D-67) are merged on `master`.
-- M7, the performance check, is done on Windows and in Helium against 89341b1: every limit holds. The numbers are in `plans/phase-2-report.md`, the raw files in `artifacts/bench/phase-2/m7/` (not committed).
-- M7 is not done on the Mac.
+- M7, the performance check against 89341b1, is done on Windows, in Helium and on the Mac: every limit holds. The numbers are in `plans/phase-2-report.md`. The raw files are not committed: `artifacts/bench/phase-2/m7/` on the PC and `artifacts/archive/m7-mac/` in the Mac checkout, which is the only copy of the Mac results.
+- The report is complete and waits for the owner to accept it.
+- The CPU reference renderer (D-64): R0 to R3 are done and reviewed on `ci/ref-r3-blend` (5d6758f, CI run 53034012601 green). R4, the tear rule with ten planted bugs, is being built on `ci/ref-r4`. Its first commit, c08bd47, is local, not linted and not type-checked.
 - fd20c74 is merged: a window event that arrives while the macOS loop sleeps now wakes it. Before, a restored or uncovered window could stay undrawn.
 - a038e4e is merged: a pixel takes its place in a box from its own position, not from an interpolated value (D-64, D-68). It closed the three open corpus findings and most of the error on very tall boxes.
 
 ## Next steps
 
-1. Compare Metal with the picture corpus of a038e4e (`corpus-a038e4e.scxc` on the temporary branch `ci/ref-corpus-data`; WARP is within 2 on all 2,000 apps). A corpus is tied to the committed engine and packages; `bun tools/ref/measure.ts --apps 2000 --write artifacts/ref/<file>` on hardware D3D11 draws a new one. Add the Metal row to `tools/ref/caps.json` and `tools/ref/README.md`, and record the result in D-64.
-2. M7 on the Mac: A/B against 89341b1 for stress, startup, paint and pictures, `bun run bench:mem-limit`, the file-reading marks, and the Yoga change (D-67).
-3. Finish `plans/phase-2-report.md`. The owner accepts or rejects it, as a new decision.
-4. The CPU reference renderer, R0 to R5 (D-64, `plans/cpu-reference-renderer-design.md`). R0 to R2 (scene file, boxes, glyphs) are done and reviewed; `ci/ref-r3` holds all of them on top of a038e4e, and R3 is being built there. Nothing of it is merged before the owner has accepted the Phase 2 report.
+1. The owner accepts or rejects `plans/phase-2-report.md`. Record it as a new decision.
+2. Finish and review R4, then R5 (`plans/cpu-reference-renderer-design.md`). Nothing of the renderer is merged before step 1.
+3. On the Mac, run the finished code: `bun tools/ref/hashes.ts` (the `rounded` hashes have not been compared there), `bun tools/ref/measure.ts --scenes all`, `bun tools/ref/measure.ts --apps 2000 --reference --jobs 6`, the tear rule and its plants. The Mac numbers in `caps.json` come from a throwaway script, not from this code.
+4. Merge the renderer by fast-forward on the commit that is green in CI.
 5. Phase 3 (text, editing, IME), design first, together with the launcher's step L1 (D-71, `plans/launcher.md`).
 
 ## Rules that are easy to miss
@@ -26,6 +27,7 @@ When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/d
 - **A/B of two builds:** a release executable loads the Solid runtime from its own build folder. Do not rebuild either folder during a measurement.
 - **Web:** rebuild wasm-release and run `web:build` before lint and E2E. Stale web builds cause false failures.
 - **Merging:** fast-forward only, on the exact commit that is green in CI (D-70). Markdown-only commits start no CI (D-68).
+- **Telling a running worker to stop:** a message with `mode: "steer"` may not reach it. On 2026-12-31 a worker ran tests for 45 minutes during a hold, because it never saw the message. Send it with `mode: "restart"`, then check the list of running processes. Do not rely on the worker's silence.
 - **Mac:** the checkout is `/Users/juan/Documents/solid-c-plus-plus`. Other projects share the machine, so heavy steps go through `~/.factory/bin/heavy-slot.sh`, one at a time and in the foreground. Honor `/tmp/quiet-mac.lock`. Gated runs use `--bench-clock warm`. The Mac sleeps with its lid closed.
 
 ## Kept branches and worktrees
