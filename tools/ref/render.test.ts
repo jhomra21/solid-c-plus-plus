@@ -268,3 +268,43 @@ describe("who drew a pixel, and whether it must match exactly", () => {
     expect([safe([box([0, 0, 8, 8], WHITE, { opacity: 0.5 })], 3), safe([box([0, 0, 8, 8], WHITE, { opacity: 0.25 })], 3)]).toEqual([0, 1]);
   });
 });
+
+describe("the two ways of blending", () => {
+  const share = (rects: readonly BoxInstance[], canvas: Canvas) => (["exact", "rounded"] as const).map((blend) => render(sceneOf(canvas, rects), blend));
+
+  test("[alpha-rounded] app 1299's red is 197 with the exact source and 200 with the source in bytes", () => {
+    // Over (208, 48, 48), three draws of alpha 15.439 levels (that opacity of an opaque fill) with red 208, 192 and 48 of it: 12.594,
+    // 11.625 and 2.906 levels. Exact: 12.594 + 208 * (1 - 15.439/255) = 208.00, 208; 11.625 + 195.41 = 207.03, 207; 2.906 + 207 *
+    // 0.93946 = 197.37, 197. Rounded: 13, 12 and 3 with alpha 15: 13 + 208 * 240/255 = 208.76, 209; 12 + 209 * 240/255 = 208.71, 209;
+    // 3 + 196.71 = 199.71, 200. With the exact alpha under rounded colors the last would be 197.47, 197.
+    const draws = [208, 192, 48].map((red) => box([0, 0, 8, 8], [red, 48, 48, 255], { opacity: 15.439 / 255 }));
+    const frames = share(draws, { width: 8, height: 8, clear: [208 / 255, 48 / 255, 48 / 255] });
+
+    expect(frames.map((frame) => pixelOf(frame, 8, 3, 3)[0])).toEqual([197, 200]);
+  });
+
+  test("[source-rounding] half a level of a source channel goes up", () => {
+    // Red at opacity 0.5 over white: s = (127.5, 0, 0, 127.5). Exact: green 255 * 0.5 = 127.5, up to 128. Rounded: red and alpha 128,
+    // green 255 * 127/255 = 127.
+    const frames = share([box([0, 0, 8, 8], RED, { opacity: 0.5 })], PAGE);
+
+    expect(frames.map((frame) => pixelOf(frame, 8, 3, 3))).toEqual([[255, 128, 128, 255], [255, 127, 127, 255]]);
+  });
+
+  test("[source-margin] a source on a rounding tie is safe only when it is not rounded", () => {
+    // White at opacity 0.5 over white: 127.5 + 127.5 = 255 exactly, and 128 + 127 = 255. Black at 0.5 over black: the same for alpha
+    // alone. 63.75 levels (opacity 0.25 over black) is a quarter level from the tie, which is far enough.
+    const safe = (rects: readonly BoxInstance[], canvas: Canvas) => share(rects, canvas).map((frame) => [frame.safe[0], ...pixelOf(frame, 8, 0, 0)]);
+    const all = (fill: Vec4, opacity: number) => [box([0, 0, 8, 8], fill, { opacity })];
+
+    expect(safe(all(WHITE, 0.5), PAGE)).toEqual([[1, 255, 255, 255, 255], [0, 255, 255, 255, 255]]);
+    expect(safe(all(BLACK, 0.5), DARK)).toEqual([[1, 0, 0, 0, 255], [0, 0, 0, 0, 255]]);
+    expect(safe(all(WHITE, 0.25), DARK)).toEqual([[1, 64, 64, 64, 255], [1, 64, 64, 64, 255]]);
+  });
+
+  test("the exact way is the default", () => {
+    const scene = sceneOf(PAGE, [box([0, 0, 8, 8], RED, { opacity: 0.5 })]);
+
+    expect(render(scene)).toEqual(render(scene, "exact"));
+  });
+});

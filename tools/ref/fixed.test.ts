@@ -1,7 +1,7 @@
 /** Rows R66 to R68 of README.md: the fixed scenes, what they hold, and whether this machine's reference gives the recorded output. */
 import { describe, expect, test } from "bun:test";
 
-import { difference, hashLine, parseHashes, readFixed, readHashes, renderFixed, sha256, unpackFixed, packFixed } from "./fixed.ts";
+import { difference, hashLine, parseHashes, readFixed, readHashes, renderBoth, sha256, unpackFixed, packFixed } from "./fixed.ts";
 import { readScene } from "./scene.ts";
 
 import type { BoxInstance, GlyphInstance, RefScene } from "./scene.ts";
@@ -40,9 +40,9 @@ describe("the fixed scenes of row R18", () => {
     expect([...new Set(scenes.map(({ scale }) => scale))].toSorted()).toEqual([1, 1.5, 2]);
   });
 
-  test("[fixed-inputs] [differs-said] every scene file is the recorded one and the reference gives the recorded output", () => {
+  test("[fixed-inputs] [differs-said] [both-ways] every scene file is the recorded one and the reference gives the recorded output of both ways", () => {
     const recorded = readHashes();
-    const differences = list.flatMap((fixed) => difference(fixed, recorded.get(fixed.name), renderFixed(fixed)) ?? []);
+    const differences = list.flatMap((fixed) => difference(fixed, recorded.get(fixed.name), renderBoth(fixed)) ?? []);
 
     expect(differences).toEqual([]);
   }, TIMEOUT_MS);
@@ -51,17 +51,20 @@ describe("the fixed scenes of row R18", () => {
     const [first] = list;
 
     if (first === undefined) throw new Error("no fixed scene");
-    const frame = renderFixed(first);
-    const recorded = parseHashes(hashLine(first.scene, frame, first.name)).get(first.name);
-    const rgba = frame.rgba.slice();
-    const safe = frame.safe.slice();
+    const frames = renderBoth(first);
+    const recorded = parseHashes(hashLine(first.scene, frames, first.name)).get(first.name);
+    const rgba = frames.exact.rgba.slice();
+    const safe = frames.exact.safe.slice();
+    const roundedSafe = frames.rounded.safe.slice();
 
     rgba[4] = (rgba[4] ?? 0) ^ 2;
     safe[0] = (safe[0] ?? 0) ^ 1;
-    expect(difference(first, recorded, frame)).toBeUndefined();
-    expect(difference(first, recorded, { ...frame, rgba })).toBe(`${first.name}: 1 pixels of the picture differ from the recorded one, by at most 2 levels`);
-    expect(difference(first, recorded, { ...frame, safe })).toContain("the picture is the recorded one");
-    expect(difference({ ...first, scene: first.scene.slice(1) }, recorded, frame)).toContain("not the recorded one");
+    roundedSafe[0] = (roundedSafe[0] ?? 0) ^ 1;
+    expect(difference(first, recorded, frames)).toBeUndefined();
+    expect(difference(first, recorded, { ...frames, exact: { ...frames.exact, rgba } })).toBe(`${first.name}: 1 pixels of the picture differ from the recorded one, by at most 2 levels`);
+    expect(difference(first, recorded, { ...frames, exact: { ...frames.exact, safe } })).toContain("the picture is the recorded one");
+    expect(difference(first, recorded, { ...frames, rounded: { ...frames.rounded, safe: roundedSafe } })).toContain("the rounded output is not the recorded one");
+    expect(difference({ ...first, scene: first.scene.slice(1) }, recorded, frames)).toContain("the scene file is not the recorded one");
   });
 
   test("[fixed-inputs] the packed file comes back byte for byte", () => {

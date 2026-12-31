@@ -1,17 +1,17 @@
 /**
- * Renders the fixed scene files and prints one SHA-256 of the reference's output per scene, so that two machines can be compared
+ * Renders the fixed scene files and prints two SHA-256 of the reference's output per scene, exact then rounded blending, so that two machines can be compared
  * (row R18): `bun tools/ref/hashes.ts`. A difference from the recorded hashes is listed with its size and exits 1. No GPU is used.
  */
-import { difference, outputHash, readFixed, readHashes, renderFixed } from "./fixed.ts";
+import { difference, outputHash, readFixed, readHashes, renderBoth } from "./fixed.ts";
 
 const recorded = readHashes();
 const differences: string[] = [];
 
 for (const fixed of readFixed()) {
-  const frame = renderFixed(fixed);
-  const wrong = difference(fixed, recorded.get(fixed.name), frame);
+  const frames = renderBoth(fixed);
+  const wrong = difference(fixed, recorded.get(fixed.name), frames);
 
-  console.log(`${outputHash(frame)} ${fixed.name}`);
+  console.log(`${outputHash(frames.exact)} ${outputHash(frames.rounded)} ${fixed.name}`);
 
   if (wrong !== undefined) differences.push(wrong);
 }
