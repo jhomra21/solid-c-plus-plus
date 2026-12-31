@@ -202,6 +202,9 @@ describe("[adapter-key] what a cap is recorded under", () => {
   });
 });
 
+/** One class of a reference entry as the file holds it; an open class has no cap. */
+type Measured = { cap: number | null; worst: number; histogram: number[] };
+
 describe("[caps-file] tools/ref/caps.json", () => {
   test("every cap is at most the ceiling, and an adapter with no row is told apart from a measured one", () => {
     expect(capFor({ backend: "d3d11", kind: "discrete", vendor: 0x10de })).toEqual({ cap: 0, measured: true });
@@ -214,6 +217,28 @@ describe("[caps-file] tools/ref/caps.json", () => {
 
     expect(() => parseCaps(JSON.stringify({ rows: [row] }))).toThrow("from 0 to 2");
     expect(() => parseCaps(JSON.stringify({ rows: [{ ...row, cap: 1 }, { ...row, cap: 1 }] }))).toThrow("two rows");
+  });
+
+  test("[reference-caps] a Direct3D row says what it measured against the reference, and each cap is the worst of its histogram", () => {
+    const measured: Measured = { cap: 2, worst: 2, histogram: [10, 2, 1, 0] };
+    const reference = { date: "2026-12-30", pictures: 1, safeDiffer: 0, single: measured, composite: measured, clear: { cap: 0, worst: 0, histogram: [1, 0, 0, 0] } };
+    const file = (more: { readonly reference?: Partial<typeof reference> }) => JSON.stringify({ rows: [{ backend: "d3d11", kind: "discrete", vendor: "0x10de", cap: 0, ...more }] });
+    const broken = (more: Partial<typeof reference>) => () => parseCaps(file({ reference: { ...reference, ...more } }));
+
+    const open = { cap: null, worst: 4, histogram: [10, 2, 1, 1] };
+
+    expect(parseCaps(file({ reference })).size).toBe(1);
+    expect(parseCaps(file({ reference: { ...reference, composite: open } })).size).toBe(1);
+    expect(broken({ composite: { ...open, cap: 2 } })).toThrow("there is no cap");
+    expect(broken({ composite: { ...open, worst: 2 } })).toThrow("largest delta");
+    expect(() => parseCaps(file({}))).toThrow("no reference entry");
+    expect(broken({ composite: undefined })).toThrow("composite is missing");
+    expect(broken({ single: { cap: 3, worst: 3, histogram: [1, 0, 0, 1] } })).toThrow("from 0 to 2");
+    expect(broken({ safeDiffer: -1 })).toThrow("safe pixels");
+    expect(broken({ single: { ...measured, cap: 1 } })).toThrow("largest delta");
+    expect(broken({ single: { ...measured, histogram: [10, 0, 0, 0] } })).toThrow("largest delta");
+    expect(broken({ date: "" })).toThrow("no date");
+    expect(broken({ pictures: 0 })).toThrow("no picture count");
   });
 });
 
