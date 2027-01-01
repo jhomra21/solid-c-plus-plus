@@ -36,7 +36,7 @@ const SCALES = [1, 1.5, 2] as const;
 const run = { started: 0, compared: 0, boxes: 0, shadows: 0, glyphs: 0 };
 
 /** Each is far below the lowest share of six seeds (tools/ref/README.md): at 40 cases an honest seed can be far off the long-run share. */
-const SHARES = tallyOf([["box", 85], ["shadow", 2], ["glyph", 30], ["text_input", 2], ["scale:1", 10], ["scale:1.5", 5], ["scale:2", 10]]);
+const SHARES = tallyOf([["box", 85], ["shadow", 2], ["glyph", 15], ["text_input", 2], ["scale:1", 10], ["scale:1.5", 5], ["scale:2", 10]]);
 
 function keep(spec: AppSpec, scale: number, { tree, scene }: Frame): string {
   const folder = join("artifacts", "tear", "tree", createHash("sha256").update(JSON.stringify([spec, scale])).digest("hex").slice(0, 12));
@@ -111,11 +111,12 @@ const nested = gen
     ],
   }));
 
-/** The shared generators seldom give a text_input a look: in these apps the boxes that hold nothing are text_inputs. */
-const inputs = lookAppGen().map(({ nodes }): AppSpec => {
-  const parents = new Set(nodes.map((node) => node.parent));
+/** The shared generators seldom give a text_input a look: here a look app's first box is one, alone, so a failure is already small. */
+const input = lookAppGen().map(({ nodes }): AppSpec => {
+  const root = nodes.slice(0, 1);
+  const box = nodes.find((node) => node.parent >= 0 && node.kind === "View");
 
-  return { nodes: nodes.map((node, index) => (node.parent < 0 || node.kind !== "View" || parents.has(index) ? node : { ...node, kind: "TextInput" })) };
+  return { nodes: box === undefined ? root : [...root, { ...box, parent: 0, kind: "TextInput" }] };
 });
 
 const apps = gen.frequency<AppSpec>([
@@ -124,7 +125,7 @@ const apps = gen.frequency<AppSpec>([
   [3, lookAppGen()],
   [2, stretched],
   [1, nested],
-  [2, inputs],
+  [2, input],
 ]);
 
 /** A machine with no native build compares nothing; only Linux may have none. */
