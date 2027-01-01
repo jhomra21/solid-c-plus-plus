@@ -12,7 +12,7 @@ namespace scx::services {
 // The semaphore counts every set(), so several before one wait() only make the next waits return
 // at once, which wait() may do for nothing anyway.
 WakeEvent::WakeEvent() {
-  dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+  const dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
 
   if (semaphore == nil) throw std::bad_alloc();
   handle_ = (__bridge_retained void*)semaphore;
