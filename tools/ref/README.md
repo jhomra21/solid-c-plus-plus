@@ -1,6 +1,6 @@
 # tools/ref: the picture cap (D-64, tear T5)
 
-A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`), boxes (R1) and glyphs (R2) are built, and the measurement against it (R3) is done for the Windows adapters and the M3 Pro. The tear rule (R4) is written; its remaining checks are listed under "The tear rule". See "The scene file", "The reference renderer" and "The corpus against the reference" below.
+A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`), boxes (R1) and glyphs (R2) are built, and the measurement against it (R3) is done for the Windows adapters and the M3 Pro. The tear rule (R4) runs on every commit (see "The tear rule"). See "The scene file", "The reference renderer" and "The corpus against the reference" below.
 
 ## State (2026-12-28): the goldens use the cap
 
@@ -391,7 +391,7 @@ Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-
 bun tools/ref/replay.ts <scene.bin> <gpu.rgba>
 ```
 
-### Results so far (Windows, RTX 5070 Ti, D3D11, this PC)
+### Results (Windows, RTX 5070 Ti, D3D11, this PC)
 
 At seeds 1, 20261231, 7, 99, 12345, 31337, 5 and 424242 every picture was compared and there was no picture finding. Seed 1 also passes on WARP. A case takes 544 to 632 ms to draw and 24 to 33 ms in the reference (WARP, seed 1: 470 and 29).
 
@@ -414,4 +414,6 @@ Each of the ten plants fails the rule on D3D11 and on WARP, shrinks to 5 nodes o
 
 Hosted macOS only reports this rule and its plants up to the day `REF_REPORT_LAST_DAY` in `.github/workflows/native.yml`. The week starts at the merge: whoever merges sets that day to seven days after the merge.
 
-Pending: the 1,000-case run on D3D11 and on WARP, the seeds run again with the floors above, the release-build search for plant names and texts, and every CI time.
+The 1,000-case run (seed 20261231) compared 1003 of 1003 pictures with no finding on D3D11 (569 ms to draw, 27 ms in the reference, 610 s in all) and on WARP (456 ms, 26 ms, 496 s), with 93.40% safe pixels. The release build holds none of the 12 plant names and 7 replacement texts, here and on hosted Windows. The CI times are in `tools/tear/README.md` under "R4".
+
+Not checked: hosted macOS, which runs on a schedule from `master` only, so neither the rule nor the report week has run there.
