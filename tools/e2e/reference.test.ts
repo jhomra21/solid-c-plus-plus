@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { bundleApp } from "../../packages/solid/bundle.ts";
 import { readAdapter } from "../ref/adapter.ts";
-import { blendFor, CEILING } from "../ref/caps.ts";
+import { blendFor, CEILING, classCapsFor } from "../ref/caps.ts";
 import { comparePictures, compareSafe } from "../ref/compare.ts";
 import { judge as judgePicture, keep, kindOf } from "../ref/judge.ts";
 import { render } from "../ref/render.ts";
@@ -144,6 +144,28 @@ describe("a picture against the reference's", () => {
     rmSync(folder, { recursive: true, force: true });
     keep(folder, { scene: new Uint8Array([1]), picture: gpu }, unsafe, "{}\n");
     expect(["scene.bin", "gpu.rgba", "gpu.png", "ref.png", "finding.json"].filter((file) => !existsSync(join(folder, file)))).toEqual([]);
+  });
+});
+
+describe("a picture against the caps of an adapter", () => {
+  test("[class-cap] a pixel off by the cap of its class is not over it, and off by one more is", () => {
+    const caps = { single: 1, composite: 2, clear: 0 };
+    const { scene, gpu } = overlapping();
+
+    for (const [pixelClass, at] of [["single", 0], ["composite", 22], ["clear", 99]] as const) {
+      expect(judgePicture(scene, off(gpu, [at], caps[pixelClass]), "exact", caps).over, pixelClass).toBe(0);
+      expect(judgePicture(scene, off(gpu, [at], caps[pixelClass] + 1), "exact", caps), pixelClass).toMatchObject({ failed: true, over: 1, firstOver: { pixelClass } });
+    }
+
+    // On a pixel that need not be exact, the cap alone decides.
+    const translucent = sceneOf({ width: 2, height: 2, clear: [208 / 255, 48 / 255, 48 / 255] }, [box([0, 0, 2, 2], [208, 48, 48, 255], { opacity: 209.464 / 255 })]);
+    const drawn = { width: 2, height: 2, rgba: render(translucent, "rounded").rgba };
+
+    expect(judgePicture(translucent, off(drawn, [0], 1), "rounded", caps)).toMatchObject({ failed: false, over: 0, tally: { safe: 0 } });
+    expect(judgePicture(translucent, off(drawn, [0], 2), "rounded", caps)).toMatchObject({ failed: true, over: 1 });
+
+    // An adapter with no record is held to the ceiling in every class.
+    expect(classCapsFor({ backend: "d3d11", kind: "discrete", vendor: 0x1234 })).toEqual({ caps: { single: CEILING, composite: CEILING, clear: CEILING }, recorded: false });
   });
 });
 
