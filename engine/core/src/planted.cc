@@ -75,6 +75,18 @@ std::expected<void, std::string> check_environment() {
       kStampIgnoresMtime,
       kMissingBundleReloads,
       kRefusedChunkRejectsEarly,
+      kShaderEdgeFullPixel,
+      kShaderBorderFringe,
+      kShaderGradientStraight,
+      kShaderClipRadiusZero,
+      kShaderGlyphHalfTexel,
+      kShaderShadowWide,
+      kPipelineAlphaTwice,
+      kReadbackKeepsBgra,
+      kShaderOneLevelDim,
+      kUploadFirstGlyphTwice,
+      kShaderFindMissing,
+      kShaderFindTwice,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

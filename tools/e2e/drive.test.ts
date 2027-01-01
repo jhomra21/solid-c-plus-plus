@@ -11,6 +11,7 @@
  *  31. tap.json fed line by line equals --script tap.json. [drive-equals-script]
  *  32. A very long line. [drive-long-line]
  *  33. SCX_PLANT_BUG with no planted bugs, or an unknown plant. [plant-env-refused]
+ * A shader plant whose text is not there exactly once must not run (tools/ref/README.md, row R86). [guard-seen]
  */
 
 import { beforeAll, describe, expect, test } from "bun:test";
@@ -220,6 +221,17 @@ describe("--drive", () => {
 
       expect(code).toBe(2);
       expect(err).toContain("no planted bugs");
+    }
+  }, TIMEOUT_MS);
+
+  test("[guard-seen] a shader plant whose text is missing or occurs twice stops the run with exit 2, naming the plant", async () => {
+    for (const [plant, places] of [["shader-find-missing", "0 times"], ["shader-find-twice", "2 times"]] as const) {
+      const run = await drive(hello, '{"step":"snap"}\n', { SCX_PLANT_BUG: plant, SCX_SHADER_CACHE: "off" });
+
+      expect(run.code).toBe(2);
+      expect(run.err).toContain(plant);
+      expect(run.err).toContain(places);
+      expect(run.lines.filter((line) => line.type === "snap")).toEqual([]);
     }
   }, TIMEOUT_MS);
 });

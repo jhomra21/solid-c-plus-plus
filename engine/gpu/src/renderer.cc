@@ -13,6 +13,7 @@
 #include "device.h"
 #include "frame_slots.h"
 #include "pipelines.h"
+#include "scx/core/planted.h"
 #include "scx/core/startup_trace.h"
 
 namespace scx::gpu {
@@ -189,6 +190,18 @@ std::expected<FrameBinding, std::string> Renderer::Impl::upload_instances(const 
   return write_buffer(globals, rects, glyphs);
 }
 
+namespace {
+
+/** The planted fault of a glyph run: its second glyph is drawn as its first. */
+void draw_first_glyph_twice(WGPURenderPassEncoder pass, const DrawRun& run) {
+  wgpuRenderPassEncoderDraw(pass, 6, 1, 0, run.first);
+  wgpuRenderPassEncoderDraw(pass, 6, 1, 0, run.first);
+
+  if (run.count > 2) wgpuRenderPassEncoderDraw(pass, 6, run.count - 2, 0, run.first + 2);
+}
+
+}  // namespace
+
 void Renderer::Impl::draw_run(WGPURenderPassEncoder pass, const DrawRun& run) const {
   if (run.count == 0) return;
   const bool rects = run.kind == DrawKind::kRects;
@@ -198,6 +211,13 @@ void Renderer::Impl::draw_run(WGPURenderPassEncoder pass, const DrawRun& run) co
   wgpuRenderPassEncoderSetPipeline(pass, rects ? pipelines.rect.get() : pipelines.glyph.get());
   wgpuRenderPassEncoderSetBindGroup(pass, 0, source.group, 0, nullptr);
   wgpuRenderPassEncoderSetVertexBuffer(pass, 0, source.buffer, source.offset, source.size);
+
+  if (!rects && run.count > 1 && planted::active(planted::kUploadFirstGlyphTwice)) {
+    draw_first_glyph_twice(pass, run);
+
+    return;
+  }
+
   wgpuRenderPassEncoderDraw(pass, 6, run.count, 0, run.first);
 }
 
@@ -261,7 +281,8 @@ std::expected<Image, std::string> Renderer::Impl::unpack(const BufferHandle& buf
       .rgba = std::vector<std::uint8_t>(static_cast<std::size_t>(size.width) * size.height * 4),
   };
 
-  const bool swap_red_blue = gpu.format == WGPUTextureFormat_BGRA8Unorm;
+  const bool swap_red_blue =
+      gpu.format == WGPUTextureFormat_BGRA8Unorm && !planted::active(planted::kReadbackKeepsBgra);
 
   for (std::uint32_t row = 0; row < size.height; ++row) {
     // Rows in the buffer are padded to 256 bytes; the image is tightly packed.
