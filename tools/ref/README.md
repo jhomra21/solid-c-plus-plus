@@ -431,6 +431,30 @@ Each was answered before `paint.cc` was read.
 | Q10 | Where is a text's reach, and how many glyphs has it? | The node's box and a line as long as two em for each character, plus one em around, through the transform. At most one glyph for each ASCII character that is not a space; other scripts have no upper limit. At least one when the text starts with a letter or digit, its color has alpha, its size is 8 device pixels or more and its box holds it and is wholly in view. |
 | Q11 | Do an opacity, a border or a shadow need a threshold? | No. Opacity 0 and a scale of 0 hide the subtree; a shadow needs an alpha above 0 and a grown box with a size (gpu README, rows 4 and 7). |
 
+### The rule
+
+`tools/tear/props/tree.prop.test.ts` runs the comparison on the generated apps of the reference rule, at scales 1, 1.5 and 2, and on five fixed apps (an odd angle, a mirrored shadow, a spread, nested clips, a level meter) at all three. It needs the native build and a GPU adapter, because the scene file comes from a `snap`. A failure keeps `tree.json` and `scene.bin` under `artifacts/tear/tree/`, and `bun tools/ref/tree-check.ts <tree.json> <scene.bin>` judges them again with no app and no GPU.
+
+It has no planted bug yet, so `bun run test:tear:plant` refuses it until it has one. It has not run against the engine.
+
+### Where the model and `paint.cc` differ
+
+Found by reading `engine/tree/src/paint.cc` at `aa7d462` once, after the model was committed. None was run. The model is unchanged; each row waits for a decision (a fault in paint, a wrong answer in the model, or a specification to write).
+
+| # | `paint.cc` | Paint | Model |
+| --- | --- | --- | --- |
+| 1 | 738-748 | The shadow is made from the box `fill_level` shrank, with radii fitted to it. | From the whole box (Q3). |
+| 2 | 743-744 | A shown box of no size has no box and no shadow, whatever the spread. | Can still ask for the shadow. |
+| 3 | 596-598, 769 | A gradient needs `fill`; `gradient_to` alone draws nothing. | Expects the gradient (Q8). |
+| 4 | 771-773 | The border width is not cut to half the side (the shader does it). The gpu README, paint primitives row 2, says paint cuts it. | Cuts it. |
+| 5 | 600-603, 772 | A border color with alpha 0 gives width 0. | The scaled width. |
+| 6 | 651-693, 361-363 | Radii, and the clip radius, are mirrored and then fitted to the scaled box. | Fitted in the node's points (Q2). They differ only under an uneven scale. |
+| 7 | 813-815 | A shadow radius above 0 grows by the whole spread; no easing when it is below the spread. | Eased as CSS (Q4). |
+| 8 | 817-825 | Shadow radii are not fitted again to the grown box. | Fitted again. |
+| 9 | 27, 622-624 | Sigma is at most 500 device pixels. | No maximum. |
+| 10 | 697-715 | A gradient line is mirrored but not turned by an uneven scale. | Turned (Q5). |
+| 11 | 120-129 | An intersection equal to one clip takes that clip's radius; otherwise the larger of both. | The larger of every clip that supplies an edge (Q6). They differ when the inner clip is inside the outer one and shares an edge. |
+
 ## The tear rule (R4)
 
 `picture-equals-reference` (`tools/tear/props/reference.prop.test.ts`) draws 40 generated apps and three fixed overlap pictures (43 in all) on each commit. Each case is one child with the engine checks on and one cold snap. The GPU's picture must match this renderer's: no finding, every safe pixel exact, and no pixel over the cap of its class for the adapter. A failure prints the pixel, both values and the owner instance, and keeps the files under `artifacts/tear/ref/`. To replay them with no app and no GPU:

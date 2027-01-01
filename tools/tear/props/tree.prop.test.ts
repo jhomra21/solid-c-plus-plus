@@ -1,0 +1,195 @@
+/**
+ * Rule: [instances-match-tree] over generated apps. The instances paint emits for a frame must be what the tree dump and the device
+ * scale say they are (tools/ref/tree-model.ts). The picture rules take the instances as given, so a wrong number in one passes them.
+ * The failure list is in tools/ref/README.md (rows R95 to R118).
+ */
+import { collect, gen, property, registerProfile } from "@anomaly/tear/pbt";
+import { propTest } from "@anomaly/tear/pbt/bun";
+import { afterAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { readScene } from "../../ref/scene.ts";
+import { againstTree } from "../../ref/tree-check.ts";
+import { editedAppGen } from "../gen/edit-gen.ts";
+import { lookAppGen } from "../gen/look-gen.ts";
+import { paintAppGen } from "../gen/paint-gen.ts";
+import { SCHEMA_TABLES } from "../gen/tables.ts";
+import { killStrays } from "../hosts/native.ts";
+import { PIXEL_VIEWPORT } from "../hosts/pixels.ts";
+import { drawTree } from "../hosts/tree.ts";
+import { assertShares, failure, NATIVE_HERE, SEED, tallyOf, TIMEOUT_MS } from "./support.ts";
+import { visible } from "./visible.ts";
+
+import type { RefScene } from "../../ref/scene.ts";
+import type { Matched } from "../../ref/tree-match.ts";
+import type { AppSpec, StyleEntry } from "../gen/spec.ts";
+import type { Frame } from "../hosts/tree.ts";
+
+const RULE = "instances-match-tree";
+
+registerProfile("tree-instances", { maxRuns: 40, maxShrinkTrials: 80, slowCaseMs: null, totalGenerationTimeoutMs: TIMEOUT_MS }, "pr");
+
+const SCALES = [1, 1.5, 2] as const;
+
+const run = { started: 0, compared: 0, boxes: 0, shadows: 0, glyphs: 0 };
+
+/** Printed only: a floor needs the counts of several seeds. */
+const SHARES = tallyOf([["box", 0], ["shadow", 0], ["glyph", 0], ["scale:1", 0], ["scale:1.5", 0], ["scale:2", 0]]);
+
+function keep(spec: AppSpec, scale: number, { tree, scene }: Frame): string {
+  const folder = join("artifacts", "tear", "tree", createHash("sha256").update(JSON.stringify([spec, scale])).digest("hex").slice(0, 12));
+
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "tree.json"), tree);
+  writeFileSync(join(folder, "scene.bin"), scene);
+
+  return folder;
+}
+
+function sameWindow(scene: RefScene, scale: number): void {
+  const want = [scale, PIXEL_VIEWPORT.width * scale, PIXEL_VIEWPORT.height * scale].join(" ");
+  const got = [scene.scale, scene.width, scene.height].join(" ");
+
+  if (want !== got) throw new Error(`the scene header's scale and viewport must be ${want}, is ${got}`);
+}
+
+async function compare(spec: AppSpec, scale: number): Promise<Matched> {
+  run.started += 1;
+  let frame: Frame | undefined;
+  let matched: Matched;
+
+  try {
+    frame = await drawTree(spec, scale);
+    const scene = readScene(frame.scene);
+
+    sameWindow(scene, scale);
+    matched = againstTree(frame.tree, scene);
+  } catch (thrown) {
+    const kept = frame === undefined ? "" : `\nfiles: ${keep(spec, scale, frame)}`;
+
+    throw failure(RULE, spec, `the case could not be compared: ${thrown instanceof Error ? thrown.message : String(thrown)}\nscale: ${scale}${kept}`);
+  }
+
+  run.compared += 1;
+  run.boxes += matched.boxes;
+  run.shadows += matched.shadows;
+  run.glyphs += matched.glyphs;
+
+  if (matched.problem === undefined) return matched;
+  const folder = keep(spec, scale, frame);
+  const replay = `bun tools/ref/tree-check.ts ${join(folder, "tree.json")} ${join(folder, "scene.bin")}`;
+
+  throw failure(RULE, spec, `${matched.problem}\nscale: ${scale}\nreplay: ${replay}`);
+}
+
+function cover(scale: number, { boxes, shadows, glyphs }: Matched): void {
+  SHARES.cases += 1;
+
+  for (const label of [`scale:${scale}`, ...(boxes > 0 ? ["box"] : []), ...(shadows > 0 ? ["shadow"] : []), ...(glyphs > 0 ? ["glyph"] : [])]) {
+    collect(label);
+    SHARES.hits.set(label, (SHARES.hits.get(label) ?? 0) + 1);
+  }
+}
+
+const apps = gen.frequency<AppSpec>([
+  [1, editedAppGen(SCHEMA_TABLES).map(visible)],
+  [1, paintAppGen()],
+  [3, lookAppGen()],
+]);
+
+/** A machine with no native build compares nothing; only Linux may have none. */
+function skipped(): boolean {
+  if (NATIVE_HERE) return false;
+
+  if (process.platform !== "linux") throw new Error(`${RULE}: ${process.platform} has no native build, so nothing was compared`);
+
+  return true;
+}
+
+propTest(
+  RULE,
+  { seed: SEED, timeout: TIMEOUT_MS, profile: "tree-instances" },
+  property(gen.record({ spec: apps, scale: gen.constantFrom(...SCALES) }), async ({ spec, scale }) => {
+    if (skipped()) return;
+    cover(scale, await compare(spec, scale));
+  }),
+);
+
+const entries = (style: Readonly<Record<string, StyleEntry["value"]>>): readonly StyleEntry[] => Object.entries(style).map(([key, value]) => ({ key, value }));
+
+const at = (left: number, top: number, style: Readonly<Record<string, StyleEntry["value"]>>): readonly StyleEntry[] => entries({ positionType: "absolute", left, top, ...style });
+
+/** States the generators seldom make, each one a formula of the model: one app each, so a failure names one of them. */
+const FIXED = {
+  "an odd gradient angle": {
+    nodes: [
+      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
+      { parent: 0, kind: "View", style: at(20, 20, { width: 120, height: 60, fill: "#3050d0", gradientTo: "#d03030", gradientAngle: 30, gradientFromStop: 0.25 }) },
+    ],
+  },
+  "a mirrored shadow": {
+    nodes: [
+      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
+      { parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, fill: "#30a040", radiusTopLeft: 16, shadowX: 8, shadowY: 4, shadowBlur: 6, shadowColor: "#000000a0", scaleX: -1 }) },
+    ],
+  },
+  "a shadow with a spread": {
+    nodes: [
+      { parent: -1, kind: "View", style: entries({ fill: "#e0e0e0" }) },
+      { parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, fill: "#30a040", radius: 12, borderWidth: 3, borderColor: "#c0a020", shadowSpread: 4, shadowBlur: 8, shadowColor: "#000000a0" }) },
+    ],
+  },
+  "nested clips": {
+    nodes: [
+      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
+      { parent: 0, kind: "View", style: at(20, 20, { width: 120, height: 80, fill: "#c0a020", clip: true, radius: 18 }) },
+      { parent: 1, kind: "View", style: at(40, 30, { width: 120, height: 80, fill: "#3050d0", clip: true, radius: 6 }) },
+      { parent: 2, kind: "Text", text: "Clipped twice", style: at(4, 4, { textColor: "#ffffff" }) },
+    ],
+  },
+  "a level meter": {
+    nodes: [
+      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
+      { parent: 0, kind: "View", style: at(20, 20, { width: 16, height: 120, fill: "#30a040", radius: 6, fillLevel: 0.4, opacity: 0.8 }) },
+    ],
+  },
+} satisfies Record<string, AppSpec>;
+
+test(
+  "the fixed apps' instances match their trees at each scale",
+  async () => {
+    if (skipped()) return;
+    const seen = { boxes: 0, shadows: 0, glyphs: 0 };
+
+    for (const app of Object.values(FIXED)) {
+      for (const scale of SCALES) {
+        const { boxes, shadows, glyphs } = await compare(app, scale);
+
+        seen.boxes += boxes;
+        seen.shadows += shadows;
+        seen.glyphs += glyphs;
+      }
+    }
+
+    // A comparison of nothing passes.
+    expect(Math.min(seen.boxes, seen.shadows, seen.glyphs)).toBeGreaterThan(0);
+  },
+  TIMEOUT_MS,
+);
+
+function report(): void {
+  console.log(`${RULE}: ${run.compared} of ${run.started} frames compared: ${run.boxes} boxes, ${run.shadows} shadows, ${run.glyphs} glyphs`);
+  assertShares(RULE, SHARES);
+  expect(run.compared, "every frame that was drawn was compared").toBe(run.started);
+
+  // A replayed token or a filtered run is a handful of cases, which need not hold all three kinds.
+  if (SHARES.cases >= 20) expect(Math.min(run.boxes, run.shadows, run.glyphs), "boxes, shadows and glyphs were all compared").toBeGreaterThan(0);
+}
+
+afterAll(() => {
+  if (NATIVE_HERE) report();
+  else console.log(`${RULE}: SKIPPED, no native build`);
+  expect(killStrays()).toEqual([]);
+});
