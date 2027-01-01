@@ -112,9 +112,9 @@ void TextCache::clear() {
   bytes_ = 0;
 }
 
-void TextCache::set_budget(std::size_t budget_bytes) {
+void TextCache::set_budget(std::size_t budget_bytes, const CachedLine* keep) {
   budget_ = budget_bytes;
-  evict_to_budget(nullptr);
+  evict_to_budget(keep);
 }
 
 TextCacheStats TextCache::stats() const {

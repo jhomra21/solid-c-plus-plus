@@ -3,6 +3,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
+#include <hb-ot.h>
 #include <hb.h>
 
 #include <algorithm>
@@ -16,7 +17,10 @@
 #include <utility>
 
 #include "atlas.h"
+#include "face.h"
+#include "layouter.h"
 #include "scx/core/nth.h"
+#include "scx/text/paragraph.h"
 #include "text_cache.h"
 
 namespace scx::text {
@@ -28,26 +32,6 @@ constexpr float kUnitsPerPixel = 64.0F;
 
 struct FtLibraryDeleter {
   void operator()(FT_LibraryRec_* library) const { FT_Done_FreeType(library); }
-};
-
-struct FtFaceDeleter {
-  void operator()(FT_FaceRec_* face) const { FT_Done_Face(face); }
-};
-
-struct HbBlobDeleter {
-  void operator()(hb_blob_t* blob) const { hb_blob_destroy(blob); }
-};
-
-struct HbFaceDeleter {
-  void operator()(hb_face_t* face) const { hb_face_destroy(face); }
-};
-
-struct HbFontDeleter {
-  void operator()(hb_font_t* font) const { hb_font_destroy(font); }
-};
-
-struct HbBufferDeleter {
-  void operator()(hb_buffer_t* buffer) const { hb_buffer_destroy(buffer); }
 };
 
 struct CachedGlyph {
@@ -77,21 +61,9 @@ std::uint32_t scaled_units(float pixel_size) {
 
 std::uint32_t weight_distance(std::uint32_t a, std::uint32_t b) { return a > b ? a - b : b - a; }
 
-/** One font file: its bytes, the FreeType face over them and the HarfBuzz font. */
-struct Face {
-  std::uint32_t weight = 400;
-  /** The 26.6 size last given to FreeType and HarfBuzz for this face; 0 means none yet. */
-  std::uint32_t sized_units = 0;
-  std::vector<std::uint8_t> bytes;
-  std::unique_ptr<FT_FaceRec_, FtFaceDeleter> face;
-  std::unique_ptr<hb_blob_t, HbBlobDeleter> blob;
-  std::unique_ptr<hb_face_t, HbFaceDeleter> hb_face;
-  std::unique_ptr<hb_font_t, HbFontDeleter> hb_font;
-};
-
 }  // namespace
 
-struct FontEngine::Impl {
+struct FontEngine::Impl final : GlyphSource {
   explicit Impl(std::uint32_t atlas_side) : atlas(atlas_side), atlas_side(atlas_side) {}
 
   std::unique_ptr<FT_LibraryRec_, FtLibraryDeleter> library;
@@ -128,6 +100,22 @@ struct FontEngine::Impl {
   std::expected<void, std::string> ensure_quads(CachedLine& line, float pixel_size);
   std::expected<void, std::string> fill_quads(CachedLine& line, float pixel_size);
   void reset_atlas();
+
+  FaceChain chain_for(float weight) const override;
+  std::uint32_t fonts_epoch() const override { return static_cast<std::uint32_t>(faces.size()); }
+  std::uint32_t atlas_epoch() const override { return epoch; }
+  Placement place(std::uint32_t face, std::uint32_t id, std::int32_t size_units,
+                  GlyphQuad& quad) override;
+  void make_room() override;
+  std::size_t layout_room() const override;
+  void layouts_take(std::size_t bytes) override;
+  std::size_t budget_beside(std::size_t taken) const;
+  void share_budget(const CachedLine& line);
+  bool too_large(const Face& face, std::uint32_t id) const;
+
+  /** What `lines` and `layouts` may take together. */
+  std::size_t text_budget = FontEngine::kDefaultTextCacheBytes;
+  Layouter layouts{*this};
 };
 
 std::expected<void, std::string> FontEngine::Impl::add_face(const FontFile& file) {
@@ -166,6 +154,10 @@ std::expected<void, std::string> FontEngine::Impl::add_bytes(std::vector<std::ui
                                   HB_MEMORY_MODE_READONLY, nullptr, nullptr));
   made->hb_face.reset(hb_face_create(made->blob.get(), 0));
   made->hb_font.reset(hb_font_create(made->hb_face.get()));
+  hb_face_t* const shaped = made->hb_face.get();
+
+  made->emoji = hb_ot_color_has_layers(shaped) != 0 || hb_ot_color_has_paint(shaped) != 0 ||
+                hb_ot_color_has_png(shaped) != 0 || hb_ot_color_has_svg(shaped) != 0;
   faces.push_back(std::move(made));
 
   return {};
@@ -257,6 +249,72 @@ std::expected<CachedGlyph, std::string> FontEngine::Impl::glyph(std::size_t inde
 
   return made;
 }
+
+FaceChain FontEngine::Impl::chain_for(float weight) const {
+  constexpr float kHeaviest = 1000;
+  // The comparison is false for a NaN, which then counts as regular.
+  const float wanted = weight >= 0 ? std::clamp(weight, 0.0F, kHeaviest) : 400.0F;
+
+  return {
+      .faces = faces,
+      .primary = static_cast<std::uint32_t>(face_index(static_cast<std::uint32_t>(wanted))),
+  };
+}
+
+/** Whether a glyph's outline cannot fit the atlas, so it need not be rasterized to find out. */
+bool FontEngine::Impl::too_large(const Face& face, std::uint32_t id) const {
+  hb_glyph_extents_t box{};
+
+  if (hb_font_get_glyph_extents(face.hb_font.get(), id, &box) == 0) return false;
+  const std::int64_t limit = std::int64_t{atlas_side} * 64;
+
+  return box.width > limit || -std::int64_t{box.height} > limit;
+}
+
+Placement FontEngine::Impl::place(std::uint32_t face, std::uint32_t id, std::int32_t size_units,
+                                  GlyphQuad& quad) {
+  const float pixel_size = static_cast<float>(size_units) / kUnitsPerPixel;
+  const Face& from = *nth(faces, face);
+
+  if (size_units == 0 || !set_size(face, pixel_size) || too_large(from, id)) {
+    return Placement::kNothing;
+  }
+
+  const auto made = glyph(face, id, pixel_size);
+
+  if (!made) {
+    const FT_Bitmap& bitmap = from.face->glyph->bitmap;
+    const bool fits = bitmap.width < atlas_side && bitmap.rows < atlas_side;
+
+    return made.error() == kAtlasFull && fits ? Placement::kFull : Placement::kNothing;
+  }
+
+  quad = {.rect = made->rect, .uv = made->uv};
+
+  return made->visible ? Placement::kPlaced : Placement::kNothing;
+}
+
+void FontEngine::Impl::make_room() {
+  if (reset_allowed) reset_atlas();
+}
+
+/**
+ * What one user of the budget may have when the other has taken `taken`: the rest, and never less
+ * than half, or the one that filled it first would leave the other to shape its texts every frame.
+ */
+std::size_t FontEngine::Impl::budget_beside(std::size_t taken) const {
+  return text_budget - std::min(text_budget / 2, taken);
+}
+
+std::size_t FontEngine::Impl::layout_room() const { return budget_beside(lines.stats().bytes); }
+
+/** After `line` was made or grew: layouts past their part go, and then other lines. */
+void FontEngine::Impl::share_budget(const CachedLine& line) {
+  layouts.make_way();
+  lines.set_budget(budget_beside(layouts.cache().bytes()), &line);
+}
+
+void FontEngine::Impl::layouts_take(std::size_t bytes) { lines.set_budget(budget_beside(bytes)); }
 
 FontEngine::FontEngine(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
@@ -394,6 +452,7 @@ std::expected<CachedLine*, std::string> FontEngine::Impl::line_for(std::string_v
 
     if (!shaped) return shaped;
     line = *shaped;
+    share_budget(*line);
   }
 
   if (ref != nullptr) *ref = {.id = line->id, .epoch = epoch, .size_units = units};
@@ -439,6 +498,7 @@ std::expected<void, std::string> FontEngine::Impl::ensure_quads(CachedLine& line
   }
 
   lines.refresh(line);
+  share_budget(line);
 
   return built;
 }
@@ -469,6 +529,15 @@ std::expected<const TextLayout*, std::string> FontEngine::shape(std::string_view
   if (ref != nullptr) ref->epoch = impl_->epoch;
 
   return &(*line)->layout;
+}
+
+const Layout* FontEngine::layout(std::string_view utf8, const TextStyle& style,
+                                 const LineSpec& spec, LayoutRef* ref) {
+  return impl_->layouts.layout(utf8, style, spec, ref);
+}
+
+PixelSize FontEngine::measure(std::string_view utf8, const TextStyle& style, const LineSpec& spec) {
+  return impl_->layouts.layout(utf8, style, spec, nullptr)->size();
 }
 
 const TextLayout* FontEngine::cached(const TextRef& ref, float pixel_size) {
@@ -506,8 +575,10 @@ void FontEngine::begin_frame(float device_scale) {
   if (impl.frame_scale != 0 && impl.frame_scale != device_scale) {
     impl.reset_atlas();
     impl.lines.clear();
+    impl.layouts.clear();
   }
 
+  impl.layouts.begin_frame();
   impl.frame_scale = device_scale;
   impl.frame_epoch = impl.epoch;
   impl.reset_allowed = true;
@@ -518,6 +589,7 @@ void FontEngine::reset_text() {
 
   impl.reset_atlas();
   impl.lines.clear();
+  impl.layouts.clear();
   impl.frame_epoch = impl.epoch;
 }
 
@@ -531,11 +603,22 @@ void FontEngine::begin_retry() {
 TextCacheStats FontEngine::cache_stats() const {
   TextCacheStats stats = impl_->lines.stats();
 
+  const LayoutCache& layouts = impl_->layouts.cache();
+
+  stats.hits += impl_->layouts.hits();
+  stats.misses += impl_->layouts.shaped();
+  stats.evictions += layouts.evictions();
+  stats.entries += layouts.entries();
+  stats.bytes += layouts.bytes();
+  stats.budget_bytes = impl_->text_budget;
   stats.atlas_resets = impl_->atlas_resets;
 
   return stats;
 }
 
-void FontEngine::set_cache_budget(std::size_t bytes) { impl_->lines.set_budget(bytes); }
+void FontEngine::set_cache_budget(std::size_t bytes) {
+  impl_->text_budget = bytes;
+  impl_->layouts.trim();
+}
 
 }  // namespace scx::text

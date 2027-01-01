@@ -12,6 +12,16 @@ struct PixelSize {
   bool operator==(const PixelSize&) const = default;
 };
 
+/** A rectangle in whole device pixels. */
+struct PixelRect {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  std::int32_t width = 0;
+  std::int32_t height = 0;
+
+  bool operator==(const PixelRect&) const = default;
+};
+
 /** A rectangle: origin and extent in the unit of the context, logical points or device pixels. */
 struct Rect {
   float x = 0;

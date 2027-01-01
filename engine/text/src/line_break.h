@@ -1,0 +1,83 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "scx/core/geometry.h"
+#include "scx/text/paragraph.h"
+#include "shape.h"
+
+namespace scx::text {
+
+/** Glyphs of one shaped run that are on one line, in visual order. */
+struct VisualRun {
+  /** Index into `ShapedParagraph::runs`, or `kEllipsisRun`. */
+  std::uint32_t run = 0;
+  /** Index into `ShapedParagraph::glyphs`. */
+  std::uint32_t first_glyph = 0;
+  std::uint32_t glyph_count = 0;
+  /** The pen where the run starts, in 26.6 units from the line's `x`. */
+  std::int32_t pen = 0;
+};
+
+inline constexpr std::uint32_t kEllipsisRun = 0xFFFFFFFFU;
+
+/** What ends a line that leaves text out: U+2026, or three full stops when the face lacks it. */
+struct Ellipsis {
+  std::uint32_t glyph = 0;
+  std::uint32_t count = 1;
+  std::int32_t advance = 0;
+  InkReach ink;
+
+  std::int64_t width() const { return std::int64_t{advance} * count; }
+};
+
+inline constexpr std::uint32_t kMaxEllipsisGlyphs = 3;
+
+/** The ellipsis of a font, at the size the font is set to. */
+Ellipsis ellipsis_of(hb_font_t* font);
+
+/** What the lines of one paragraph depend on, besides its shape. Part of a cache key. */
+struct ParagraphSpec {
+  std::int32_t width_px = kNoWidth;
+  /** 0 is no cap. */
+  std::uint32_t max_lines = 0;
+  Wrap wrap = Wrap::kWrap;
+  Overflow overflow = Overflow::kClip;
+  /** Text follows the paragraph, so a last line under the cap leaves text out. */
+  bool text_follows = false;
+
+  bool operator==(const ParagraphSpec&) const = default;
+};
+
+/**
+ * The broken lines of one paragraph, before alignment. Byte offsets are the paragraph's and do not
+ * count its hard break; `x`, `top` and `baseline` are 0.
+ */
+struct ParagraphLines {
+  std::vector<Line> lines;
+  /** One for each line: its ink around its own pen start and baseline. */
+  std::vector<PixelRect> ink;
+  std::vector<VisualRun> runs;
+  bool truncated = false;
+
+  std::size_t bytes() const;
+  void clear();
+};
+
+/** Steps 6, 7 and 9 of plans/phase-3-design.md, 4.1.1. `direction_scratch` is reused. */
+void break_paragraph(const ShapedParagraph& shaped, std::uint32_t size, const ParagraphSpec& spec,
+                     const Ellipsis& ellipsis, std::vector<DirectionRun>& direction_scratch,
+                     ParagraphLines& out);
+
+/** 26.6 units as whole pixels, rounded up. */
+std::int32_t ceil_pixels(std::int64_t units);
+
+/** Rounds to the nearest pixel, halves away from zero, as std::round does. */
+std::int64_t round_pixels(std::int64_t units);
+
+/** The value, or the end of the type it is past. */
+std::int32_t clamp_to_int32(std::int64_t value);
+
+}  // namespace scx::text

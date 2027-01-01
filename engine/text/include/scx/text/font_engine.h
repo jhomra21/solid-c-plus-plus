@@ -15,6 +15,10 @@
 
 namespace scx::text {
 
+class Layout;
+struct LineSpec;
+struct TextStyle;
+
 /*
  * Ways the shaped-line cache and the culling that reads it can fail (D-46), written before the
  * code. Each has an E2E check, in tools/e2e/stress-daw.test.ts or tools/e2e/text-cache.test.ts, and
@@ -77,12 +81,14 @@ struct FontMetrics {
   float ink_down = 0;
 };
 
-/** What the shaped-line cache has done so far. Counters only grow; `entries` and `bytes` are now.
+/**
+ * What the caches of shaped lines and of layouts have done so far, together. Counters only grow;
+ * `entries` and `bytes` are now.
  */
 struct TextCacheStats {
-  /** Lookups that found a line, by key or by a node's TextRef. */
+  /** Lookups that found a line or a layout, by key or by a node's ref. */
   std::uint64_t hits = 0;
-  /** Lookups that had to shape the line. */
+  /** Lines and paragraphs that had to be shaped. */
   std::uint64_t misses = 0;
   std::uint64_t evictions = 0;
   /** Times the glyph atlas was emptied: it was full, or the scale changed. */
@@ -180,6 +186,19 @@ class FontEngine {
    */
   std::expected<TextExtent, std::string> measure(std::string_view utf8, float pixel_size,
                                                  std::uint32_t weight);
+
+  /**
+   * The text laid out as paragraphs (scx/text/paragraph.h): broken into lines, in visual order and
+   * aligned. Every valid UTF-8 text has a layout, so the pointer is never null; it is good until
+   * the next `begin_frame`, `reset_text` or destruction. When `ref` is given it is tried first
+   * and then set to the entry, so the next call need not hash the text. Nothing is rasterized
+   * before `Layout::glyphs`.
+   */
+  const Layout* layout(std::string_view utf8, const TextStyle& style, const LineSpec& spec,
+                       LayoutRef* ref = nullptr);
+
+  /** The size of that layout, from the same cache entry. */
+  PixelSize measure(std::string_view utf8, const TextStyle& style, const LineSpec& spec);
 
   /**
    * What the face for `weight` can put on screen at `pixel_size`, without shaping or rasterizing:

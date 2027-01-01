@@ -68,7 +68,8 @@ class TextCache {
   /** Drops every entry without counting evictions. */
   void clear();
 
-  void set_budget(std::size_t budget_bytes);
+  /** Evicts to the new budget, `keep` excepted: the line a caller is about to be given. */
+  void set_budget(std::size_t budget_bytes, const CachedLine* keep = nullptr);
   TextCacheStats stats() const;
 
  private:
