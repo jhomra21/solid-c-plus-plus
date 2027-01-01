@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -27,9 +29,10 @@ const utf8_t* bytes_of(std::string_view text) {
 bool pair_breaks(std::string_view first, std::string_view second) {
   std::array<char, 8> text{};
   std::array<char, 8> breaks{};
-  const auto middle = std::ranges::copy(first, text.begin()).out;
-  const auto end = std::ranges::copy(second, middle).out;
-  const auto size = static_cast<std::size_t>(end - text.begin());
+  const std::size_t size = first.size() + second.size();
+
+  std::ranges::copy(first, text.begin());
+  std::ranges::copy(second, std::next(text.begin(), static_cast<std::ptrdiff_t>(first.size())));
 
   set_graphemebreaks_utf8(bytes_of({text.data(), size}), size, "", breaks.data());
 

@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-ref | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-text | plant-ref | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -160,6 +160,9 @@ async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
 
 /** The rule files that read pictures. CI runs them in one job and every other file in another, so each job has room under its limit. */
 const REFERENCE_FILE = "reference.prop.test.ts";
+
+/** The rules over generated texts, whose plants are a step of their own. */
+const TEXT_FILE = "text-layout.prop.test.ts";
 
 const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts", REFERENCE_FILE]);
 
@@ -456,11 +459,11 @@ async function proveOnePlant(plant: Plant): Promise<void> {
 }
 
 /**
- * Which plants a run proves: all of them, or one of the four CI job parts that keep each part's tear steps under 4 minutes: the
- * property tests' plants, those of the reference rule, the other models' plants, and the reload model's six, which run on every
+ * Which plants a run proves: all of them, or one of the five parts that keep each tear step of CI under 4 minutes: the property
+ * tests' plants, those of the text rules, those of the reference rule, the other models' plants, and the reload model's six, which run on every
  * engine of the machine.
  */
-type PlantSet = "all" | "props" | "reference" | "models" | "reload";
+type PlantSet = "all" | "props" | "text" | "reference" | "models" | "reload";
 
 function inSet(plant: Plant, set: PlantSet): boolean {
   if (set === "all") return true;
@@ -468,6 +471,8 @@ function inSet(plant: Plant, set: PlantSet): boolean {
   if (plant.test.endsWith("reload.tear.ts")) return set === "reload";
 
   if (isModel(plant)) return set === "models";
+
+  if (plant.test.endsWith(TEXT_FILE)) return set === "text";
 
   return set === (plant.test.endsWith(REFERENCE_FILE) ? "reference" : "props");
 }
@@ -552,6 +557,9 @@ async function main(mode: string | undefined): Promise<void> {
     case "plant-props":
       await plantStep(false, "props");
       break;
+    case "plant-text":
+      await plantStep(false, "text");
+      break;
     case "plant-ref": {
       const until = reportUntil();
 
@@ -567,7 +575,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-ref | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-text | plant-ref | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });

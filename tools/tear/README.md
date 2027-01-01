@@ -300,6 +300,7 @@ Written before the code (D-18). This part of T5 deletes nothing: it proves which
 | `bun run test:tear:models` | `tear test` over `models/`, 50 runs, seed 1, side by side; the reload model is left out of a machine with no native build |
 | `bun run test:props` | `bun test tools/tear/props`: every rule, 100 cases each, seed 1 |
 | `bun run test:props:pictures`, `test:props:trees` | The same in two halves, for CI: the files that read pictures (`pixels`, `metamorphic`, `reference`), and every other file |
+| `bun run test:tear:plant:text` | The plants of the rules over generated texts (a step of the `ref-plants` job part) |
 | `bun run test:tear:plant:ref` | The plants of `picture-equals-reference` that run on every commit (the `ref-plants` job part) |
 | `bun run test:tear:plant` | Each plant: the rule fails with its own name and a token, the token fails the same way, and passes without the plant. A test with no plant fails the script. Output goes to `artifacts/tear/t0/`. |
 | `bun run test:tear:nightly` | The rules with `PBT_PROFILE=nightly` (1,000 cases) and the date as the seed, and the other nightly stages (below) |
@@ -638,6 +639,8 @@ Each rule runs 100 cases at seed 1. The floors of the shares are in `props/text-
 | `layout-identical-across-hosts` | `wasm-advance-rounds-down` loses 1/64 px of odd advances, on the native host, because no WebAssembly build has plants |
 
 U+001C to U+001E are not generated, and the cases of BidiCharacterTest.txt with a paragraph separator before their end are left out: the engine's paragraphs end at the hard breaks of UAX #14, as `[bidi-conformance]` reads them too.
+
+In CI the rules run in the `rules` job of Windows and macOS (`test:props:trees`) and in the ubuntu job (`test:props`, on WebAssembly alone). The plants run in the `ref-plants` job of Windows and macOS (`test:tear:plant:text`); ubuntu has no native build and names each one that it skips.
 
 `fixtures/text-hashes.json` has 120 cases that the generator drew at seed 1, kept so that a change of the generator does not change what is hashed. `SCX_UPDATE_TEXT_HASH=1` writes the hashes of the native host again, and the WebAssembly one must then meet them in the same run.
 
