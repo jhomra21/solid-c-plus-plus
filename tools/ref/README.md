@@ -405,7 +405,7 @@ Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-
 | R115 | The app threw and shows part of its tree, or there is no binary or adapter, and the run passes. [ran-honest] | An app error fails the case. A missing snap or scene file fails. Only Linux with no native build is skipped, and says so. Compared cases equal started cases. | R5 |
 | R116 | The first line of a failure holds a node id, a time or a path that changes, so a token never fails "the same way". [stable-line-tree] | The first line holds the rule, the node's place in the tree, the field and both values. | R5 |
 | R117 | A failure can only be seen again by building the app. [replay-tree] | The tree dump and the scene file are kept, and one command compares them with no app and no GPU. | R5 |
-| R118 | A paint plant does not reach this rule, or another rule already catches it, and the new rule proves nothing. [plants-tree] | Each of the four plants must fail this rule and pass every existing rule, each recorded. | R5 |
+| R118 | A paint plant does not reach this rule, or another rule already catches it, and the new rule proves nothing. [plants-tree] | Each of the four plants must fail this rule, and each is run against every existing rule with the result recorded. One that an existing rule also catches is allowed and named. | R5 |
 | R119 | A `text_input` or one of its props is refused by the model, or a prop with no effect yet changes what the model expects. [inert-element] | A `text_input` is a childless box painted like an empty view. The model names each prop that has no effect yet and reads none of them; a fixed app paints a `text_input` with some of them set. | R5 |
 
 ## The instances against the tree (R5)
@@ -454,14 +454,16 @@ At the share pooled over the six seeds, a 40-case run misses each floor with a p
 
 **Open:** the 1,000-case run at seed 20270101 found a case the model and paint disagree on, a glyph 0.09 pixel below the model's bound for where glyphs may be, on a text drawn at 0.875 pixel under `scale(-1000, 0.0625)`.
 
-It has four planted bugs in `paint.cc`, in debug and asan builds only; `tools/tear/release-clean.ts` looks for their names in release executables. Each changes what paint emits and nothing else, so a rule that compares the engine with itself has the fault on both sides, and `picture-equals-reference` draws its reference from the faulty instances.
+It has four planted bugs in `paint.cc`, in debug and asan builds only; `tools/tear/release-clean.ts` looks for their names in release executables. Each changes what paint emits and nothing else, so a rule that compares the engine with itself mostly has the fault on both sides, and `picture-equals-reference` draws its reference from the faulty instances.
 
-| Plant | Fault | Why the other rules cannot see it |
+Each plant was run against every other rule file and model on its own (seed 1, shader cache off, RTX 5070 Ti, 2026-12-31). Three pass them all. The existing rule `invisible-changes-nothing` (`props/metamorphic.prop.test.ts`) also catches `paint-clip-radius-of-above`: a clip as big as the viewport, put around the app, changed 1 pixel by 4.
+
+| Plant | Fault | Existing rules |
 | --- | --- | --- |
-| `paint-border-unscaled` | A border's width stays in points on a scaled device. | Both pictures of a comparison have the same thin border; no rule states a width. |
-| `paint-gradient-unmirrored` | A mirrored box keeps the gradient's direction. | As above; no rule compares a box with its mirror image. |
-| `paint-shadow-axis-swapped` | `shadow_x` and `shadow_y` change places, in drawing and in the reach culling uses. | Culling and drawing agree, so culled, retained and full pictures are equal. |
-| `paint-clip-radius-of-above` | A nested clip takes the radius of the clip above it. | The clip's rectangle is right, so nothing shows outside a clip box; only its corners differ. |
+| `paint-border-unscaled` | A border's width stays in points on a scaled device. | All pass: both pictures of a comparison have the same thin border, and no rule states a width. |
+| `paint-gradient-unmirrored` | A mirrored box keeps the gradient's direction. | All pass: no rule compares a box with its mirror image. |
+| `paint-shadow-axis-swapped` | `shadow_x` and `shadow_y` change places, in drawing and in the reach culling uses. | All pass: culling and drawing agree, so culled, retained and full pictures are equal. |
+| `paint-clip-radius-of-above` | A nested clip takes the radius of the clip above it. | `invisible-changes-nothing` fails too; the rest pass. The clip's rectangle is right and only its corners differ. |
 
 ### Where the model and `paint.cc` differ
 
