@@ -291,20 +291,20 @@ All are C++-side, compiled only with `SCX_PLANTED_BUGS` and chosen by `SCX_PLANT
 
 **How a plant reaches a shader.** The shader text is assembled once per process in `rect_shader()` and `glyph_shader()` (`shaders.cc:229-239`). In a planted build those functions apply one text substitution when a shader plant is active: a `find` string and a `replace` string kept next to the shader. The `find` must occur exactly once; otherwise the function reports an error and the process exits with status 2, as an unknown plant name does (`planted.cc:85-90`). A release build has no such code (`planted::active` is a constant false there). Plant runs turn the disk shader cache off (row 12). `planted::chosen()` is read once on the main thread (`planted.cc:12-19`); the GPU worker only reads the already-built string, so `check_environment` must run before `RendererStart` is made. It does: `run_checked` calls `parse_run_flags`, which checks the plant, before it calls `run_headless` or `run_windowed` (`engine/scx/src/run.cc:72-97`).
 
-| Plant | Where | What it does | Expected of today's rules |
+| Plant | Where | What it does | Today's rules without the new one (measured, R4) |
 | --- | --- | --- | --- |
-| `shader-edge-full-pixel` | `shaders.cc:44` | Coverage `clamp(1.0 - d)` | Pass: uniform and translation-invariant |
-| `shader-border-fringe` | `shaders.cc:153` | Fill weighted `cov_outer * (1 - ring * a)` | Pass |
-| `shader-gradient-straight` | `shaders.cc:130` | Mixes straight colours, then premultiplies | Pass |
-| `shader-clip-radius-zero` | `shaders.cc:50` | Clip corners square | Pass (`clip-holds` does not look at corners) |
-| `shader-glyph-half-texel` | `shaders.cc:209` | `floor(texel + 0.5)` | Pass |
-| `shader-shadow-wide` | `shaders.cc:117` | Divides by `2 · sigma` | Pass |
-| `pipeline-alpha-twice` | `pipelines.cc:81` | Source factor `SrcAlpha` | Pass |
-| `readback-keeps-bgra` | `renderer.cc:264` | No red and blue swap | Pass for the hash rules; the goldens and probes would fail |
-| `shader-one-level-dim` | `shaders.cc:168` | Multiplies the result by 254/255 | Pass; this is the sub-cap plant, caught by the safe-pixel rule |
-| `upload-first-glyph-twice` | `renderer.cc`, the draw of a glyph run | Draws glyph 0 in place of glyph 1 of each run | Pass |
+| `shader-edge-full-pixel` | `shaders.cc`, the edge coverage both shaders share | Coverage `clamp(1.0 - d)` | Caught: `translate-invariant` and `retained-equals-full` |
+| `shader-border-fringe` | `shaders.cc`, box shader | Fill weighted `cov_outer * (1 - ring * a)` | Not caught |
+| `shader-gradient-straight` | `shaders.cc`, box shader | Mixes straight colours, then premultiplies | Not caught |
+| `shader-clip-radius-zero` | `shaders.cc`, the clip coverage in both shaders | Clip corners square | Not caught |
+| `shader-glyph-half-texel` | `shaders.cc`, glyph shader | `floor(texel + 0.5)` | Caught: `translate-invariant` |
+| `shader-shadow-wide` | `shaders.cc`, box shader | Divides by `2 · sigma` | Not caught |
+| `pipeline-alpha-twice` | `pipelines.cc`, the blend state | Source factor `SrcAlpha` | Not caught |
+| `readback-keeps-bgra` | `renderer.cc`, the read-back | No red and blue swap | Not caught |
+| `shader-one-level-dim` | `shaders.cc`, box shader | Multiplies the result by 254/255 | Not caught; the new rule's safe-pixel check catches it |
+| `upload-first-glyph-twice` | `renderer.cc`, the draw of a glyph run | Draws glyph 0 in place of glyph 1 of each run | Caught: `disjoint-order-free` and `retained-equals-full` |
 
-"Expected" is my reading of the rules, not a result. R4's exit requires it shown: each plant is run through `test:props:pictures` and `test:props:trees` without the new rule and the outcome recorded. A plant that an existing rule already catches is still kept, and the table is corrected.
+Each plant was run through every file of `test:props:pictures` and `test:props:trees` except the new one, with the shader cache off. `tools/tear/cost.ts`, which reads no picture, was not part of it. The goldens and probes of the E2E tests are not tear rules and were not run either.
 
 Each plant must fail `picture-equals-reference` at seed 1 with the commit's case count, shrink to at most 5 nodes, replay by token, and pass without the plant, as `run.ts plant-props` already requires (`e1066d9:tools/tear/run.ts:14-23`). Four run per commit (`shader-edge-full-pixel`, `shader-glyph-half-texel`, `pipeline-alpha-twice`, `shader-one-level-dim`); the rest run nightly and in the proof run.
 

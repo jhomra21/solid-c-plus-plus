@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-ref | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -22,6 +22,8 @@ import type { Plant } from "./plants/plants.ts";
  *     the token passes without the plant.
  *  4. A test has no plant.
  *  5. SCX_PLANT_BUG is set for a run that is not a plant run.
+ *  6. SCX_REF_REPORT_UNTIL (the report week of the rule `picture-equals-reference` on hosted macOS) is set on another system, or
+ *     is no date. Until that day its rule and its plants report a failure as a warning; after it they gate.
  */
 
 const TEAR_VERSION = "0.4.0";
@@ -95,6 +97,11 @@ async function expectZero(command: readonly string[], env: Readonly<Record<strin
   return finished;
 }
 
+/** A plant run keeps no compiled shader, so a planted one is never served to an honest run or the other way round. */
+function plantEnvironment(plant: Plant) {
+  return { SCX_PLANT_BUG: plant.name, SCX_SHADER_CACHE: "off" };
+}
+
 function modelFiles(): readonly string[] {
   const directory = join("tools", "tear", "models");
 
@@ -149,7 +156,29 @@ async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
 }
 
 /** The rule files that read pictures. CI runs them in one job and every other file in another, so each job has room under its limit. */
-const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts"]);
+const REFERENCE_FILE = "reference.prop.test.ts";
+
+const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts", REFERENCE_FILE]);
+
+/** The last day the reference rule only reports (the workflow names it, for hosted macOS), or undefined when it gates. */
+function reportUntil(): string | undefined {
+  const until = Bun.env["SCX_REF_REPORT_UNTIL"];
+
+  if (until === undefined || until === "") return undefined;
+
+  if (process.platform !== "darwin") fail(`SCX_REF_REPORT_UNTIL is for hosted macOS only, not ${process.platform}`);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(until) || Number.isNaN(Date.parse(until))) fail(`SCX_REF_REPORT_UNTIL=${until} is not a date`);
+
+  return new Date().toISOString().slice(0, 10) <= until ? until : undefined;
+}
+
+/** Runs the command; its failure is a warning on the run's page, not a failure, until the report week ends. */
+async function reportOnly(command: readonly string[], env: Readonly<Record<string, string>>, until: string): Promise<void> {
+  const finished = await run(command, { ...env, SCX_REF_REPORT_UNTIL: "" });
+
+  if (finished.code !== 0) console.log(`::warning title=picture-equals-reference (reports until ${until}, then gates)::${command.join(" ")} ended with code ${finished.code}`);
+}
 
 type PropSet = "all" | "pictures" | "trees";
 
@@ -164,7 +193,13 @@ function propFiles(set: PropSet): readonly string[] {
 async function propsStep(env: Readonly<Record<string, string>>, set: PropSet = "all"): Promise<void> {
   await timed(`rules (bun test tools/tear/props, ${PARALLEL} files at a time)`, () =>
     inPool(propFiles(set), PARALLEL, async (file) => {
-      await timed(`rules ${file}`, () => expectZero([process.execPath, "test", file], env));
+      const until = file.endsWith(REFERENCE_FILE) ? reportUntil() : undefined;
+      const command = [process.execPath, "test", file];
+
+      await timed(`rules ${file}`, async () => {
+        if (until === undefined) await expectZero(command, env);
+        else await reportOnly(command, env, until);
+      });
     }),
   );
 
@@ -233,7 +268,7 @@ type Found = NonNullable<ModelReport["failure"]>;
 
 /** The token fails the same way (same assertion, same message) and passes without the plant. */
 async function proveReplay(plant: Plant, report: ModelReport, found: Found): Promise<Found> {
-  const env = { SCX_PLANT_BUG: plant.name };
+  const env = plantEnvironment(plant);
   const replayArgs = ["--test", report.testId, "--replay", found.replayToken];
   const replayed = await spawnAndRead(modelCommand(plant, replayArgs), env);
   const again = reportOf(plant, replayed.output).failure;
@@ -283,7 +318,7 @@ async function printShrunk(plant: Plant, found: Found): Promise<readonly string[
 
 /** A plant of a model test: the assertion fails by its name, the token fails the same way, and passes without the plant; the shrunk app and actions are printed. */
 async function proveModelPlant(plant: Plant): Promise<void> {
-  const env = { SCX_PLANT_BUG: plant.name };
+  const env = plantEnvironment(plant);
   const run = await spawnAndRead(modelCommand(plant, ["--runs", "50", "--seed", "1", "--out", join(ARTIFACTS, `model-${plant.name}.json`)]), env);
   const report = reportOf(plant, run.output);
   const found = report.failure;
@@ -348,6 +383,23 @@ async function showShrunkApp(plant: Plant, output: string, log: string[]): Promi
   log.push("  printed app type-checks");
 }
 
+/** A failure that names a folder of kept files replays from them alone, with no app and no GPU. */
+async function proveKeptFiles(plant: Plant, output: string, error: string, log: string[]): Promise<void> {
+  const folder = /^\s*kept: (.+?)\r?$/mu.exec(output)?.[1];
+
+  if (folder === undefined) {
+    if (plant.test.endsWith(REFERENCE_FILE)) fail(`plant ${plant.name}: the failure names no folder of kept files`);
+
+    return;
+  }
+
+  const command = [process.execPath, join("tools", "ref", "replay.ts"), join(folder, "scene.bin"), join(folder, "gpu.rgba")];
+  const { code, output: said } = await spawnAndRead(command, {});
+
+  if (code !== 1 || said.split(/\r?\n/u)[0] !== error) fail(`plant ${plant.name}: the kept files do not replay the failure (code ${code}): ${said}`);
+  log.push(`  replayed from the kept files alone: bun tools/ref/replay.ts ${command.slice(2).join(" ")}`);
+}
+
 /** A plant whose rule reads the native hosts is skipped on a job with no native build (only ubuntu may have none). */
 function skippedHere(plant: Plant): boolean {
   if (!(isNative(plant) || plant.needsNative === true) || sidesAvailable().native.length > 0) return false;
@@ -369,7 +421,7 @@ async function proveOnePlant(plant: Plant): Promise<void> {
 
   const log: string[] = [];
 
-  const env = { SCX_PLANT_BUG: plant.name, PBT_FAILURE_DIR: join(ARTIFACTS, "plant-failures") };
+  const env = { ...plantEnvironment(plant), PBT_FAILURE_DIR: join(ARTIFACTS, "plant-failures") };
   const planted = await spawnAndRead(plantCommand(plant), env);
 
   writeFileSync(join(ARTIFACTS, `plant-${plant.name}.txt`), planted.output);
@@ -386,6 +438,7 @@ async function proveOnePlant(plant: Plant): Promise<void> {
   writeFileSync(join(ARTIFACTS, `replay-${plant.name}.txt`), replayed.output);
 
   if (replayed.code !== 1 || firstError(replayed.output) !== error) fail(`plant ${plant.name}: the token did not fail the same way (code ${replayed.code}): ${firstError(replayed.output)}`);
+  await proveKeptFiles(plant, replayed.output, error, log);
   const fixed = await spawnAndRead(plantCommand(plant), { PBT_REPLAY: token, PBT_FAILURE_DIR: env.PBT_FAILURE_DIR });
 
   writeFileSync(join(ARTIFACTS, `fixed-${plant.name}.txt`), fixed.output);
@@ -400,17 +453,20 @@ async function proveOnePlant(plant: Plant): Promise<void> {
 }
 
 /**
- * Which plants a run proves: all of them, or one of the three CI job parts that keep each part's tear steps under 4 minutes: the
- * property tests' plants, the other models' plants, and the reload model's six, which run on every engine of the machine.
+ * Which plants a run proves: all of them, or one of the four CI job parts that keep each part's tear steps under 4 minutes: the
+ * property tests' plants, those of the reference rule, the other models' plants, and the reload model's six, which run on every
+ * engine of the machine.
  */
-type PlantSet = "all" | "props" | "models" | "reload";
+type PlantSet = "all" | "props" | "reference" | "models" | "reload";
 
 function inSet(plant: Plant, set: PlantSet): boolean {
   if (set === "all") return true;
 
   if (plant.test.endsWith("reload.tear.ts")) return set === "reload";
 
-  return set === (isModel(plant) ? "models" : "props");
+  if (isModel(plant)) return set === "models";
+
+  return set === (plant.test.endsWith(REFERENCE_FILE) ? "reference" : "props");
 }
 
 async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void> {
@@ -490,6 +546,14 @@ async function main(mode: string | undefined): Promise<void> {
     case "plant-props":
       await plantStep(false, "props");
       break;
+    case "plant-ref": {
+      const until = reportUntil();
+
+      if (until === undefined) await plantStep(false, "reference");
+      else await reportOnly([process.execPath, join("tools", "tear", "run.ts"), "plant-ref"], {}, until);
+      break;
+    }
+
     case "plant-models":
       await plantStep(false, "models");
       break;
@@ -497,7 +561,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-ref | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });
