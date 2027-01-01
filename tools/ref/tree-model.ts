@@ -48,6 +48,9 @@ type Placed = { readonly node: DumpElement; readonly at: string; readonly frame:
 
 const NONE: Vec4 = [0, 0, 0, 0];
 
+/** A shadow's sigma in device pixels is at most this, at any scale. */
+const MOST_SIGMA = 500;
+
 function colorOf(node: DumpElement, name: string, otherwise: Vec4): Vec4 {
   const value = node.props[name];
 
@@ -66,7 +69,7 @@ function hidden(rect: Vec4, { clip, device }: Placed): boolean {
 function gradientOf(placed: Placed): BoxItem["gradient"] {
   const { node, frame } = placed;
 
-  if (node.props["gradient_to"] === undefined) return undefined;
+  if (node.props["fill"] === undefined || node.props["gradient_to"] === undefined) return undefined;
   const angle = (numberOf(node, "gradient_angle", 180) * Math.PI) / 180;
   const x = Math.sin(angle) / frame.sx;
   const y = -Math.cos(angle) / frame.sy;
@@ -76,7 +79,7 @@ function gradientOf(placed: Placed): BoxItem["gradient"] {
   return { to: colorOf(node, "gradient_to", NONE), line: [x / length, y / length, from, Math.max(from, numberOf(node, "gradient_to_stop", 1))] };
 }
 
-/** The part of the box the fill covers, from the bottom; the box instance is that part. */
+/** The part of the box that fill_level leaves, from the bottom: what the box and its shadow are drawn from. */
 function filledPart({ node }: Placed): Vec4 {
   const height = f(node.rect.height);
   const filled = f(height * numberOf(node, "fill_level", 1));
@@ -87,55 +90,61 @@ function filledPart({ node }: Placed): Vec4 {
 type Border = { readonly width: number; readonly color: Vec4 };
 
 function borderOf({ node, frame, device }: Placed, [, , width, height]: Vec4): Border {
-  const points = node.props["border_color"] === undefined ? 0 : numberOf(node, "border_width", 0);
+  const color = colorOf(node, "border_color", NONE);
+  const points = color[3] === 0 ? 0 : numberOf(node, "border_width", 0);
   const wide = f(f(points * uniform(frame)) * device.scale);
 
-  return { width: Math.min(wide, width / 2, height / 2), color: colorOf(node, "border_color", NONE) };
+  return { width: Math.min(wide, width / 2, height / 2), color };
 }
 
-function boxOf(placed: Placed): BoxItem[] {
-  const { node, at, frame, opacity, clip, device } = placed;
-  const local = filledPart(placed);
-  const rect = deviceRect(frame, local, device.scale);
+/** The node's radii on a box as drawn: scaled by the smaller factor, fitted to the device rect, then mirrored. */
+function radiiOn({ node, frame, device }: Placed, [, , width, height]: Vec4): Vec4 {
+  return mirrored(fitRadii(scaled(cornersOf(node), f(uniform(frame) * device.scale)), width, height), frame);
+}
 
-  if (!sized(rect)) return [];
-  const radii = mirrored(scaled(fitRadii(cornersOf(node), local[2], local[3]), f(uniform(frame) * device.scale)), frame);
+function boxOf(placed: Placed, rect: Vec4): BoxItem[] {
+  const { node, at, opacity, clip } = placed;
+  const radii = radiiOn(placed, rect);
   const border = borderOf(placed, rect);
   const fill = colorOf(node, "fill", NONE);
   const gradient = gradientOf(placed);
-  const painted = fill[3] > 0 || (gradient?.to[3] ?? 0) > 0 || (border.width > 0 && border.color[3] > 0);
+  const painted = fill[3] > 0 || (gradient?.to[3] ?? 0) > 0 || border.width > 0;
 
   return [{ kind: "box", at, optional: !painted || hidden(rect, placed), rect, radii, borderWidth: border.width, borderColor: border.color, fill, gradient, opacity, blur: 0, clip }];
 }
 
-function shadowOf(placed: Placed): BoxItem[] {
+function shadowOf(placed: Placed, box: Vec4): BoxItem[] {
   const { node, at, frame, opacity, clip, device } = placed;
   const color = colorOf(node, "shadow_color", NONE);
 
   if (color[3] === 0) return [];
   const length = f(uniform(frame) * device.scale);
   const spread = f(numberOf(node, "shadow_spread", 0) * length);
-  const sigma = f((numberOf(node, "shadow_blur", 0) / 2) * length);
-  const box = deviceRect(frame, [0, 0, f(node.rect.width), f(node.rect.height)], device.scale);
+  const sigma = Math.min(f((numberOf(node, "shadow_blur", 0) / 2) * length), MOST_SIGMA);
   const right = f(f(numberOf(node, "shadow_x", 0) * frame.sx) * device.scale);
   const down = f(f(numberOf(node, "shadow_y", 0) * frame.sy) * device.scale);
   const rect: Vec4 = [f(f(box[0] + right) - spread), f(f(box[1] + down) - spread), f(box[2] + 2 * spread), f(box[3] + 2 * spread)];
 
   if (!sized(rect)) return [];
-  const own = scaled(fitRadii(cornersOf(node), f(node.rect.width), f(node.rect.height)), length);
-  const radii = mirrored(fitRadii(spreadRadii(own, spread), rect[2], rect[3]), frame);
+  const radii = spreadRadii(radiiOn(placed, box), spread);
   const reach: Vec4 = [rect[0] - 3 * sigma - 1, rect[1] - 3 * sigma - 1, rect[2] + 6 * sigma + 2, rect[3] + 6 * sigma + 2];
 
   return [{ kind: "shadow", at, optional: hidden(reach, placed), rect, radii, borderWidth: 0, borderColor: NONE, fill: color, gradient: undefined, opacity, blur: sigma, clip }];
 }
 
 /** The node's clip: its whole box, rounded by the largest of its fitted radii, inside the clips above it. */
-function ownClip({ node, frame, clip, device }: Placed): Clip | undefined {
-  const width = f(node.rect.width);
-  const height = f(node.rect.height);
-  const radius = f(Math.max(...fitRadii(cornersOf(node), width, height)) * f(uniform(frame) * device.scale));
+function ownClip(placed: Placed): Clip | undefined {
+  const { node, frame, clip, device } = placed;
+  const rect = deviceRect(frame, [0, 0, f(node.rect.width), f(node.rect.height)], device.scale);
 
-  return intersect(clip, { rect: deviceRect(frame, [0, 0, width, height], device.scale), radius });
+  return intersect(clip, { rect, radius: Math.max(...radiiOn(placed, rect)) });
+}
+
+/** The node's shadow and box; a box that fill_level or its layout leaves with no area draws neither. */
+function paintOf(placed: Placed): BoxItem[] {
+  const rect = deviceRect(placed.frame, filledPart(placed), placed.device.scale);
+
+  return sized(rect) ? [...shadowOf(placed, rect), ...boxOf(placed, rect)] : [];
 }
 
 const textOf = (node: DumpElement): string => node.children.map((child) => (child.type === "text_node" ? child.text : "")).join("");
@@ -198,7 +207,7 @@ function walk(inherited: Placed, items: Item[]): void {
   const clips = placed.node.props["clip"] === 1;
   const inside = clips ? ownClip(placed) : placed.clip;
 
-  items.push(...shadowOf(placed), ...boxOf(placed));
+  items.push(...paintOf(placed));
 
   if (clips && inside === undefined) return;
   items.push(...glyphsOf(placed, inside));

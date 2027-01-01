@@ -1,4 +1,4 @@
-/** The model of what paint must emit, against numbers worked by hand from the schema's and CSS's rules. */
+/** The model of what paint must emit, against numbers worked by hand from the schema's, the READMEs' and CSS's rules. */
 import { describe, expect, test } from "bun:test";
 
 import { boxesOf, items, text, textsOf, view } from "./test-dumps.ts";
@@ -107,9 +107,9 @@ describe("shadows", () => {
     close(shadow?.radii, [12, 12, 12, 12]);
   });
 
-  test("a radius smaller than the spread grows by less, and a sharp corner stays sharp", () => {
-    // Device radius 2, spread 4: 2 + 4 x (1 + (0.5 - 1)^3) = 2 + 4 x 0.875.
-    close(boxesOf(shadowed(1, 2))[0]?.radii, [5.5, 5.5, 5.5, 5.5]);
+  test("a radius smaller than the spread still grows by all of it, and a square corner stays square", () => {
+    // Device radius 2, spread 4: 2 + 4. CSS would ease it to 5.5.
+    close(boxesOf(shadowed(1, 2))[0]?.radii, [6, 6, 6, 6]);
     close(boxesOf(shadowed(0, 2))[0]?.radii, [0, 0, 0, 0]);
   });
 
@@ -199,6 +199,88 @@ describe("texts", () => {
 
     expect(boxesOf(found)[0]?.clip).toBeUndefined();
     expect(textsOf(found)[0]?.clip).toEqual({ rect: [5, 5, 60, 20], radius: 0 });
+  });
+});
+
+describe("the rules of a box's fill level, border, shadow, radii and clip", () => {
+  const BLACK = "#000000ff";
+
+  test("fill level shortens fill, gradient, border and shadow, and neither the clip nor the children", () => {
+    const meter = { fill: RED, gradient_to: BLACK, radius: 8, fill_level: 0.25, border_width: 4, border_color: RED, shadow_color: BLACK, shadow_x: 3, clip: 1 };
+    const [shadow, box, child] = boxesOf(items(1, view([10, 10, 40, 20], meter, view([0, 0, 5, 5], { fill: RED }))));
+
+    // A quarter of 20 is 5, starting 15 down. Radius 8: 16 of 5, so 2.5. Border 4 is cut to 2.5. The shadow is 3 to the right.
+    close(box?.rect, [10, 25, 40, 5]);
+    close(box?.radii, [2.5, 2.5, 2.5, 2.5]);
+    expect(box?.borderWidth).toBe(2.5);
+    close(box?.gradient?.line, [0, 1, 0, 1]);
+    close(shadow?.rect, [13, 25, 40, 5]);
+    close(shadow?.radii, [2.5, 2.5, 2.5, 2.5]);
+    // The clip is the whole 40 by 20, where radius 8 fits (16 of 20).
+    expect(child?.clip).toEqual({ rect: [10, 10, 40, 20], radius: 8 });
+  });
+
+  test("a box with no area draws nothing, its shadow included", () => {
+    const cast = { fill: RED, shadow_color: BLACK, shadow_spread: 5 };
+
+    expect(items(1, view([0, 0, 40, 20], { ...cast, fill_level: 0 }), view([0, 30, 0, 20], cast))).toEqual([]);
+  });
+
+  test("gradient_to without fill is no gradient", () => {
+    const [box] = boxesOf(items(1, view([0, 0, 40, 20], { gradient_to: BLACK })));
+
+    expect([box?.gradient, box?.fill, box?.optional]).toEqual([undefined, [0, 0, 0, 0], true]);
+  });
+
+  test("a border color with alpha 0 is no border", () => {
+    expect(boxesOf(items(1, view([0, 0, 40, 20], { fill: RED, border_width: 3, border_color: "#ff000000" })))[0]?.borderWidth).toBe(0);
+  });
+
+  test("radii are fitted to the box as drawn, so a pill stays a pill, drawn and as a clip", () => {
+    const [box, child] = boxesOf(items(1, view([0, 40, 40, 20], { fill: RED, radius: 9999, scale_y: 3, clip: 1 }, view([0, 0, 5, 5], { fill: RED }))));
+
+    // The box grows about its middle to 40 by 60 from y 20. Half its width is 20; fitted before the scale it would be 10.
+    close(box?.rect, [0, 20, 40, 60]);
+    close(box?.radii, [20, 20, 20, 20]);
+    expect(child?.clip?.radius).toBeCloseTo(20, 4);
+  });
+
+  const cast = (radius: Record<string, number>, spread: number) => boxesOf(items(1, view([20, 20, 40, 20], { fill: RED, shadow_color: BLACK, shadow_spread: spread, ...radius })))[0];
+
+  test("one rounded corner grows by the whole spread, and shrinks to no less than 0", () => {
+    // 4 + 10; CSS would ease it to 11.84. 4 - 6 is below 0.
+    close(cast({ radius_top_left: 4 }, 10)?.radii, [14, 0, 0, 0]);
+    close(cast({ radius_top_left: 4 }, -6)?.radii, [0, 0, 0, 0]);
+  });
+
+  test("the spread is added after the fit, with no second fit", () => {
+    const shadow = cast({ radius_top_left: 20 }, -6);
+
+    // 20 fits the 20 tall box. The shadow is 28 by 8 and its corner 14, which a second fit would cut to 8.
+    close(shadow?.rect, [26, 26, 28, 8]);
+    close(shadow?.radii, [14, 0, 0, 0]);
+  });
+
+  test("a shadow's sigma is at most 500 device pixels", () => {
+    // 1000 points of blur at scale 2 is a sigma of 1000.
+    expect(boxesOf(items(2, view([0, 0, 10, 10], { shadow_color: BLACK, shadow_blur: 1000 })))[0]?.blur).toBe(500);
+  });
+
+  test("a mirrored, uneven scale mirrors and turns the gradient", () => {
+    const [box] = boxesOf(items(1, view([50, 0, 40, 20], { fill: RED, gradient_to: BLACK, gradient_angle: 30, scale_x: -2 })));
+
+    // (0.5, -0.866025) divided by (-2, 1) is (-0.25, -0.866025), of length 0.901388.
+    close(box?.gradient?.line, [-0.27735, -0.960769, 0, 1]);
+  });
+
+  test("a clip that supplies all four edges of an intersection lends its radius", () => {
+    const nested = (outer: readonly [number, number, number, number], outerRadius: number, inner: readonly [number, number, number, number], innerRadius: number) =>
+      boxesOf(items(1, view(outer, { clip: 1, radius: outerRadius }, view(inner, { clip: 1, radius: innerRadius }, view([0, 0, 5, 5], { fill: RED })))))[2]?.clip;
+
+    // The inner one shares the left edge and is otherwise inside: its own 3, not the outer 20.
+    expect(nested([0, 0, 100, 100], 20, [0, 10, 50, 50], 3)).toEqual({ rect: [0, 10, 50, 50], radius: 3 });
+    // The inner one covers the outer: the outer's 3.
+    expect(nested([10, 10, 50, 50], 3, [-5, -5, 100, 100], 20)).toEqual({ rect: [10, 10, 50, 50], radius: 3 });
   });
 });
 
