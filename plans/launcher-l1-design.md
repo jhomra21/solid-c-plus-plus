@@ -39,6 +39,7 @@ Not in L1: scrolling results, clipboard history, file search (L2); app icons, wi
 apps/scx-launch/
   app/          Solid UI: main.tsx, search.tsx, rows.tsx, shortcut.tsx
   core/         plain TypeScript, no Solid and no engine: match.ts, usage.ts, answers/{math,units,zones}.ts
+  test/         the rules of core/, their planted bugs and the measurement of answer()
   services/     C++ interfaces and the Windows and macOS versions: apps.h, storage.h
   main.cc       the executable: window, services, shortcut
 ```
@@ -175,7 +176,7 @@ An answer row appears only when the whole text is a question and has an answer. 
 - **Units:** length, mass, temperature, volume, area, speed, time and data, with `to`, `in` or `as`. Factors are the exact definitions, each with its source in the table. An ambiguous unit has one documented meaning (a `gallon` is the US one; `uk gallon` is the other).
 - **Time zones:** `3pm pst in tokyo`, `time in london`, `9:30 berlin to ny`. The answer names the day when it is not today.
 
-**Time zone data.** Our V8 has no `Intl`, and the C++ library on Windows reads zones from the system's `icu.dll`; a comment in `microsoft/STL#1911` reports a crash with a new zone on Windows 11 26H2. So L1 brings its own table: for each zone the rule that is in force now and its changes up to 10 years ahead, generated from a pinned release of the IANA database by `tools/zones/gen-zones.ts`, with the file's hash in `deps.lock.json`. It is the same on both machines and in tests, and it is updated with the app. Zones that no simple rule describes (Morocco's Ramadan change is the known one) get a list of dates. Names: the city in each zone's name, the usual abbreviations, and a short list of large cities that have no zone of their own (San Francisco, Mumbai, Beijing). `ist` and `cst` have several meanings; the table names the one we use, and the answer shows the zone's city so that a wrong guess is visible.
+**Time zone data.** Our V8 has no `Intl`, and the C++ library on Windows reads zones from the system's `icu.dll`; a comment in `microsoft/STL#1911` reports a crash with a new zone on Windows 11 26H2. So L1 brings its own table: for each zone the rule that is in force now and its changes up to 10 years ahead, generated from a pinned release of the IANA database by `tools/zones/gen-zones.ts`, with the file's hash in `deps.lock.json`. It is the same on both machines and in tests, and it is updated with the app. Zones that their rule does not describe get a list of dates (in 2026f, `Asia/Gaza` goes back on 18 October 2036, a week before its rule says). Names: the city in each zone's name, the usual abbreviations, and a short list of large cities that have no zone of their own (San Francisco, Mumbai, Beijing). `ist` and `cst` have several meanings; the table names the one we use, and the answer shows the zone's city so that a wrong guess is visible.
 
 **Numbers.** A dot is the decimal point and a comma separates thousands in what is typed. The copied answer has no separators. Other number formats come with the settings in L2.
 
@@ -226,13 +227,13 @@ Each row becomes a check before the code it concerns (D-18). Scripts use fixture
 | # | Failure | Check |
 | --- | --- | --- |
 | 24 | The order of results depends on the order of the list. | tear rule `rank-is-stable`: the list is shuffled. |
-| 25 | Adding a letter brings in an app that did not match before it. | tear rule `longer-matches-fewer` |
+| 25 | Adding a letter brings in an app that did not match before it. | tear rule `longer-matches-fewer`: holds for levels 1 to 5 at any length, and for all levels from 3 letters on (level 6 starts at 3 letters). |
 | 26 | One wrong choice changes what a text finds for good. | `[learned-needs-two]` |
 | 27 | Maths with a wrong order of operations, or wrong digits. | tear rule `math-equals-reference`: generated expressions against exact fractions. |
 | 28 | A unit goes one way and does not come back. | tear rule `units-roundtrip`, and a table of published values. |
 | 29 | A wrong hour on the days the clocks change. | tear rule `zones-equal-reference`: every zone, random times in the next 10 years, against Bun's `Intl` (only when its database release is the same; otherwise the differences are listed). |
 | 30 | An app name is taken for a question (`1Password`, `7-Zip`). | `[answer-not-app]` |
-| 31 | A very long or deeply nested text stalls the frame. | `[answer-limits]`: 1,000 characters and 64 levels at most. |
+| 31 | A very long or deeply nested text stalls the frame. | `[answer-limits]`: 1,000 characters and 64 levels at most. `[exact-limit]`, `[exact-work]`: a fraction is exact up to 1,024 bits, and 16,384 bits a question are reduced exactly; past either, doubles. |
 | 32 | An accented or Cyrillic name is not found natively, although it is in the browser. | `[fold-in-v8]`: the same table of names in Bun and in our V8. |
 
 Row 21 follows from 4.5 of the phase 3 design: the letters are in the field before JS runs, and the key event is handled after the `input` event in the same dispatch. The check proves it.
