@@ -6,6 +6,8 @@
 #   scx::v8         V8's C++ API with the prebuilt v8_monolith for this platform (D-28, D-29)
 #   scx::freetype   FreeType 2, built from source
 #   scx::harfbuzz   HarfBuzz, built from source as one translation unit (no FreeType glue)
+#   scx::sheenbidi  SheenBidi, the Unicode bidirectional algorithm (UAX #9), built from source
+#   scx::libunibreak  libunibreak, line, word and grapheme breaks (UAX #14, UAX #29), built from source
 #   scx::stb_image_write  stb_image_write.h with its implementation compiled once
 #   scx::yoga       Yoga flexbox layout, built from a modified source: patches/yoga-exact-cache.patch (D-67)
 
@@ -128,6 +130,22 @@ if(MSVC)
   target_compile_options(scx-harfbuzz PRIVATE /bigobj)
 endif()
 add_library(scx::harfbuzz ALIAS scx-harfbuzz)
+
+# SheenBidi: Source/SheenBidi.c includes every other source file when SB_CONFIG_UNITY is set, the build its README gives.
+scx_dependency(sheenbidi)
+add_library(scx-sheenbidi STATIC "${scx_sheenbidi_SOURCE_DIR}/Source/SheenBidi.c")
+target_include_directories(scx-sheenbidi SYSTEM PUBLIC "${scx_sheenbidi_SOURCE_DIR}/Headers" PRIVATE "${scx_sheenbidi_SOURCE_DIR}/Source")
+target_compile_definitions(scx-sheenbidi PRIVATE SB_CONFIG_UNITY)
+add_library(scx::sheenbidi ALIAS scx-sheenbidi)
+
+# libunibreak: the sources of its own makefile (src/Makefile.am). The other .c files of src/ are tables these include.
+scx_dependency(libunibreak)
+set(SCX_UNIBREAK_SOURCES unibreakbase unibreakdef linebreak linebreakdata linebreakdef eastasianwidthdef emojidef graphemebreak wordbreak)
+list(TRANSFORM SCX_UNIBREAK_SOURCES PREPEND "${scx_libunibreak_SOURCE_DIR}/src/")
+list(TRANSFORM SCX_UNIBREAK_SOURCES APPEND ".c")
+add_library(scx-libunibreak STATIC ${SCX_UNIBREAK_SOURCES})
+target_include_directories(scx-libunibreak SYSTEM PUBLIC "${scx_libunibreak_SOURCE_DIR}/src")
+add_library(scx::libunibreak ALIAS scx-libunibreak)
 
 # stb: a generated one-line translation unit holds the implementation.
 scx_dependency(stb)
