@@ -1,6 +1,7 @@
 /**
- * macOS: a window callback that only queues an event must still end the loop's OS wait (engine/platform/README.md, failures 8
- * to 10). `scx-wake-lab` fires each callback without an NSEvent, on a hidden window, so nothing else ends the wait. The checks
+ * A window callback that only queues an event must still end the loop's OS wait (engine/platform/README.md, failures 8 to 10, and
+ * row 12 of services.test.ts for Windows). `scx-wake-lab` fires each callback without an OS event, on a hidden window, so nothing
+ * else ends the wait. The checks
  * count: an event delivered by a wait that ran to its limit was slept on. Output is kept in artifacts/e2e/wake/.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
@@ -16,7 +17,7 @@ type Step = { readonly type: "step"; readonly name: string; readonly when: strin
 
 type Quiet = { readonly type: "quiet"; readonly frames: number; readonly events: number; readonly wakes: number };
 
-describe.skipIf(process.platform !== "darwin")("a window event ends the OS wait", () => {
+describe("a window event ends the OS wait", () => {
   let lines: readonly (Step | Quiet)[] = [];
 
   beforeAll(async () => {
@@ -25,8 +26,8 @@ describe.skipIf(process.platform !== "darwin")("a window event ends the OS wait"
     ensureDirectory(ARTIFACT_DIR);
     writeFileSync(join(ARTIFACT_DIR, "wake.jsonl"), run.stdout);
     expect(run.code, run.stderr).toBe(0);
-    // SAFETY: the lab prints these two shapes (engine/platform-mac/wake-lab/main.mm); each case below asserts the members.
-    lines = run.stdout.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Step | Quiet);
+    // SAFETY: the lab prints these two shapes (engine/platform/wake-lab/lab.h); each case below asserts the members.
+    lines = run.stdout.split(/\r?\n/u).filter((line) => line !== "").map((line) => JSON.parse(line) as Step | Quiet);
   }, TIMEOUT_MS);
 
   const steps = (when: string): readonly Step[] => lines.filter((line): line is Step => line.type === "step" && line.when === when);
@@ -41,7 +42,7 @@ describe.skipIf(process.platform !== "darwin")("a window event ends the OS wait"
     expect(steps("in-wait")).toMatchObject(expected);
   });
 
-  test("[event-before-wait] an event queued between two waits is not slept on", () => {
+  test("[event-before-wait] [queued-event-not-slept-on] an event queued between two waits is not slept on", () => {
     expect(steps("before-wait")).toMatchObject(expected);
   });
 

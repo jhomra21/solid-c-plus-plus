@@ -151,8 +151,6 @@ class CocoaWindow final : public Window {
   void request_close() override;
   std::vector<Event> poll_events() override;
   std::vector<Event> wait_events(std::optional<std::chrono::milliseconds> timeout) override;
-
- protected:
   void wake() override;
 
  private:
@@ -317,20 +315,24 @@ std::vector<Event> CocoaWindow::wait_events(std::optional<std::chrono::milliseco
 }
 
 void CocoaWindow::wake() {
-  // postEvent: may be called from any thread. The event has no target and is dropped by sendEvent.
-  NSEvent* const marker = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                                             location:NSZeroPoint
-                                        modifierFlags:0
-                                            timestamp:0
-                                         windowNumber:0
-                                              context:nil
-                                              subtype:0
-                                                data1:0
-                                                data2:0];
+  // Another thread has no pool of its own, and the event is autoreleased.
+  @autoreleasepool {
+    // postEvent: may be called from any thread. The event has no target and is dropped by
+    // sendEvent.
+    NSEvent* const marker = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                               location:NSZeroPoint
+                                          modifierFlags:0
+                                              timestamp:0
+                                           windowNumber:0
+                                                context:nil
+                                                subtype:0
+                                                  data1:0
+                                                  data2:0];
 
-  // otherEventWithType: is declared nullable; without an event there is nothing to wake with.
-  if (marker == nil) return;
-  [NSApp postEvent:marker atStart:NO];
+    // otherEventWithType: is declared nullable; without an event there is nothing to wake with.
+    if (marker == nil) return;
+    [NSApp postEvent:marker atStart:NO];
+  }
 }
 
 }  // namespace

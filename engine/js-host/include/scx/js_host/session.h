@@ -126,6 +126,9 @@ class Session {
   /** True when JS asked for a frame (requestFrame) or the host entered JS since the last pump. */
   bool frame_wanted() const { return frame_wanted_; }
 
+  /** Whether a turn at `now` has work for JS: event records, a due timer or a requested frame. */
+  bool turn_due(Millis now) const;
+
   /**
    * The start of a window frame: runs pump() only when something wants it, so a frame with no
    * events, due timers or requested work enters JS zero times. Returns false when it skipped.

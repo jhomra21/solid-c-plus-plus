@@ -73,15 +73,9 @@ class JsDriver final : public Driver {
       trace_input(in, routed);
     }
 
-    // A window serves the records in its next frame, one dispatch for all of them; a script or a
-    // headless run has no next frame, so it dispatches now.
-    if (invalidate_) {
-      invalidate_();
-
-      return {};
-    }
-
-    return settle();
+    // A window serves the records later in this turn, one dispatch for all of them; a script or a
+    // headless run has no such turn, so it dispatches now.
+    return turns_ ? Outcome() : settle();
   }
 
   Outcome settle() override {
@@ -121,24 +115,16 @@ class JsDriver final : public Driver {
     if (trace_ != nullptr) trace_->line(json);
   }
 
-  Outcome frame_begin() override {
+  Outcome turn() override {
     dispatch_pending();
     app_->frame(clock_->now());
 
     return {};
   }
 
-  void set_invalidate(const std::function<void()>& invalidate) override {
-    invalidate_ = invalidate;
-    app_->set_frame_requester(invalidate);
-  }
-
-  Outcome deadline_passed() override {
-    // The frame this asks for runs the due timers, in the order of plan section 4.
-    if (invalidate_) invalidate_();
-
-    return {};
-  }
+  bool turn_due() const override { return app_->turn_due(clock_->now()); }
+  void use_turns() override { turns_ = true; }
+  Outcome deadline_passed() override { return {}; }
 
   Outcome call_update() override {
     app_->call(update_);
@@ -251,7 +237,8 @@ class JsDriver final : public Driver {
   TraceWriter* trace_;
   std::string update_;
   std::shared_ptr<ReloadHandoff> handoff_;
-  std::function<void()> invalidate_;
+  /** A window loop calls turn(). */
+  bool turns_ = false;
   text::FontEngine* font_ = nullptr;
   float width_ = 0;
   float height_ = 0;

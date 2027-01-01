@@ -85,7 +85,7 @@ class Window {
   /**
    * Asks the run loop for one frame. Calls before that frame coalesce into one, so a burst of tree
    * changes costs one frame, and a call from inside on_event or on_frame asks for the next one.
-   * Safe from any thread: a timer or worker thread may call it, and the loop wakes.
+   * From any thread, under the same condition as wake().
    */
   void invalidate() {
     invalidated_.store(true);
@@ -112,8 +112,11 @@ class Window {
    */
   virtual std::vector<Event> wait_events(std::optional<std::chrono::milliseconds> timeout) = 0;
 
- protected:
-  /** Makes a wait_events() in progress, or the next one, return. Posts to the OS queue. */
+  /**
+   * Makes a wait_events() in progress, or the next one, return. Posts to the OS queue. Any thread
+   * may call it, but another thread must have stopped calling before request_close() runs, which
+   * clears the handle this reads.
+   */
   virtual void wake() = 0;
 
  private:
