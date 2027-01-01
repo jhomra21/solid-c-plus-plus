@@ -1,9 +1,8 @@
-#include <array>
-#include <charconv>
 #include <cmath>
 #include <span>
 
 #include "operations.h"
+#include "print.h"
 #include "scx/core/alloc_counter.h"
 #include "scx/core/nth.h"
 #include "scx/text/segment.h"
@@ -13,27 +12,6 @@ namespace scx::text_lab {
 namespace {
 
 constexpr float kUnitsPerPixel = 64;
-
-/** The shortest digits that read back as the same number, so two runs compare bit for bit. */
-template <typename Number>
-std::string digits(Number value) {
-  std::array<char, 64> buffer{};
-  const auto end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value).ptr;
-
-  return {buffer.data(), end};
-}
-
-template <typename Items, typename Print>
-std::string list_of(const Items& items, Print print) {
-  std::string out = "[";
-
-  for (const auto& item : items) {
-    if (out.size() > 1) out += ',';
-    out += print(item);
-  }
-
-  return out + "]";
-}
 
 const char* flag(bool value) { return value ? "true" : "false"; }
 
@@ -197,6 +175,8 @@ std::string Lab::run(const Operation& operation) {
   if (operation.op == "paint") return paint(operation);
 
   if (operation.op == "segment") return segments(operation.text);
+
+  if (operation.op == "inside") return inside(operation);
 
   if (operation.op == "steps") return steps(operation.text);
 

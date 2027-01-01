@@ -49,6 +49,7 @@
       "url": "https://github.com/Tehreer/SheenBidi/archive/refs/tags/v3.1.0.tar.gz",
       "sha256": "623545ee563622f60e87a8bdb9c4ae708d979416dcaad10d497ac06c5cd5dac1",
       "provides": ["Headers/SheenBidi/SheenBidi.h", "Source/SheenBidi.c", "LICENSE", "NOTICE"],
+      "patch": "third_party/patches/sheenbidi-l1-reset.patch",
       "note": "Tag v3.1.0, commit ad1e91b4fc0f70480bd817931c05699837b1b7fb. Apache-2.0 with a NOTICE, which engine/text/README.md repeats. The project publishes no release archive, so this is GitHub's archive of the tag. It holds one symbolic link (CLAUDE.md), which CMake skips with a warning where links are not allowed."
     },
     "libunibreak": {
@@ -95,6 +96,48 @@
       "url": "https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt",
       "sha256": "80d00f8e616a0ef27fd6b8de3b758c06383b5d917e2977709578e68baf733bf1",
       "note": "Emoji data for UTS #51, Unicode License v3. Read by tools/unicode/gen-emoji.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_bidi_test": {
+      "version": "18.0.0",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/BidiTest.txt",
+      "sha256": "9af2f882a4ab50912e388f069a673b94eacd82fa6d07d20a3ff7f3c759e905aa",
+      "note": "Conformance data for UAX #9, Unicode License v3. Read by tools/unicode and tools/e2e/text-conformance.test.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_bidi_character_test": {
+      "version": "18.0.0",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/BidiCharacterTest.txt",
+      "sha256": "045b24d2c8ab066951bd32fe8c6b4de34647f72b5b1c7df0265f24ab53573e01",
+      "note": "Conformance data for UAX #9, Unicode License v3. Read by tools/unicode and tools/e2e/text-conformance.test.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_bidi_brackets": {
+      "version": "18.0.0",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/BidiBrackets.txt",
+      "sha256": "4b3b62e4a14b84ee752808c810c602534921c09a4a1bf78cfbee566d66c125b3",
+      "note": "Bracket pairs for UAX #9, Unicode License v3. Read by tools/unicode and tools/e2e/text-conformance.test.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_bidi_class": {
+      "version": "18.0.0",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedBidiClass.txt",
+      "sha256": "d9e23222522551348ea1ccfbb4f62efbf98982afb95840f8959c08ed992c5607",
+      "note": "Bidi_Class for UAX #9, Unicode License v3. Read by tools/unicode and tools/e2e/text-conformance.test.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_line_break_test": {
+      "version": "17.0.0",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/LineBreakTest.txt",
+      "sha256": "e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752",
+      "note": "Conformance data for UAX #14, of libunibreak's Unicode version, Unicode License v3. Read by tools/unicode and tools/e2e/text-conformance.test.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_grapheme_break_test": {
+      "version": "17.0.0",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt",
+      "sha256": "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec",
+      "note": "Conformance data for UAX #29, of libunibreak's Unicode version, Unicode License v3. Read by tools/unicode and tools/e2e/text-conformance.test.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_word_break_test": {
+      "version": "17.0.0",
+      "url": "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/WordBreakTest.txt",
+      "sha256": "1de23a75f37904abc7d206239ee8d34f8fdf0fb4ab32a7174dfbabbde25419b2",
+      "note": "Conformance data for UAX #29, of libunibreak's Unicode version, Unicode License v3. Read by tools/unicode and tools/e2e/text-conformance.test.ts only; nothing of it is downloaded by a build."
     },
     "tzdata": {
       "version": "2026.6",

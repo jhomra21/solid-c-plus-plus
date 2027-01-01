@@ -106,7 +106,7 @@ jobs:
       - name: Text layout (WebAssembly)
         env:
           SCX_TEXT_TARGET: wasm
-        run: bun test tools/e2e/text-layout.test.ts
+        run: bun test tools/e2e/text-layout.test.ts tools/e2e/text-caret.test.ts tools/e2e/text-conformance.test.ts
 
       - name: Fuzz wall time
         run: cat artifacts/e2e/fuzz/wall-time-wasm.json

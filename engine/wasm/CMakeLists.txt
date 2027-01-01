@@ -60,8 +60,9 @@ target_link_options(scx-ops-fuzz PRIVATE
 # in tools/e2e/text-layout.test.ts.
 include(${CMAKE_SOURCE_DIR}/engine/text-lab-cli/sources.cmake)
 add_executable(scx-text-lab-cli ${SCX_TEXT_LAB_SOURCES})
-target_include_directories(scx-text-lab-cli PRIVATE ${CMAKE_SOURCE_DIR}/engine/text-lab-cli ${CMAKE_SOURCE_DIR}/engine/scx/src)
-target_link_libraries(scx-text-lab-cli PRIVATE scx::core scx::text scx::script)
+target_include_directories(scx-text-lab-cli PRIVATE
+  ${CMAKE_SOURCE_DIR}/engine/text-lab-cli ${CMAKE_SOURCE_DIR}/engine/scx/src ${CMAKE_SOURCE_DIR}/engine/text/src)
+target_link_libraries(scx-text-lab-cli PRIVATE scx::core scx::text scx::script scx::freetype scx::harfbuzz scx::sheenbidi)
 scx_target_defaults(scx-text-lab-cli)
 set_target_properties(scx-text-lab-cli PROPERTIES SUFFIX ".js")
 target_link_options(scx-text-lab-cli PRIVATE

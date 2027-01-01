@@ -83,7 +83,14 @@ Every one is pinned with its SHA-256 in `deps.lock.json` and built by `third_par
 | libunibreak | 8.0.1 | line breaks (UAX #14), grapheme and word breaks (UAX #29) | zlib | 17.0.0 | `src/linebreakdata.c` and `src/graphemebreakdata.c`, headers |
 | FreeType | 2.15.0 | glyph bitmaps | FTL | none | |
 
+SheenBidi is built with one fix that its next release will have (`third_party/patches/sheenbidi-l1-reset.patch`).
+
 libunibreak is one Unicode version behind the others. They can disagree about characters added in Unicode 18.0 only: such a character breaks lines as an unknown one until libunibreak is updated.
+
+`tools/e2e/text-conformance.test.ts` holds the engine to the Unicode conformance files (pinned in `deps.lock.json`). Levels and order (861,948 cases), grapheme clusters (766) and words (1,944) are equal in every case. Line breaks are equal in 17,819 of 19,338. The others have one of two reasons, which the test checks for each of them:
+
+- 1,377 cases let a line end inside a grapheme cluster, such as between a space and a combining mark. The engine never does.
+- 142 cases are about small kana and the long vowel mark. The engine lets a line start with one, which is `line-break: normal` in CSS; the file is for `strict`.
 
 `src/emoji_data.inc` holds the code points with Emoji_Presentation, from Unicode 18.0.0's `emoji-data.txt` (UTS #51, pinned as `unicode_emoji_data`). `bun run text:generate` writes it, and `bun run text:check` fails when it is not what the pinned file gives.
 

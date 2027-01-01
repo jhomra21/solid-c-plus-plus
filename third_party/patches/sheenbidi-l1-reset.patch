@@ -1,0 +1,24 @@
+SheenBidi 3.1.0, with the fix of upstream commit 180f3b8bf52c1be25d280578ab0b6174d1790ade (issue 63), which no release has
+yet: rule L1 gave white space and isolate controls that text follows the paragraph's level, when a tab and a removed
+control came before them. In UTF-8 the bytes after the first of each character count as removed, so it took only a tab
+and such a character of two bytes or more. BidiTest.txt has 734 cases of it ([bidi-conformance]).
+SheenBidi is Copyright (C) 2014-2026 Muhammad Tayyab Akram, under the Apache License 2.0, and so are the lines quoted below.
+Drop this patch with the first release that has the commit: "Carrying a patch" in tools/build/README.md.
+diff --git a/Source/API/SBLine.c b/Source/API/SBLine.c
+index 4d0e659..26e0a91 100644
+--- a/Source/API/SBLine.c
++++ b/Source/API/SBLine.c
+@@ -171,10 +171,11 @@ static void ResetLevels(LineContextRef context, SBLevel baseLevel, SBUInteger ch
+         case SBBidiTypePDI:
+             if (reset) {
+                 SetNewLevel(levels + index, length + 1, baseLevel);
+-                length = 0;
+-
+                 context->runCount += 1;
+             }
++
++            /* Modified for scx: upstream commit 180f3b8, after 3.1.0. */
++            length = 0;
+             break;
+ 
+         default:

@@ -40,6 +40,9 @@ using Operations = std::vector<Operation>;
 
 std::expected<Operations, std::string> parse_operations(std::string_view json);
 
+/** The levels and breaks of a paragraph, as one line of JSON (inside.cc). */
+std::string inside(const Operation& operation);
+
 /** Runs operations on one engine. */
 class Lab {
  public:
