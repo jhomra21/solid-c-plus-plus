@@ -24,6 +24,8 @@ const LISTS: readonly (readonly [string, readonly string[]])[] = [
   [join("tools", "e2e", "events.test.ts"), ["events.test.ts", "wasm.test.ts"]],
   // Phase 2 M6: the header of dev.test.ts (22 rows). Cases that cannot run everywhere are test.skipIf(...)(...).
   [join("tools", "e2e", "dev.test.ts"), ["dev.test.ts"]],
+  // Phase 3 M0: the cases that need no engine are in schema.test.ts, the rest in text-input.test.ts.
+  [join("tools", "e2e", "schema.test.ts"), ["schema.test.ts", "text-input.test.ts"]],
 ];
 
 /** The names in brackets inside the comment lines of a source file. */

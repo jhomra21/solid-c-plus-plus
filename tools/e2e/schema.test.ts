@@ -35,10 +35,15 @@
  *     disagree, or a string or usage id is not the one its source gives. [keys-table]
  * 10. An element prop is accepted by the Style type, or inside `style` at run time.
  *     [style-has-only-style-props]
+ * 11. A new prop, which the node keeps apart from the first 64, is lost: by the tree dump, by the tree hash,
+ *     by a second write, by unset or by the rollback of a refused batch. [new-props-stored]
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { KEY_CODES, NAMED_KEY_BASE, NAMED_KEYS } from "../../schema/generated/keys.ts";
+import { Command, ElementType, ENUMS, EventBit, HEADER_WORDS, Opcode, Prop, PROTOCOL_VERSION } from "../../schema/generated/schema.ts";
 
 const WORK = join("artifacts", "e2e", "schema");
 const CPP = join("engine", "tree", "include", "scx", "tree", "schema.h");
@@ -140,6 +145,123 @@ describe("schema:check", () => {
     expect(run.out.length).toBeGreaterThan(0);
     expect(existsSync(join(root, CPP))).toBe(false);
   }, TIMEOUT_MS);
+});
+
+type Ids = Readonly<Record<string, number>>;
+
+type Frozen = {
+  readonly protocolVersion: number;
+  readonly headerWords: number;
+  readonly elementTypes: Ids;
+  readonly props: Ids;
+  readonly opcodes: Ids;
+  readonly eventBits: Ids;
+  readonly commands: Ids;
+  readonly enums: Readonly<Record<string, readonly string[]>>;
+};
+
+/** Every id of commit c6b33e3, the last one before Phase 3. */
+function phase2(): Frozen {
+  // SAFETY: the fixture is this test's own, written from c6b33e3's generated module.
+  return JSON.parse(readFileSync(join("tools", "e2e", "fixtures", "schema", "phase2-ids.json"), "utf8")) as Frozen;
+}
+
+describe("Phase 3 schema additions", () => {
+  test("[schema-ids-unique] new prop ids count up from 64, and nothing of Phase 2 moved", () => {
+    const old = phase2();
+    const now = { elementTypes: ElementType, props: Prop, opcodes: Opcode, eventBits: EventBit, commands: Command };
+
+    for (const name of ["elementTypes", "props", "opcodes", "eventBits", "commands"] as const) expect(now[name]).toMatchObject(old[name]);
+
+    for (const [name, values] of Object.entries(old.enums)) {
+      expect(Object.entries(ENUMS).find(([entry]) => entry === name)?.[1].slice(0, values.length), name).toEqual<readonly string[]>(values);
+    }
+
+    expect(PROTOCOL_VERSION).toBe(old.protocolVersion);
+    expect(HEADER_WORDS).toBe(old.headerWords);
+    expect(readFileSync(join("engine", "tree", "include", "scx", "tree", "event_buffer.h"), "utf8")).toContain("kEventBufferVersion = 1;");
+
+    const added = Object.entries(Prop).filter(([name]) => !(name in old.props)).map(([, id]): number => id);
+
+    expect(added.toSorted((a, b) => a - b)).toEqual(Array.from({ length: added.length }, (_unused, at) => 64 + at));
+    expect(new Set(Object.values(Prop)).size).toBe(Object.values(Prop).length);
+    expect(new Set(Object.values(ElementType)).size).toBe(Object.values(ElementType).length);
+    expect(new Set(Object.values(EventBit)).size).toBe(Object.values(EventBit).length);
+  });
+
+  test("[schema-ids-unique] the generator refuses a new prop that takes an id already used", async () => {
+    const root = await workTree("reused-id");
+
+    editProps(root, (text) => text.replace('"id": 65,', '"id": 64,'));
+    const run = await generate(root);
+
+    expect(run.code).not.toBe(0);
+    expect(run.out).toContain("64");
+  }, TIMEOUT_MS);
+
+  test("[prop-wrong-type] the generator refuses a prop on an element type that does not exist", async () => {
+    const root = await workTree("unknown-on");
+
+    editProps(root, (text) => text.replace('"on": ["view"]', '"on": ["window"]'));
+    const run = await generate(root);
+
+    expect(run.code).not.toBe(0);
+    expect(run.out).toContain("unknown element type window");
+  }, TIMEOUT_MS);
+});
+
+const KEY_EDITS: readonly (readonly [string, string, string, string])[] = [
+  ["a duplicate usage id", '"usage": 5,', '"usage": 4,', "duplicate usage id"],
+  ["a duplicate key string", '"key": "Tab"', '"key": "Enter"', "duplicate key string"],
+  ["a duplicate named key id", '"id": 2, "key": "Tab"', '"id": 1, "key": "Tab"', "duplicate named key id"],
+  ["a duplicate code string", '"code": "KeyB"', '"code": "KeyA"', "duplicate code string"],
+  ["an unknown field", '"key": "Tab"', '"key": "Tab", "alias": "x"', "has the fields"],
+];
+
+describe("key tables", () => {
+  for (const [what, from, to, message] of KEY_EDITS) {
+    test(`[keys-table] the generator refuses ${what}`, async () => {
+      const root = await workTree("keys-" + what.replaceAll(" ", "-"));
+      const path = join(root, "schema", "keys.json");
+      const text = readFileSync(path, "utf8");
+
+      expect(text).toContain(from);
+      writeFileSync(path, text.replace(from, to));
+      const run = await generate(root);
+
+      expect(run.code).not.toBe(0);
+      expect(run.out).toContain(message);
+    }, TIMEOUT_MS);
+  }
+
+  test("[keys-table] the C++ and TypeScript tables hold the same entries", () => {
+    const header = readFileSync(join("engine", "core", "include", "scx", "core", "keys.h"), "utf8");
+    const values = new Map([...header.matchAll(/\b(k\w+) = kNamedKeyBase \+ (\d+),/gu)].map((match) => [match[1], NAMED_KEY_BASE + Number(match[2])]));
+    const named = [...header.matchAll(/\.value = NamedKey::(k\w+),\s*\.key = "(\w+)"/gu)].map((match) => [values.get(match[1]), match[2]]);
+    const codes = [...header.matchAll(/\.usage = (0x[0-9A-F]+),\s*\.code = "(\w+)"/gu)].map((match) => [Number(match[1]), match[2]]);
+
+    expect(header).toContain("kNamedKeyBase = 0x110000;");
+    expect(named).toEqual(NAMED_KEYS.map((entry) => [...entry]));
+    expect(codes).toEqual(KEY_CODES.map((entry) => [...entry]));
+  });
+
+  test("[keys-table] usage ids and DOM strings are the ones USB HID and UI Events give", () => {
+    const codes = new Map(KEY_CODES);
+
+    const expected: readonly (readonly [number, string])[] = [
+      [0x04, "KeyA"], [0x1d, "KeyZ"], [0x1e, "Digit1"], [0x27, "Digit0"], [0x28, "Enter"], [0x29, "Escape"],
+      [0x4f, "ArrowRight"], [0x50, "ArrowLeft"], [0x51, "ArrowDown"], [0x52, "ArrowUp"], [0x58, "NumpadEnter"],
+      [0x64, "IntlBackslash"], [0xe1, "ShiftLeft"], [0xe5, "ShiftRight"],
+    ];
+
+    for (const [usage, code] of expected) expect(codes.get(usage), code).toBe(code);
+
+    const keys = NAMED_KEYS.map(([, key]) => key);
+
+    expect(keys).toEqual(expect.arrayContaining(["Enter", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Shift"]));
+
+    for (const [value] of NAMED_KEYS) expect(value).toBeGreaterThan(0x10ffff);
+  });
 });
 
 afterAll(() => {
