@@ -98,11 +98,24 @@ const stretched = gen
     nodes: spec.nodes.map((node) => (node.parent < 0 || node.kind !== "View" ? node : { ...node, style: [...node.style, { key: "scaleX", value: scaleX }, { key: "scaleY", value: scaleY }] })),
   }));
 
+/** A rounded clip wholly inside another of a different radius, which the shared generators seldom draw. */
+const nested = gen
+  .record({ outer: gen.constantFrom(8, 16, 24), inner: gen.constantFrom(0, 4, 12), left: gen.int({ min: 0, max: 80 }), top: gen.int({ min: 0, max: 60 }) })
+  .map(({ outer, inner, left, top }): AppSpec => ({
+    nodes: [
+      { parent: -1, kind: "View", style: [{ key: "fill", value: "#101418" }] },
+      { parent: 0, kind: "View", style: [{ key: "width", value: 160 }, { key: "height", value: 120 }, { key: "fill", value: "#c0a020" }, { key: "clip", value: true }, { key: "radius", value: outer }] },
+      { parent: 1, kind: "View", style: [{ key: "positionType", value: "absolute" }, { key: "left", value: left }, { key: "top", value: top }, { key: "width", value: 60 }, { key: "height", value: 40 }, { key: "fill", value: "#3050d0" }, { key: "clip", value: true }, { key: "radius", value: inner }] },
+      { parent: 2, kind: "View", style: [{ key: "width", value: 30 }, { key: "height", value: 30 }, { key: "fill", value: "#d03030" }] },
+    ],
+  }));
+
 const apps = gen.frequency<AppSpec>([
   [1, editedAppGen(SCHEMA_TABLES).map(visible)],
   [1, paintAppGen()],
   [3, lookAppGen()],
   [2, stretched],
+  [1, nested],
 ]);
 
 /** A machine with no native build compares nothing; only Linux may have none. */

@@ -433,7 +433,7 @@ Each was answered before `paint.cc` was read. The third column names the documen
 
 ### The rule
 
-`tools/tear/props/tree.prop.test.ts` runs the comparison on the generated apps of the reference rule, at scales 1, 1.5 and 2, and on fixed apps at all three: those of row R110 and one for each row of the difference table below. It adds look apps whose boxes are mirrored and stretched, which the shared generators do not make. It needs the native build and a GPU adapter, because the scene file comes from a `snap`. A failure keeps `tree.json` and `scene.bin` under `artifacts/tear/tree/`, and `bun tools/ref/tree-check.ts <tree.json> <scene.bin>` judges them again with no app and no GPU.
+`tools/tear/props/tree.prop.test.ts` runs the comparison on the generated apps of the reference rule, at scales 1, 1.5 and 2, and on fixed apps at all three: those of row R110 and one for each row of the difference table below. It adds two kinds of app that the shared generators do not make, or seldom: look apps whose boxes are mirrored and stretched, and a rounded clip inside another. It needs the native build and a GPU adapter, because the scene file comes from a `snap`. A failure keeps `tree.json` and `scene.bin` under `artifacts/tear/tree/`, and `bun tools/ref/tree-check.ts <tree.json> <scene.bin>` judges them again with no app and no GPU.
 
 It has not run against the engine.
 
@@ -444,7 +444,7 @@ It has four planted bugs in `paint.cc`, in debug and asan builds only; `tools/te
 | `paint-border-unscaled` | A border's width stays in points on a scaled device. | Both pictures of a comparison have the same thin border; no rule states a width. |
 | `paint-gradient-unmirrored` | A mirrored box keeps the gradient's direction. | As above; no rule compares a box with its mirror image. |
 | `paint-shadow-axis-swapped` | `shadow_x` and `shadow_y` change places, in drawing and in the reach culling uses. | Culling and drawing agree, so culled, retained and full pictures are equal. |
-| `paint-clip-radius-of-above` | A clip takes the radius of the clip above it. | The clip's rectangle is right, so nothing shows outside a clip box; only its corners differ. |
+| `paint-clip-radius-of-above` | A nested clip takes the radius of the clip above it. | The clip's rectangle is right, so nothing shows outside a clip box; only its corners differ. |
 
 ### Where the model and `paint.cc` differ
 
