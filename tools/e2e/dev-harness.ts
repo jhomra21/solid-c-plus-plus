@@ -132,6 +132,8 @@ export function freshDirectory(target: Target, name: string): string {
 }
 
 type Extra = {
+  /** Another host than scx-app. */
+  readonly program?: string;
   readonly args?: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
   readonly title?: string;
@@ -249,8 +251,8 @@ abstract class Run {
   abstract stop(): Promise<void>;
 }
 
-function hostPath(target: Target): string {
-  return binary("scx-app", target.backend);
+function hostPath(target: Target, extra: Extra): string {
+  return binary(extra.program ?? "scx-app", target.backend);
 }
 
 function environment(extra: Extra) {
@@ -272,7 +274,7 @@ export class HostRun extends Run {
     mkdirSync(join(run.directory, "bundle"), { recursive: true });
     await run.sink.write(new TextEncoder().encode(script));
 
-    const child = Bun.spawn([hostPath(target), "--bundle", run.sink.path, "--dev", "--dev-parent", String(process.pid), ...run.hostArguments(extra)], { stdout: "pipe", stderr: "pipe", env: environment(extra) });
+    const child = Bun.spawn([hostPath(target, extra), "--bundle", run.sink.path, "--dev", "--dev-parent", String(process.pid), ...run.hostArguments(extra)], { stdout: "pipe", stderr: "pipe", env: environment(extra) });
 
     run.adopt(child.pid);
     run.listen(child);
@@ -311,7 +313,7 @@ export class CliRun extends Run {
   }
 
   private async launch(target: Target, extra: Extra): Promise<void> {
-    const command = [process.execPath, CLI, "dev", this.entry, "--host", hostPath(target), "--dir", join(this.directory, "bundle"), "--", ...this.hostArguments(extra)];
+    const command = [process.execPath, CLI, "dev", this.entry, "--host", hostPath(target, extra), "--dir", join(this.directory, "bundle"), "--", ...this.hostArguments(extra)];
     const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", env: environment(extra) });
 
     this.listen(child);
@@ -447,26 +449,46 @@ export async function readVmmap(pid: number): Promise<VmmapReading> {
 const windows = process.platform === "win32" ? dlopen("user32.dll", {
   FindWindowW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.u64 },
   PostMessageW: { args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i32 },
+  ShowWindowAsync: { args: [FFIType.u64, FFIType.i32], returns: FFIType.i32 },
+  IsWindowVisible: { args: [FFIType.u64], returns: FFIType.i32 },
   SetThreadDpiAwarenessContext: { args: [FFIType.i64], returns: FFIType.i64 },
 }) : undefined;
 
+const WM_CLOSE = 0x0010;
+const SW_HIDE = 0;
 const WM_LBUTTONDOWN = 0x0201;
 const WM_LBUTTONUP = 0x0202;
 
 /** Whether this machine can post a press to a window (Windows only; macOS has no harness here, as in pointer-window.test.ts). */
 export const CAN_POINT = windows !== undefined;
 
-/** Posts a left button press or release at a pixel of the client area of the window with this title. */
-export async function post(title: string, kind: "down" | "up", x: number, y: number): Promise<void> {
-  windows?.symbols.SetThreadDpiAwarenessContext(-4n);
+async function windowTitled(title: string): Promise<bigint> {
   const text = Buffer.from(`${title}\0`, "utf16le");
 
-  const window = await until(`the window ${title}`, () => {
+  return until(`the window ${title}`, () => {
     const found = windows?.symbols.FindWindowW(null, ptr(text)) ?? 0n;
 
     return found === 0n ? undefined : found;
   });
+}
 
+/** What the close button of the window with this title does (Windows only, as CAN_POINT says). */
+export async function closeWindow(title: string): Promise<void> {
+  windows?.symbols.PostMessageW(await windowTitled(title), WM_CLOSE, 0n, 0n);
+}
+
+/** Hides the window with this title and waits until it is (Windows only, as CAN_POINT says). */
+export async function hideWindow(title: string): Promise<void> {
+  const window = await windowTitled(title);
+
+  windows?.symbols.ShowWindowAsync(window, SW_HIDE);
+  await until("the window to hide", () => (windows?.symbols.IsWindowVisible(window) === 0 ? true : undefined));
+}
+
+/** Posts a left button press or release at a pixel of the client area of the window with this title. */
+export async function post(title: string, kind: "down" | "up", x: number, y: number): Promise<void> {
+  windows?.symbols.SetThreadDpiAwarenessContext(-4n);
+  const window = await windowTitled(title);
   const message = kind === "down" ? WM_LBUTTONDOWN : WM_LBUTTONUP;
 
   windows?.symbols.PostMessageW(window, message, kind === "down" ? 1n : 0n, BigInt(x | (y << 16)));
