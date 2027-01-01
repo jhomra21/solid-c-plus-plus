@@ -962,10 +962,10 @@ Generators (`tools/tear/gen/`): the text classes grow to cover every script of t
 | `wrap-fits` | No line is wider than the wrap width, unless it holds a single cluster. | `wrap-off-by-one-cluster`, `fixed-measure-on-wrap` |
 | `wrap-covers` | The lines' byte ranges cover the laid-out text exactly once, in order. | `line-drops-trailing-cluster` |
 | `width-monotone` | A wider box never gives more lines. | `line-cache-ignores-width` |
-| `relayout-equals-fresh` | Re-breaking a cached shape at a new width equals a fresh layout, bit for bit. | `rebreak-keeps-old-align` |
+| `relayout-equals-fresh` | Re-breaking a cached shape at a new width equals a fresh layout, bit for bit. | `rebreak-keeps-old-align`, `ref-keeps-old-style` |
 | `measure-is-pure` | The same text, style, width and mode give the same size in any call order. | `measure-reads-last-width` |
 | `mandatory-breaks-hold` | Every hard break starts a new line. | `linebreak-ignores-mandatory` |
-| `bidi-levels-match-reference` | Visual order equals the order from the UAX #9 conformance data (`BidiCharacterTest.txt`, pinned) for generated cases drawn from it. | `bidi-skips-l2` |
+| `bidi-levels-match-reference` | Visual order equals the order from the UAX #9 conformance data (`BidiCharacterTest.txt`, pinned) for generated cases drawn from it. | `bidi-skips-l2`, `bidi-orders-paragraph` |
 | `layout-identical-across-hosts` | The layout dump hash of each corpus string equals the committed hash, on Windows, macOS and WASM. | `wasm-advance-rounds-down` |
 | `caret-on-boundary` | Every caret the engine returns is a grapheme boundary. | `caret-mid-cluster` |
 | `hit-roundtrip` | Hit-testing the centre of a caret's rect returns that caret. | `hit-ignores-rtl` |

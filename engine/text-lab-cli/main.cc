@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "operations.h"
+#include "scx/core/planted.h"
 #include "scx/text/font_engine.h"
 
 namespace {
@@ -115,6 +116,10 @@ int fail(const std::string& message, int code) {
 }
 
 int run(std::span<const char* const> arguments) {
+  if (const auto planted = scx::planted::check_environment(); !planted) {
+    return fail(planted.error(), kUsageError);
+  }
+
   const auto options = parse(arguments);
 
   if (!options) return fail(options.error(), kUsageError);
