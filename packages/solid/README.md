@@ -25,7 +25,19 @@ All pins are exact in `package.json` and `bun.lock`.
 - `src/shorthand.ts`: expands a style where it is written (D-61 Q4), the TS twin of the C++ builder's generated methods: keys apply in the order they are written, the last write of a prop wins, a write removes the earlier props of its group, a flag that is false or an undefined value sets nothing, and a wrong argument throws a `TypeError` naming the shorthand. `renderer.ts` diffs the expanded props, so a shorthand that goes away unsets what only it set. The decoder sees props only.
 - `src/utf8.ts`: a UTF-8 encoder, because bare V8 has no `TextEncoder`.
 
-- `src/service.ts`: `service<T>(name, methods)`, the client of a C++ service (`engine/services`, D-74). A call gives a promise with `cancel()`; it fails with a `ServiceError`, whose `code` is the service's own or one of the engine's: `unsupported` (a browser), `unavailable`, `unknown_service`, `unknown_method`, `busy` (an earlier call is over its time and still holds the service thread), `too_many_calls` (1,024 wait), `arguments_too_large` and `answer_too_large` (1 MiB), `answers_full` (16 MiB wait), `bad_arguments`, `bad_answer`, `timeout`, `cancelled`, `closing`, `broken` (the engine refused a batch), `internal` (the method threw) and `no_fixture` (a headless run). A cancelled call fails like any other, so catch it, or return its promise from a memo: Solid ignores the promise of a run that was replaced. In a memo also write `onCleanup(() => call.cancel())`, so the service thread is free for the next one.
+- `src/service.ts`: `service<T>(name, methods)`, the client of a C++ service (`engine/services`, D-74). A call gives a promise with `cancel()`; it fails with a `ServiceError`, whose `code` is the service's own or one of the engine's: `unsupported` (a browser), `unavailable`, `unknown_service`, `unknown_method`, `busy` (an earlier call is over its time and still holds the service thread), `too_many_calls` (1,024 wait), `arguments_too_large` and `answer_too_large` (1 MiB), `answers_full` (16 MiB wait), `bad_arguments`, `bad_answer`, `timeout`, `cancelled`, `closing`, `broken` (the engine refused a batch), `internal` (the method threw) and `no_fixture` (a headless run). A cancelled call fails with `cancelled`, and nobody catching it is an error like any other failure. In a memo that is taken care of: Solid ignores the promise of a run that was replaced or disposed, so cancel there, and the service thread is free for the next call:
+
+  ```tsx
+  const found = createMemo(() => {
+    const call = files.search(text());
+
+    onCleanup(() => call.cancel());
+
+    return call;
+  });
+  ```
+
+  Outside a memo, catch it yourself.
 - `src/events.ts`: the table of `onPress` handlers by node id and the one `dispatch` function the host calls per frame with the event buffer; a record for a dead node is dropped. `src/hit-test.ts`: `hitTest(x, y)`. Reads (`measure`, `hitTest`) commit pending writes first.
 - `props.ts` checks kind and range from the generated schema and throws at the app's call site (D-61 Q5).
 
