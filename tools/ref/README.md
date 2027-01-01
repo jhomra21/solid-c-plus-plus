@@ -384,7 +384,7 @@ Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-
 | R94 | A share is counted from the app's spec, so a gradient that is clipped away or off the window counts as compared. [drawn-shares] | Shares are counted from the instances of the scene that own at least one pixel of the reference's picture. | R4 |
 | R95 | The model is a copy of paint, or is bent to agree with it, and repeats its mistake. [model-apart] | The model is written from the schema, the decisions, the design and CSS, and committed before `paint.cc` is opened. The independence test covers its files with no new exemption. Every expected number in its cases is worked out by hand. A difference found in the engine is reported with its line; the model changes only on a decision. | R5 |
 | R96 | The tree dump and the scene file show different states (an edit or a timer between them, another scale). [tree-frame] | One child writes both after the last edit with no step between them. The header's viewport and scale must be the ones asked for. | R5 |
-| R97 | A paired number is compared loosely, so a small fault passes; or 32-bit floats cannot hold 1e-3 for a very large value and an honest engine fails. [tolerance] | 1e-3 device pixel, raised only to two float32 spacings of the largest term of that number when those are larger (above 4,096 pixels). 2e-3 off at 100 pixels fails; 5e-4 passes. | R5 |
+| R97 | A paired number is compared loosely, so a small fault passes; or 32-bit floats cannot hold 1e-3 for a very large value and an honest engine fails. [tolerance] | 1e-3 device pixel, never widened: the model computes in 32-bit floats, in the order transform.h documents. 2e-3 off at 100 pixels fails; 5e-4 passes. An honest engine that still fails on a very large box is a question for the owner. | R5 |
 | R98 | A NaN in an instance compares as neither above nor below the tolerance and passes. [nan-fails] | A value passes only when its difference is at most the tolerance. A NaN rectangle fails. | R5 |
 | R99 | An instance that pairs with no node is skipped. [unpaired] | Every instance must be paired; the first that cannot be is a failure that says what it is and what was expected there. | R5 |
 | R100 | A missing instance passes because its place is treated as one that may stay empty. [missing] | Only an instance that cannot change a pixel may be absent. A missing box, shadow or text each fails. | R5 |
@@ -406,6 +406,30 @@ Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-
 | R116 | The first line of a failure holds a node id, a time or a path that changes, so a token never fails "the same way". [stable-line-tree] | The first line holds the rule, the node's place in the tree, the field and both values. | R5 |
 | R117 | A failure can only be seen again by building the app. [replay-tree] | The tree dump and the scene file are kept, and one command compares them with no app and no GPU. | R5 |
 | R118 | A paint plant does not reach this rule, or another rule already catches it, and the new rule proves nothing. [plants-tree] | Each of the four plants must fail this rule and pass every existing rule, each recorded. | R5 |
+
+## The instances against the tree (R5)
+
+The pixel comparison takes the instances as given, so a wrong number that paint puts into one is invisible to it. `expectedItems` (`tree-model.ts`, with `tree-geometry.ts` and `tree-dump.ts`) computes from the tree dump and the device scale what the instances must be, and `matchScene` (`tree-match.ts`) pairs them with the scene file, in draw order, within 1e-3 device pixel. The model is written from `schema/`, `docs/decisions.md`, the engine's READMEs, `transform.h`, the design and CSS, not from the painting code.
+
+A dump holds the layout rect of each element (relative to its parent, logical points), every set prop and the text. It holds no device scale (the scene's header has it), no font metrics and no live slot binding. So glyphs are not placed: they must be on whole pixels, as large as their texels, mirrored as their node is, in their node's color, opacity and clip, and inside its reach.
+
+### What the specifications left open
+
+Each was answered before `paint.cc` was read.
+
+| # | Question | The model's answer, and why |
+| --- | --- | --- |
+| Q1 | Is an instance emitted that cannot change a pixel (nothing with alpha, outside the clip or the window)? | Either. Nothing says, and the picture is the same. When present its numbers are checked. |
+| Q2 | Are radii fitted in the node's own points or in the scaled box? This differs under an uneven scale. | In its own points, then scaled by the smaller factor, as CSS transforms leave used radii alone. The border width is cut to half the side in the scaled box; both give the same under an even scale. |
+| Q3 | What does `fill_level` shrink: the fill only, or the box instance? | The box instance, with its border and gradient, and the radii fitted to the shrunk box. One instance draws fill and border. The shadow and the clip keep the whole box. |
+| Q4 | How do a shadow's radii grow with its spread? | As CSS: a sharp corner stays sharp, a radius below the spread grows by less. The prop docs call the blur CSS's. Then the four are fitted to the shadow's box. |
+| Q5 | Which way does a gradient's line go under a scale? | As the painted picture would: a negative factor mirrors it (tree README), and an uneven factor turns it as a CSS transform does (the direction divided by each factor, then normalized). |
+| Q6 | What clip radius has an intersection whose edges come from both clips? | The larger. The tree README names the clip that supplies the edges. |
+| Q7 | Is the clip radius cut to half the clip box in the instance? | No. The tree README says the shader does it. |
+| Q8 | What is the fill of a box with `gradient_to` and no `fill`, or with neither? | 0, 0, 0, 0. |
+| Q9 | Is there a border without `border_color`, or without `border_width`? | Width 0. The prop docs need both. The color field is then not checked. |
+| Q10 | Where is a text's reach, and how many glyphs has it? | The node's box and a line as long as two em for each character, plus one em around, through the transform. At most one glyph for each ASCII character that is not a space; other scripts have no upper limit. At least one when the text starts with a letter or digit, its color has alpha, its size is 8 device pixels or more and its box holds it and is wholly in view. |
+| Q11 | Do an opacity, a border or a shadow need a threshold? | No. Opacity 0 and a scale of 0 hide the subtree; a shadow needs an alpha above 0 and a grown box with a size (gpu README, rows 4 and 7). |
 
 ## The tear rule (R4)
 
