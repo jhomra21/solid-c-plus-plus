@@ -301,7 +301,7 @@ Written before the code (D-18). This part of T5 deletes nothing: it proves which
 | `bun run test:props` | `bun test tools/tear/props`: every rule, 100 cases each, seed 1 |
 | `bun run test:props:pictures`, `test:props:trees` | The same in two halves, for CI: the files that read pictures (`pixels`, `metamorphic`), and every other file |
 | `bun run test:tear:plant` | Each plant: the rule fails with its own name and a token, the token fails the same way, and passes without the plant. A test with no plant fails the script. Output goes to `artifacts/tear/t0/`. |
-| `bun run test:tear:nightly` | The rules with `PBT_PROFILE=nightly` (1,000 cases) and the date as the seed |
+| `bun run test:tear:nightly` | The rules with `PBT_PROFILE=nightly` (1,000 cases) and the date as the seed, and the other nightly stages (below) |
 
 To see a failure without `run.ts`: `PBT_REPLAY=<token> bun test -t '<rule>` (with `SCX_PLANT_BUG=<name>` and `--preload ./tools/tear/plants/preload.ts` for a plant).
 
@@ -324,7 +324,7 @@ Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which 
 
 ## The nightly run
 
-`.github/workflows/tear-nightly.yml` runs `bun run test:tear:nightly` every night (03:23 UTC) and by hand (`workflow_dispatch`), on `windows-latest` (native debug build and WebAssembly) and `ubuntu-latest` (WebAssembly only; the native rules and plants are reported as skipped). It runs every rule at 1,000 cases and every model at 2,000 runs with the date (YYYYMMDD, UTC) as the seed, the printed apps, and every plant including the nightly-only ones. It runs four stages (rules, models, printed apps, plants), each in its own process, so a failure in one does not hide the others; the run fails at the end naming each stage that failed (Windows takes about 90 minutes, Ubuntu about 14). A failure fails the job, prints the replay token and the shrunk app in the log, and uploads `.tear-failures` and `artifacts/tear` as `tear-nightly-<OS>`. A nightly failure becomes a pin by the steps above, with the seed of its date.
+`.github/workflows/tear-nightly.yml` runs `bun run test:tear:nightly` every night (03:23 UTC) and by hand (`workflow_dispatch`), on `windows-latest` (native debug build and WebAssembly) and `ubuntu-latest` (WebAssembly only; the native rules and plants are reported as skipped). It runs every rule at 1,000 cases and every model at 2,000 runs with the date (YYYYMMDD, UTC) as the seed, the printed apps, every plant including the nightly-only ones, and Scx-launch's rules (`apps/scx-launch`) at 1,000 cases. It runs five stages (rules, models, printed apps, plants, launch), each in its own process, so a failure in one does not hide the others; the run fails at the end naming each stage that failed (Windows takes about 90 minutes, Ubuntu about 14). A failure fails the job, prints the replay token and the shrunk app in the log, and uploads `.tear-failures` and `artifacts/tear` as `tear-nightly-<OS>`. A nightly failure becomes a pin by the steps above, with the seed of its date.
 
 The Mac nightly is a local run, because hosted macOS runners were unavailable more than once (D-61 M3, M4). On the Mac, with the native debug build, the JavaScriptCore build and the WebAssembly module built (`bun run configure && bun run build`, `bun run configure mac-debug-jsc && bun run build mac-debug-jsc`, `bun run configure wasm-release && bun run build wasm-release && bun run web:build`):
 

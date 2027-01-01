@@ -28,6 +28,9 @@ const TEAR_VERSION = "0.4.0";
 const ARTIFACTS = join("artifacts", "tear", "t1");
 const PROPS_DIRECTORY = join("tools", "tear", "props");
 
+/** Plain TypeScript with no host, so the nightly run checks it on every OS (apps/scx-launch/README.md). */
+const LAUNCH_RULES = "./apps/scx-launch/test/core.prop.test.ts";
+
 /**
  * How many test files or plants run at once. Each case already runs in its own processes (the native hosts) or engine (WASM), and the
  * files and plants share nothing but the machine, so they run side by side; one core is left for the hosts they start.
@@ -430,13 +433,13 @@ async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void>
 }
 
 /**
- * The nightly run is four stages, each in a process of its own: a failure of one (a rule found a counterexample) must not hide the others,
+ * The nightly run is five stages, each in a process of its own: a failure of one (a rule found a counterexample) must not hide the others,
  * so every stage runs and the run fails at the end naming each stage that failed. Each stage prints its replay tokens as it fails.
  */
 async function nightlyStages(): Promise<void> {
   const failed: string[] = [];
 
-  for (const stage of ["nightly-rules", "nightly-models", "nightly-printed", "nightly-plants"]) {
+  for (const stage of ["nightly-rules", "nightly-models", "nightly-printed", "nightly-plants", "nightly-launch"]) {
     const finished = await run([process.execPath, join("tools", "tear", "run.ts"), stage], {});
 
     if (finished.code !== 0) failed.push(`${stage} (code ${String(finished.code)})`);
@@ -478,6 +481,9 @@ async function main(mode: string | undefined): Promise<void> {
         await timed(`nightly model ${model}`, () => expectZero(["bunx", "--bun", "tear", "test", model, "--runs", "2000", "--seed", nightlySeed()]));
       });
       break;
+    case "nightly-launch":
+      await timed("Scx-launch rules", () => expectZero([process.execPath, "test", LAUNCH_RULES], { PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() }));
+      break;
     case "nightly-printed":
       await printedStep(nightlySeed());
       break;
@@ -497,7 +503,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });

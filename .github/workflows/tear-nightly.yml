@@ -1,7 +1,7 @@
 name: tear-nightly
 
-# The long tear run (D-63 Q8): every rule at 1,000 cases, every model at 2,000 runs, the printed apps and every plant, with a seed that is
-# the date (YYYYMMDD, UTC), printed at the start of each job. It fails the job on any failure, and uploads the failing replay tokens and
+# The long tear run (D-63 Q8): every rule at 1,000 cases, every model at 2,000 runs, the printed apps, every plant and Scx-launch's rules at 1,000
+# cases, with a seed that is the date (YYYYMMDD, UTC), printed at the start of each job. It fails the job on any failure, and uploads the failing replay tokens and
 # printed apps (.tear-failures, artifacts/tear). The Mac run is local: `bun run test:tear:nightly` on the Mac (tools/tear/README.md).
 # A scheduled workflow runs only from the default branch; `workflow_dispatch` runs it by hand.
 
@@ -45,6 +45,13 @@ jobs:
         with:
           path: build/win-debug/scx-downloads
           key: deps-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
+
+      # The pinned Unicode and tzdata files Scx-launch's generators and rules read; each is checked by SHA-256 again when read.
+      - name: Cache Scx-launch data
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/launch-data
+          key: launch-data-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
 
       - name: Cache emsdk and WebAssembly downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
