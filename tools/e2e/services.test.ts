@@ -64,4 +64,395 @@
  * 26. A browser page that calls a service throws or hangs. [service-unsupported]
  * 27. The test services are in a release build. [service-test-never-release]
  */
-export {};
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { CAN_POINT, closeWindow, hideWindow, HostRun, killStrays, post, readTrace, until } from "./dev-harness.ts";
+import { ensureDirectory, idleCountProblems, loopStats, runExecutable, withoutIds } from "./examples.ts";
+import { BACKENDS, binary } from "./js.ts";
+import { consoleLines, errorLines, LabRun, serviceScript } from "./services-run.ts";
+
+import type { LoopStats } from "./examples.ts";
+import type { LabOptions } from "./services-run.ts";
+
+const ROOT = join("artifacts", "e2e", "services");
+const TIMEOUT_MS = 90_000;
+const MIB = 1024 * 1024;
+
+type ServiceStats = { readonly thread: boolean; readonly calls: number; readonly late: number };
+
+/** The `services` member of the stats line that a run with --exit-after-ms prints. */
+function serviceStats(stdout: string): ServiceStats | undefined {
+  const line = stdout.split(/\r?\n/u).find((entry) => entry.startsWith('{"type":"stats"')) ?? "{}";
+  // SAFETY: the line is the host's own (windowed_run.cc); the member is missing for an app without services.
+  const { services } = JSON.parse(line) as { readonly services?: ServiceStats };
+
+  return services;
+}
+
+type Exit = { readonly name: string; readonly args: (endedPid: number) => readonly string[]; readonly button?: boolean };
+
+/** The ways to close a window that work from outside or by a flag. */
+const EXITS: readonly Exit[] = [
+  { name: "exit-after-ms", args: () => ["--exit-after-ms", "300"] },
+  { name: "frames", args: () => ["--frames", "3"] },
+  { name: "window-snap", args: () => ["--window-snap", join(ROOT, "window.png")] },
+  { name: "dev-parent-gone", args: (endedPid) => ["--dev", "--dev-parent", String(endedPid)] },
+  { name: "close-button", args: () => [], button: true },
+];
+
+describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("services on %s", (_name, backend) => {
+  const start = (name: string, options?: LabOptions): Promise<LabRun> => LabRun.start(ROOT, backend, name, options);
+
+  describe("one window, one script", () => {
+    let calls: Promise<LabRun> | undefined;
+
+    const runCalls = async (): Promise<LabRun> => {
+      const run = await start("calls");
+
+      try {
+        await run.until("done", 60_000);
+      } finally {
+        await run.stop();
+      }
+
+      return run;
+    };
+
+    /** Runs fixtures/services/calls.tsx once, and gives what one case of it reported, as JSON. */
+    const reported = async (name: string): Promise<object> => {
+      calls ??= runCalls();
+      const run = await calls;
+
+      expect(errorLines(run.err)).toEqual([]);
+
+      return JSON.parse(run.reported(name) ?? "null");
+    };
+
+    test("[service-order] a thousand calls to two services: every answer is its own call's, in the order of each service", async () => {
+      expect(await reported("order")).toEqual({ settled: 1000, wrong: 0, test: true, other: true });
+    }, TIMEOUT_MS);
+
+    test("[service-bad-answer] a throw and an answer that JSON or the limit cannot hold fail with a code, and the next call works", async () => {
+      expect(await reported("badAnswer")).toEqual({
+        throws: "internal",
+        largest: MIB - 2,
+        tooLarge: "answer_too_large",
+        text: "bad_answer",
+        number: "bad_answer",
+        nesting: "bad_answer",
+        message: "internal",
+        own: "own-code",
+        next: "ok",
+      });
+    }, TIMEOUT_MS);
+
+    test("[service-flood] the last call, byte and answer inside each limit work, and the one after fails with a code", async () => {
+      expect(await reported("flood")).toEqual({
+        taken: true,
+        last: "too_many_calls",
+        letters: { fits: "ok", over: "arguments_too_large" },
+        wide: { fits: "ok", over: "arguments_too_large" },
+        answers: [...Array.from({ length: 16 }, () => "ok"), "answers_full"],
+        next: "ok",
+      });
+    }, TIMEOUT_MS);
+
+    test("[service-unknown] a service and a method that do not exist are refused, each with its code", async () => {
+      expect(await reported("unknown")).toEqual(["unknown_service", "unknown_method"]);
+    }, TIMEOUT_MS);
+
+    test("[service-then] awaiting the service object gives the object, and no method can be named then", async () => {
+      expect(await reported("thenable")).toEqual({ same: true, refused: "TypeError" });
+    }, TIMEOUT_MS);
+
+    test("[service-bad-arguments] what JSON cannot hold, and a value of the wrong type, fail the one call", async () => {
+      expect(await reported("badArguments")).toEqual({ big: "bad_arguments", cycle: "bad_arguments", surrogate: "bad_arguments", wrongType: "bad_arguments", next: "ok" });
+    }, TIMEOUT_MS);
+
+    test("[service-echo] text, numbers and nesting come back as they went", async () => {
+      expect(await reported("echo")).toEqual([]);
+    }, TIMEOUT_MS);
+
+    test("[service-cancel] a running call is told, a waiting one never runs, and a cancel after the answer does nothing", async () => {
+      // `after` waits behind a sleep of 50 seconds and has 10, so it is answered only if the sleep heard the cancel.
+      expect(await reported("cancel")).toEqual({ running: "cancelled", queued: "cancelled", after: "ok", kept: "kept", again: "ok" });
+      expect(existsSync(join((await calls)?.folder ?? "", "cancelled.txt"))).toBe(false);
+    }, TIMEOUT_MS);
+
+    test("[service-frame-lane] a method on the frame lane runs after the call has returned, and may throw", async () => {
+      expect(await reported("frameLane")).toEqual({ answer: "lane: in the method", throws: "internal" });
+      const lines = consoleLines((await calls)?.err ?? "").filter((line) => line.startsWith("lane:"));
+
+      expect(lines).toEqual(["lane: before the call", "lane: after the call", "lane: in the method"]);
+    }, TIMEOUT_MS);
+
+    test("[service-settles] six hundred calls of every kind with cancels among them: each settles once", async () => {
+      expect(await reported("settles")).toEqual({ made: 600, settled: 600, others: [], everyKind: true });
+    }, TIMEOUT_MS);
+
+    test("[service-timeout] a call that does not end in its time fails with a code", async () => {
+      expect(await reported("timeout")).toMatchObject({ first: "timeout" });
+    }, TIMEOUT_MS);
+
+    test("[service-busy] while a call over its time holds the thread new calls fail at once, and work again once it is free", async () => {
+      expect(await reported("timeout")).toMatchObject({ busy: "busy", waited: "queued", after: "ok" });
+    }, TIMEOUT_MS);
+  });
+
+  test("[service-does-not-block] while a call runs, timers and a press change the page and are drawn", async () => {
+    const run = await start("block");
+    const drawn = (): number => readTrace(join(run.folder, "trace.jsonl")).filter((line) => line.type === "frame" && line.drawn === true).length;
+
+    try {
+      expect(await run.until("ticks")).toBe("10");
+      // The first change may share the first frame.
+      await until("the frames of ten timers", () => (drawn() >= 10 ? true : undefined));
+
+      if (CAN_POINT) {
+        const before = drawn();
+
+        await post(run.title, "down", 50, 50);
+        await post(run.title, "up", 50, 50);
+        await run.until("pressed");
+        await until("the frame of the press", () => (drawn() > before ? true : undefined));
+      }
+
+      expect(run.reported("answered")).toBeUndefined();
+      run.release("go");
+      expect(await run.until("answered")).toBe("true");
+      expect(errorLines(run.err)).toEqual([]);
+    } finally {
+      await run.stop();
+    }
+  }, TIMEOUT_MS);
+
+  test("[service-wakes] an answer is seen when it comes: before the window, between frames, while the window sleeps and while it is hidden", async () => {
+    const run = await start("wakes");
+
+    try {
+      expect(await run.until("early")).toBe('"early"');
+      await run.until("drawing");
+      run.release("asleep");
+      expect(await run.until("asleep")).toBe("true");
+
+      if (CAN_POINT) await hideWindow(run.title);
+      run.release("hidden");
+      expect(await run.until("hidden")).toBe("true");
+    } finally {
+      await run.stop();
+    }
+  }, TIMEOUT_MS);
+
+  test("[turn-order] in one turn input comes first, then answers, then timers", async () => {
+    const run = await start("turn");
+
+    try {
+      expect(JSON.parse(await run.until("turn"))).toEqual(["answer", "timer"]);
+      await run.until("blocked");
+
+      if (CAN_POINT) {
+        await post(run.title, "down", 50, 50);
+        await post(run.title, "up", 50, 50);
+      }
+
+      run.release("pressed");
+      expect(JSON.parse(await run.until("input"))).toEqual(CAN_POINT ? ["press", "answer", "timer"] : ["answer", "timer"]);
+    } finally {
+      await run.stop();
+    }
+  }, TIMEOUT_MS);
+
+  test("[turn-without-frame] twenty answers that change nothing draw nothing, and the one that changes the page draws one frame", async () => {
+    const run = await start("quiet", { label: "turn-without-frame", args: ["--exit-after-ms", "2500"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(run.reported("done")).toBe("true");
+    expect(loopStats(run.out).appFrames).toBe(1);
+  }, TIMEOUT_MS);
+
+  describe("a window with services that rests", () => {
+    const rest = async (label: string, ms: number): Promise<LoopStats> => {
+      const run = await start("quiet", { label, args: ["--exit-after-ms", String(ms)] });
+
+      expect(await run.ended()).toBe(0);
+      expect(run.reported("done")).toBe("true");
+
+      return loopStats(run.out);
+    };
+
+    const restHidden = async (label: string, ms: number): Promise<LoopStats> => {
+      const run = await start("hidden", { label, args: ["--exit-after-ms", String(ms)] });
+
+      await run.until("waiting");
+      // It is shown after its first frame, and a window hidden before that would be shown again.
+      await until("the first frame", () => (readTrace(join(run.folder, "trace.jsonl")).some((line) => line.type === "frame" && line.drawn === true) ? true : undefined));
+      await hideWindow(run.title);
+      run.release("hidden");
+      await run.until("answered");
+      expect(await run.ended()).toBe(0);
+
+      return loopStats(run.out);
+    };
+
+    test("[service-idle] after its last answer it enters JS, wakes and draws no more, however long it runs", async () => {
+      expect(idleCountProblems(await rest("idle-short", 2000), await rest("idle-long", 5000))).toEqual([]);
+    }, TIMEOUT_MS);
+
+    test.skipIf(!CAN_POINT)("[service-idle] so does one that is hidden when its call ends", async () => {
+      expect(idleCountProblems(await restHidden("hidden-short", 2500), await restHidden("hidden-long", 5500))).toEqual([]);
+    }, TIMEOUT_MS);
+  });
+
+  test("[service-late-answer] the answer of a cancelled call is dropped and counted, and is no error", async () => {
+    const run = await start("late", { args: ["--exit-after-ms", "2500"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(run.reported("code")).toBe('"cancelled"');
+    expect(run.reported("next")).toBe('"ok"');
+    expect(errorLines(run.err)).toEqual([]);
+    expect(serviceStats(run.out)?.late).toBe(1);
+  }, TIMEOUT_MS);
+
+  test("[service-hung-exit] a call that never returns does not keep the process, and its output is whole", async () => {
+    const run = await start("hang", { args: ["--exit-after-ms", "500"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(run.reported("hanging")).toBe("true");
+    expect(loopStats(run.out).frames).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test("[service-exit-writes] a write that waits behind a slow call when the window closes is on the disk", async () => {
+    const run = await start("exit", { args: ["--exit-after-ms", "1"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(readFileSync(join(run.folder, "saved.txt"), "utf8")).toBe("saved");
+  }, TIMEOUT_MS);
+
+  for (const exit of EXITS) {
+    test.skipIf(exit.button === true && !CAN_POINT)(`[service-every-exit] ${exit.name}: the write is kept, the code is 0, and a hung call does not hold it`, async () => {
+      ensureDirectory(ROOT);
+      const gone = Bun.spawn([process.execPath, "--version"], { stdout: "ignore" });
+
+      await gone.exited;
+
+      for (const name of ["exit", "hang"]) {
+        const run = await start(name, { label: `${name}-${exit.name}`, args: exit.args(gone.pid) });
+
+        if (exit.button === true) await closeWindow(run.title);
+        expect(await run.ended(), run.err).toBe(0);
+
+        if (name === "exit") expect(readFileSync(join(run.folder, "saved.txt"), "utf8")).toBe("saved");
+      }
+    }, TIMEOUT_MS);
+  }
+
+  test("[service-wake-after-close] a window closes while answers keep coming", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const run = await start("stream", { label: `stream-${round}`, args: ["--frames", "5"] });
+
+      expect(await run.ended(), run.err).toBe(0);
+      expect(errorLines(run.err)).toEqual([]);
+    }
+  }, TIMEOUT_MS);
+
+  test("[service-broken] after the engine refused a batch no answer comes in and no call goes out", async () => {
+    const run = await start("broken", { args: ["--exit-after-ms", "3000"] });
+
+    await until("the refused batch", () => (errorLines(run.err).length > 0 ? true : undefined));
+    run.release("go");
+    expect(await run.ended()).toBe(1);
+    expect(errorLines(run.err)).toHaveLength(1);
+    expect(run.reported("refused")).toBe("9");
+    expect(run.reported("answered")).toBeUndefined();
+  }, TIMEOUT_MS);
+
+  test("[service-uncaught] a failure nobody catches is reported once, and a caught one is not", async () => {
+    const run = await start("uncaught", { args: ["--exit-after-ms", "2500"] });
+
+    expect(await run.ended()).toBe(1);
+    expect(run.reported("done")).toBe("true");
+    expect(errorLines(run.err)).toHaveLength(1);
+    expect(errorLines(run.err)[0]).toContain("a failure of the service's own");
+  }, TIMEOUT_MS);
+
+  test("[service-replaced-call] Solid ignores how the call of a replaced or disposed memo ends", async () => {
+    const run = await start("replaced", { args: ["--exit-after-ms", "3000"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(run.reported("done")).toBe("true");
+    expect(consoleLines(run.err).filter((line) => line.startsWith("found="))).toEqual(['found="5 kept"']);
+    expect(run.reported("gone")).toBeUndefined();
+    expect(errorLines(run.err)).toEqual([]);
+  }, TIMEOUT_MS);
+
+  test("[service-unavailable] a thread that cannot start refuses the call, and the app runs on", async () => {
+    const run = await start("one", { env: { SCX_PLANT_BUG: "service-no-thread" }, args: ["--exit-after-ms", "1500"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(run.reported("label")).toBe('"unavailable"');
+  }, TIMEOUT_MS);
+
+  test("[service-free] an app that calls no service starts no thread, enters JS as often and has the same tree", async () => {
+    const bundle = join("build", backend.preset, "bundles", "hello-solid.js");
+    const trees: string[] = [];
+    const entries: number[] = [];
+
+    ensureDirectory(ROOT);
+
+    for (const program of ["scx-app", "scx-services-lab"]) {
+      const tree = join(ROOT, `free-${program}.tree.json`);
+      const drawn = await runExecutable(program, ["--bundle", bundle, "--size", "320x200", "--tree", tree], {}, TIMEOUT_MS, backend);
+      const shown = await runExecutable(program, ["--bundle", bundle, "--exit-after-ms", "1500"], {}, TIMEOUT_MS, backend);
+
+      expect(drawn.code).toBe(0);
+      expect(shown.code).toBe(0);
+      trees.push(withoutIds(readFileSync(tree, "utf8")));
+      entries.push(loopStats(shown.stdout).jsEntries);
+      expect(serviceStats(shown.stdout)).toEqual(program === "scx-app" ? undefined : { thread: false, calls: 0, late: 0 });
+    }
+
+    expect(trees[1]).toBe(trees[0]);
+    expect(entries[1]).toBe(entries[0]);
+  }, TIMEOUT_MS);
+
+  test("[service-reload] an answer never reaches another script: after a good reload, and after a failed one that leaves the old script", async () => {
+    const target = { label: `services-${backend.name}`, backend };
+    const folder = join("artifacts", "e2e", "dev", target.label, "reload");
+    const run = await HostRun.start(target, "reload", await serviceScript("reload-first", folder), { program: "scx-services-lab" });
+    const line = (text: string): Promise<boolean> => until(text, () => (consoleLines(run.err).includes(text) ? true : undefined));
+
+    const write = async (name: string): Promise<void> => {
+      await run.sink.write(new TextEncoder().encode(await serviceScript(name, folder)));
+    };
+
+    try {
+      await line("first=true");
+      await write("reload-second");
+      // The first script's call held the worker, so this also shows that its cancel arrived. Both scripts used the same ids.
+      await line('second="for the second"');
+      await write("reload-dead");
+      await until("the failed reload", () => (run.kept() === 1 ? true : undefined));
+      await Bun.write(join(folder, "second"), "");
+      await line("second-answered=true");
+      expect(consoleLines(run.err).filter((entry) => entry.startsWith("first-answered") || entry.startsWith("dead-answered"))).toEqual([]);
+    } finally {
+      await run.stop();
+      killStrays();
+    }
+  }, TIMEOUT_MS);
+});
+
+test("[service-test-never-release] the services that hang and throw are built only with the planted bugs, which no release preset has", () => {
+  const cmake = readFileSync(join("engine", "services", "lab", "CMakeLists.txt"), "utf8");
+  const target = cmake.indexOf("add_executable(scx-services-lab");
+  const before = cmake.slice(0, target);
+
+  // tools/lint/build-flags.ts refuses SCX_PLANTED_BUGS in a release preset, and CMake refuses to configure one.
+  expect(target).toBeGreaterThan(0);
+  expect(before).toContain("if(SCX_PLANTED_BUGS)");
+  expect(before).not.toContain("endif()");
+
+  for (const preset of ["win-release", "mac-release"]) expect(existsSync(binary("scx-services-lab", { name: "v8", preset }))).toBe(false);
+});

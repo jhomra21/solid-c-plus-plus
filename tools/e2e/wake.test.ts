@@ -42,8 +42,12 @@ describe("a window event ends the OS wait", () => {
     expect(steps("in-wait")).toMatchObject(expected);
   });
 
-  test("[event-before-wait] [queued-event-not-slept-on] an event queued between two waits is not slept on", () => {
+  test("[event-before-wait] an event queued between two waits is delivered, and its frame is drawn", () => {
     expect(steps("before-wait")).toMatchObject(expected);
+  });
+
+  test("[queued-event-not-slept-on] no event queued between two waits had to wait for the sleep to run out", () => {
+    expect(steps("before-wait").map((step) => step.byTimeout)).toEqual([false, false, false]);
   });
 
   test("[quiet-after] with nothing queued the loop sleeps and draws nothing", () => {

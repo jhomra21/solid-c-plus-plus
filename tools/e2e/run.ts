@@ -42,6 +42,7 @@ const ALONE = {
   "hello.test.ts": "counts the frames an idle window draws",
   "pointer-window.test.ts": "posts pointer messages to a window it finds by title",
   "reconcile.test.ts": "has a wall-time limit",
+  "services.test.ts": "opens windows one after the other, posts input to them and counts their frames and wake-ups",
   "startup.test.ts": "launches real windows and reads the time of each startup step",
   "stress-daw.test.ts": "times frames and counts allocations",
   "timers.test.ts": "times timers, measures idle CPU and counts wake-ups",

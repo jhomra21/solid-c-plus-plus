@@ -371,6 +371,22 @@ describe.skipIf(!BUILT)("the WebAssembly build", () => {
       }
     }, TIMEOUT_MS);
 
+    test("[service-unsupported] a page that calls a C++ service gets a failed call with a code", async () => {
+      await origin();
+      const bundle = join(ARTIFACT_DIR, "unsupported.js");
+
+      await bundleApp(join("tools", "e2e", "fixtures", "services", "unsupported.ts"), bundle);
+      const { page, message } = await tab(await shared(), `hello-solid.html?scene=off&gpu=0&${HELLO}`);
+
+      try {
+        expect(message).toBe("ok");
+        await page.evaluate(`(() => { ${readText(bundle)} })()`);
+        expect(await page.json<string>("globalThis.scxTestCode ?? 'no answer'")).toBe("unsupported");
+      } finally {
+        page.close();
+      }
+    }, TIMEOUT_MS);
+
     test("[memory-growth] after the memory grows, the app still applies, lays out and draws the same tree", async () => {
       await origin();
       const grown = await runInBun("hello-solid", `?scene=off&${HELLO}`, 1, true);
