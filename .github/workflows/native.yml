@@ -147,7 +147,7 @@ jobs:
   # tear (D-62, D-63, tools/tear/README.md) in its own jobs, so it does not lengthen `check` (owner, 2026-12-21). Every commit still runs
   # every rule, model test and plant (except the nightly-only ones). Each OS has seven jobs that build the same things and split the tear
   # steps, so the tear steps of one job stay under 4 minutes: `rules` runs the CLI, generator and the property tests of every file
-  # that reads no picture, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload), `plants` runs the planted-bug proofs of the property tests, `model-plants` those of the models but the reload one, `ref-plants` the four per-commit plants of the rule picture-equals-reference, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
+  # that reads no picture but the instances rule's, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload) and then the property test of the instances rule, `plants` runs the planted-bug proofs of the other property tests, `model-plants` those of the models but the reload one, `ref-plants` the four per-commit plants of the rule picture-equals-reference and then, as a step of their own, those of instances-match-tree, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
   # the WebAssembly module are what the rules read; configuring wasm-release replaces the compile database, which nothing here reads.
   tear:
     name: tear ${{ matrix.part }} (${{ inputs.os }})
@@ -214,6 +214,11 @@ jobs:
           SCX_REF_REPORT_UNTIL: ${{ runner.os == 'macOS' && env.REF_REPORT_LAST_DAY || '' }}
         run: bun run test:tear:plant:ref
 
+      # Apart from the step above, which only reports on hosted macOS for a while: these plants gate there from the start.
+      - name: tear (planted bugs of the instances rule, replay)
+        if: matrix.part == 'ref-plants'
+        run: bun run test:tear:plant:instances
+
       - name: tear (planted bugs of the models, replay)
         if: matrix.part == 'model-plants'
         run: bun run test:tear:plant:models
@@ -225,6 +230,10 @@ jobs:
       - name: tear (property tests)
         if: matrix.part == 'rules'
         run: bun run test:props:trees
+
+      - name: tear (property test of the instances)
+        if: matrix.part == 'models'
+        run: bun run test:props:instances
 
       - name: tear (property tests that read pictures)
         if: matrix.part == 'pictures'
