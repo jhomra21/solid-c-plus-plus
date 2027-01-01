@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { jobLimit, lowerPriority } from "./jobs.ts";
-import { findCmake, hostEnvironment, requireNinja } from "./toolchain.ts";
+import { buildTargets, inherit } from "./sanitizer.ts";
+import { hostEnvironment } from "./toolchain.ts";
 
 import type { Environment } from "./msvc.ts";
 
@@ -49,32 +49,6 @@ async function run(command: readonly string[], environment: Environment): Promis
   return { code, text: out + err };
 }
 
-async function inherit(command: readonly string[], environment: Environment): Promise<number> {
-  const child = Bun.spawn([...command], { stdout: "inherit", stderr: "inherit", env: environment });
-
-  return child.exited;
-}
-
-/** Configures the preset when its build folder has no cache, then builds the targets. A fresh CI checkout has only the preset it asked for. */
-async function build(preset: string, environment: Environment): Promise<number> {
-  const cmake = await findCmake();
-
-  requireNinja(environment);
-
-  if (!existsSync(join("build", preset, "CMakeCache.txt"))) {
-    const configured = await inherit([cmake, "--preset", preset], environment);
-
-    if (configured !== 0) return configured;
-  }
-
-  const command = [cmake, "--build", join("build", preset), "--parallel", String(jobLimit()), "--target", ...TARGETS];
-  const child = Bun.spawn(command, { stdout: "inherit", stderr: "inherit", env: environment });
-
-  lowerPriority(child.pid);
-
-  return child.exited;
-}
-
 /** Sanitizer options for the tests. Windows takes none: its runtime has no leak check and reads no leak option. */
 function sanitizerOptions(leaks: boolean): Environment {
   if (process.platform === "win32") return {};
@@ -95,7 +69,7 @@ async function leakCheckWorks(preset: string, environment: Environment): Promise
 async function leaksTool(): Promise<number> {
   mkdirSync(join("artifacts", "asan"), { recursive: true });
   const environment = await hostEnvironment();
-  const built = await build("mac-debug", environment);
+  const built = await buildTargets("mac-debug", TARGETS, environment);
 
   if (built !== 0) return built;
 
@@ -113,7 +87,7 @@ async function leaksTool(): Promise<number> {
 async function main(argv: readonly string[]): Promise<number> {
   const preset = argv[0] ?? defaultPreset();
   const environment = await hostEnvironment();
-  const built = await build(preset, environment);
+  const built = await buildTargets(preset, TARGETS, environment);
 
   if (built !== 0) return built;
 

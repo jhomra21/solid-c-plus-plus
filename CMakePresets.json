@@ -79,6 +79,18 @@
       }
     },
     {
+      "name": "mac-tsan",
+      "inherits": "mac-base",
+      "displayName": "macOS arm64 Debug with ThreadSanitizer (bun run test:tsan)",
+      "cacheVariables": {
+        "SCX_PLANTED_BUGS": "ON",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_OBJCXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer"
+      }
+    },
+    {
       "name": "mac-debug-jsc",
       "inherits": "mac-base",
       "displayName": "macOS arm64 Debug on JavaScriptCore (no V8)",

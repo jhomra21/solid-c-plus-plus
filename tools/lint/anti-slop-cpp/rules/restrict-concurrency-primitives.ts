@@ -30,6 +30,7 @@ export const CONCURRENCY_ALLOW_LIST: readonly Allowed[] = [
   { file: "engine/js-jsc/src/jsc_runtime_mac.cc", decision: "D-44: JavaScriptCore host registry and counters" },
   { file: "engine/js-jsc/src/memory_watchdog_mac.h", decision: "D-44: the memory watchdog thread" },
   { file: "engine/js-jsc/src/memory_watchdog_mac.cc", decision: "D-44: the memory watchdog thread" },
+  { file: "engine/services/race-lab/main.cc", decision: "D-74: a race on purpose, to see that the thread sanitizer reports one (debug and sanitizer builds only)" },
 ];
 
 /** Threads, atomics, locks and the types built on them. `std::this_thread` and `std::scoped_lock` need a mutex, which is listed. */
