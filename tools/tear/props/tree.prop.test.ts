@@ -163,7 +163,7 @@ const FIXED = {
   ),
   "a spread larger than the radius": onDark({ parent: 0, kind: "View", style: at(60, 60, { width: 100, height: 60, fill: "#30a040", radius: 4, shadowSpread: 10, shadowBlur: 8, shadowColor: "#000000a0" }) }),
   "a negative spread with one rounded corner": onDark({ parent: 0, kind: "View", style: at(40, 40, { width: 80, height: 40, fill: "#30a040", radiusTopLeft: 40, shadowY: 20, shadowSpread: -6, shadowColor: "#000000a0" }) }),
-  "a blur above the sigma cap": onDark({ parent: 0, kind: "View", style: at(100, 60, { width: 80, height: 40, fill: "#30a040", shadowBlur: 1000, shadowColor: "#000000" }) }),
+  "a blur above the sigma cap": onDark({ parent: 0, kind: "View", style: at(100, 60, { width: 80, height: 40, fill: "#30a040", shadowBlur: 1000, shadowColor: "#000000", scale: 1.5 }) }),
   "an odd angle under an uneven scale, also mirrored": onDark(
     { parent: 0, kind: "View", style: at(60, 20, { width: 60, height: 60, fill: "#3050d0", gradientTo: "#d03030", gradientAngle: 30, scaleX: 2 }) },
     { parent: 0, kind: "View", style: at(60, 110, { width: 60, height: 60, fill: "#3050d0", gradientTo: "#d03030", gradientAngle: 30, scaleX: -2 }) },
