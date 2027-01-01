@@ -47,7 +47,7 @@ void CALLBACK on_timer(HWND window, UINT /*message*/, UINT_PTR timer, DWORD /*ti
   call_back(later().window, later().name);
 }
 
-scx::wake_lab::Platform connect(const scx::platform::Window& window) {
+scx::wake_lab::Platform callbacks_of(const scx::platform::Window& window) {
   // SAFETY: on Windows the handle is the window's HWND.
   auto* const handle = reinterpret_cast<HWND>(window.native_handle().window);
 
@@ -65,7 +65,7 @@ scx::wake_lab::Platform connect(const scx::platform::Window& window) {
 
 int main() {
   try {
-    return scx::wake_lab::run(connect);
+    return scx::wake_lab::run(callbacks_of);
   } catch (const std::exception& error) {
     std::fputs(error.what(), stderr);
     std::fputs("\n", stderr);
