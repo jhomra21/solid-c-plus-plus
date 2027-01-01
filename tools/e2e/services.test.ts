@@ -121,11 +121,16 @@ type Exit = {
   readonly asked?: (run: LabRun) => Promise<boolean>;
 };
 
+/** What the thread sanitizer itself adds: its _exit() sleeps that long to see races at the end (its option atexit_sleep_ms). */
+function sanitizerSleepMs(): number {
+  return (Bun.env["SCX_PRESET"] ?? "").includes("tsan") ? 1000 : 0;
+}
+
 /**
  * From the close to the end of a process whose service hangs: the second that the design gives the service thread, and one more for
  * the window, the GPU device and the JS engine to go (row 5 of the design's table). Every wait for the thread must fit in the first.
  */
-const CLOSING_MS = 2000;
+const CLOSING_MS = 2000 + sanitizerSleepMs();
 
 const SNAP = join(ROOT, "window.png");
 
@@ -481,8 +486,8 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
       const drawn = await runExecutable(program, ["--bundle", bundle, "--size", "320x200", "--tree", tree], {}, TIMEOUT_MS, backend);
       const shown = await runExecutable(program, ["--bundle", bundle, "--exit-after-ms", "1500"], {}, TIMEOUT_MS, backend);
 
-      expect(drawn.code).toBe(0);
-      expect(shown.code).toBe(0);
+      expect(drawn.code, drawn.stderr).toBe(0);
+      expect(shown.code, shown.stderr).toBe(0);
       trees.push(withoutIds(readFileSync(tree, "utf8")));
       entries.push(loopStats(shown.stdout).jsEntries);
       expect(serviceStats(shown.stdout)).toEqual(program === "scx-app" ? undefined : { thread: false, calls: 0, late: 0 });
