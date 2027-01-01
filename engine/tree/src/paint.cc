@@ -73,6 +73,12 @@ struct View {
   bool flip_y = false;
 };
 
+/** A shadow's offset from its box, in device pixels. */
+struct Offset {
+  float x = 0;
+  float y = 0;
+};
+
 /** What the node's own drawing needs besides the node. */
 struct Draw {
   View view;
@@ -360,7 +366,10 @@ class Painter {
   Clip narrowed(const Clip& outer, const Node& node, const View& view) const {
     const Rect device = scaled(view.box);
     const Span mine = span_of(device);
-    const float radius = largest(corner_radii(node, device, view));
+    float radius = largest(corner_radii(node, device, view));
+
+    // A planted bug (tear): a clip is rounded by the radius of the clip above it, not its own.
+    if (planted::active(planted::kPaintClipRadiusOfAbove)) radius = outer.radius;
     const Span cut = outer.active ? intersect(mine, outer.rect) : mine;
 
     return {
@@ -623,6 +632,17 @@ class Painter {
     return std::min(node.props.f32(PropId::kShadowBlur) * unit * 0.5F, kMaxShadowSigma);
   }
 
+  /** Culling and drawing both take the offset from here, so a fault in it leaves them agreeing. */
+  static Offset shadow_offset(const Node& node, const Scaling& scaling) {
+    float right = node.props.f32(PropId::kShadowX);
+    float down = node.props.f32(PropId::kShadowY);
+
+    // A planted bug (tear): the two offsets change places.
+    if (planted::active(planted::kPaintShadowAxisSwapped)) std::swap(right, down);
+
+    return {.x = right * scaling.x, .y = down * scaling.y};
+  }
+
   /** Where the node's own box and shadow reach, in device pixels from the box's top left. */
   static Span own_reach(const Node& node, float width, float height, const Scaling& scaling) {
     Span reach{.left = 0, .top = 0, .right = width, .bottom = height};
@@ -632,8 +652,7 @@ class Painter {
     const float grow = (node.props.f32(PropId::kShadowSpread) * scaling.unit) +
                        (kShadowSigmas * shadow_sigma(node, scaling.unit)) + kCullSlack;
 
-    const float x = node.props.f32(PropId::kShadowX) * scaling.x;
-    const float y = node.props.f32(PropId::kShadowY) * scaling.y;
+    const auto [x, y] = shadow_offset(node, scaling);
 
     reach.left = std::min(reach.left, x - grow);
     reach.top = std::min(reach.top, y - grow);
@@ -724,7 +743,13 @@ class Painter {
     const float x = clean(across);
     const float y = clean(down);
 
-    return {.x = view.flip_x ? -x : x, .y = view.flip_y ? -y : y, .z = from, .w = to};
+    // A planted bug (tear): a mirrored box keeps the gradient's direction.
+    const bool mirrors = !planted::active(planted::kPaintGradientUnmirrored);
+
+    return {.x = mirrors && view.flip_x ? -x : x,
+            .y = mirrors && view.flip_y ? -y : y,
+            .z = from,
+            .w = to};
   }
 
   /** The part of the box fill_level shows: from the node's own bottom up. */
@@ -781,11 +806,15 @@ class Painter {
   void emit_box(const Node& node, const Rect& rect, const gpu::Float4& radii, const Draw& draw) {
     const bool gradient = node.props.has(PropId::kFill) && node.props.has(PropId::kGradientTo);
 
-    const float border =
-        border_visible(node)
-            ? std::min({node.props.f32(PropId::kBorderWidth) * draw.view.scaling.unit,
-                        rect.width / 2.0F, rect.height / 2.0F})
-            : 0.0F;
+    float unit = draw.view.scaling.unit;
+
+    // A planted bug (tear): a border's width stays in points on a scaled device.
+    if (planted::active(planted::kPaintBorderUnscaled)) unit /= scale_;
+
+    const float border = border_visible(node)
+                             ? std::min({node.props.f32(PropId::kBorderWidth) * unit,
+                                         rect.width / 2.0F, rect.height / 2.0F})
+                             : 0.0F;
 
     gpu::PaintInstance instance{
         .rect = rect,
@@ -817,9 +846,11 @@ class Painter {
     const Scaling& scaling = draw.view.scaling;
     const float spread = node.props.f32(PropId::kShadowSpread) * scaling.unit;
 
+    const Offset offset = shadow_offset(node, scaling);
+
     const Rect grown{
-        .x = rect.x + (node.props.f32(PropId::kShadowX) * scaling.x) - spread,
-        .y = rect.y + (node.props.f32(PropId::kShadowY) * scaling.y) - spread,
+        .x = rect.x + offset.x - spread,
+        .y = rect.y + offset.y - spread,
         .width = rect.width + (2.0F * spread),
         .height = rect.height + (2.0F * spread),
     };

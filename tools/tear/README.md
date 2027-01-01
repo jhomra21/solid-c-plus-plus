@@ -327,6 +327,8 @@ Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which 
 
 The other picture rules compare the engine with itself, so a fault in a shader, the blend state or the read-back is the same on both sides. `picture-equals-reference` (`props/reference.prop.test.ts`) compares the GPU with the CPU reference (`tools/ref`, see "The tear rule" there for the results, the shares and the failure list). Its apps come from the edit and paint generators and from `gen/look-gen.ts`, which draws borders, gradients, blurred shadows, rounded clips and mirrored text; the single-prop apps of the general generator almost never draw them. A run has 40 cases per commit and 1,000 at night.
 
+`instances-match-tree` (`props/tree.prop.test.ts`) checks what that rule takes as given: the numbers paint puts into each instance, against a model computed from the tree dump (`tools/ref`, "The instances against the tree", which also lists its four plants). It needs a GPU adapter for the scene file.
+
 Ten plants change how the GPU draws (`engine/gpu/src/shaders.cc` swaps one text in the shader, and stops with status 2 unless it is there exactly once). Four run on every commit, six at night. The plant run keeps no compiled shader, and replays the failure from the kept files too.
 
 On this PC (D3D11, 6 cores) the four per-commit plants took 11 to 21 s each and all ten 98 s (WARP: 59 s).

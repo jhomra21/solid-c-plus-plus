@@ -85,6 +85,10 @@ std::expected<void, std::string> check_environment() {
       kReadbackKeepsBgra,
       kShaderOneLevelDim,
       kUploadFirstGlyphTwice,
+      kPaintBorderUnscaled,
+      kPaintGradientUnmirrored,
+      kPaintShadowAxisSwapped,
+      kPaintClipRadiusOfAbove,
       kShaderFindMissing,
       kShaderFindTwice,
   });

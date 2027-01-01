@@ -158,6 +158,8 @@ async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
 /** The rule files that read pictures. CI runs them in one job and every other file in another, so each job has room under its limit. */
 const REFERENCE_FILE = "reference.prop.test.ts";
 
+const TREE_FILE = "tree.prop.test.ts";
+
 const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts", REFERENCE_FILE]);
 
 /** The last day the reference rule only reports (the workflow names it, for hosted macOS), or undefined when it gates. */
@@ -383,21 +385,26 @@ async function showShrunkApp(plant: Plant, output: string, log: string[]): Promi
   log.push("  printed app type-checks");
 }
 
+/** The replay command of each rule that keeps files, by its file: the script and the two files it reads from the kept folder. */
+const REPLAYS = [
+  { test: REFERENCE_FILE, script: "replay.ts", files: ["scene.bin", "gpu.rgba"] },
+  { test: TREE_FILE, script: "tree-check.ts", files: ["tree.json", "scene.bin"] },
+];
+
 /** A failure that names a folder of kept files replays from them alone, with no app and no GPU. */
 async function proveKeptFiles(plant: Plant, output: string, error: string, log: string[]): Promise<void> {
   const folder = /^\s*kept: (.+?)\r?$/mu.exec(output)?.[1];
+  const replay = REPLAYS.find((each) => plant.test.endsWith(each.test));
 
-  if (folder === undefined) {
-    if (plant.test.endsWith(REFERENCE_FILE)) fail(`plant ${plant.name}: the failure names no folder of kept files`);
+  if (replay === undefined) return;
 
-    return;
-  }
+  if (folder === undefined) fail(`plant ${plant.name}: the failure names no folder of kept files`);
 
-  const command = [process.execPath, join("tools", "ref", "replay.ts"), join(folder, "scene.bin"), join(folder, "gpu.rgba")];
+  const command = [process.execPath, join("tools", "ref", replay.script), ...replay.files.map((name) => join(folder, name))];
   const { code, output: said } = await spawnAndRead(command, {});
 
   if (code !== 1 || said.split(/\r?\n/u)[0] !== error) fail(`plant ${plant.name}: the kept files do not replay the failure (code ${code}): ${said}`);
-  log.push(`  replayed from the kept files alone: bun tools/ref/replay.ts ${command.slice(2).join(" ")}`);
+  log.push(`  replayed from the kept files alone: bun tools/ref/${replay.script} ${command.slice(2).join(" ")}`);
 }
 
 /** A plant whose rule reads the native hosts is skipped on a job with no native build (only ubuntu may have none). */

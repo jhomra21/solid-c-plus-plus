@@ -54,6 +54,7 @@ const BATCHES = "tools/tear/props/batches.prop.test.ts";
 const METAMORPHIC = "tools/tear/props/metamorphic.prop.test.ts";
 const HITS = "tools/tear/props/hits.prop.test.ts";
 const REFERENCE = "tools/tear/props/reference.prop.test.ts";
+const TREE = "tools/tear/props/tree.prop.test.ts";
 const TIMERS = "tools/tear/models/timers.tear.ts";
 const INPUT = "tools/tear/models/input.tear.ts";
 const RELOAD = "tools/tear/models/reload.tear.ts";
@@ -184,6 +185,11 @@ export const PLANTS: readonly Plant[] = [
   { name: "shader-shadow-wide", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
   { name: "readback-keeps-bgra", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
   { name: "upload-first-glyph-twice", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
+  // R5: wrong numbers in what paint emits. Every rule that compares the engine with itself has them on both sides.
+  { name: "paint-border-unscaled", rule: "instances-match-tree", test: TREE, native: true },
+  { name: "paint-gradient-unmirrored", rule: "instances-match-tree", test: TREE, native: true },
+  { name: "paint-shadow-axis-swapped", rule: "instances-match-tree", test: TREE, native: true },
+  { name: "paint-clip-radius-of-above", rule: "instances-match-tree", test: TREE, native: true },
   { name: "event-overflow-uncounted", rule: "overflow-counted", test: INPUT, native: true },
   { name: "timer-starves-frame", rule: "once-per-frame", test: TIMERS, native: true },
 ];
