@@ -35,7 +35,10 @@ class TextIdentity {
   ~TextIdentity();
 
   bool is(const StyledText& key) const {
-    return fonts_epoch_ == key.fonts_epoch && style_ == key.style && text_ == key.text;
+    // A key taken from this identity, as each line of a long paragraph does, is not read again.
+    const bool own = text_.data() == key.text.data() && text_.size() == key.text.size();
+
+    return fonts_epoch_ == key.fonts_epoch && style_ == key.style && (own || text_ == key.text);
   }
 
   StyledText key() const { return {.text = text_, .style = style_, .fonts_epoch = fonts_epoch_}; }
@@ -82,10 +85,11 @@ struct PaintEntry : CacheEntry {
   std::vector<PaintedLine> lines;
 };
 
-/** The paragraph that a layout's runs from `first_run` on belong to. */
+/** The paragraph that a layout's runs from `first_run` on belong to, and where it starts. */
 struct LayoutPart {
   IdentityPtr paragraph;
   std::uint32_t first_run = 0;
+  std::uint32_t text_start = 0;
 };
 
 /** One text broken and aligned for one `LineSpec`. It needs no shape to be measured. */
@@ -102,6 +106,8 @@ struct LayoutEntry : VersionedEntry<LayoutEntry> {
   std::vector<Line> lines;
   std::vector<VisualRun> runs;
   std::vector<LayoutPart> parts;
+  /** Of every line. */
+  std::int32_t line_height = 0;
   PixelSize size;
   PixelRect ink;
   Layout view;

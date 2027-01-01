@@ -123,6 +123,15 @@ std::size_t hard_break_length(std::string_view text, std::size_t at) {
   return is_separator_at(text, at) ? 3 : 0;
 }
 
+std::size_t hard_break_before(std::string_view text, std::size_t at) {
+  // The longest first, so CR LF is found whole.
+  for (std::size_t length = std::min<std::size_t>(at, 3); length > 0; --length) {
+    if (hard_break_length(text, at - length) == length) return length;
+  }
+
+  return 0;
+}
+
 ParagraphSpan paragraph_at(std::string_view text, std::size_t start) {
   for (std::size_t at = start; at < text.size(); ++at) {
     const std::size_t length = hard_break_length(text, at);

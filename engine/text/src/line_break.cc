@@ -219,6 +219,7 @@ class LineRuns {
             .run = static_cast<std::uint32_t>(&run - shaped_->runs.data()),
             .first_glyph = run.first_glyph + static_cast<std::uint32_t>(from - glyphs.begin()),
             .glyph_count = static_cast<std::uint32_t>(to - from),
+            .reversed = part.rtl != run.rtl ? 1U : 0U,
         },
         advance, run.ink);
   }

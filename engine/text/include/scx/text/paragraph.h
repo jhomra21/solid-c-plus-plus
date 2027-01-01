@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <vector>
 
 #include "scx/core/geometry.h"
 #include "scx/text/font_engine.h"
@@ -82,6 +83,34 @@ struct Line {
 
 static_assert(sizeof(Line) == 36, "a layout has one Line per line of text");
 
+/** The side of an offset that is meant where the text before it and after it are apart. */
+enum class Affinity : std::uint8_t {
+  /** The end of the cluster before the offset. */
+  kUpstream,
+  /** The start of the cluster after it. */
+  kDownstream,
+};
+
+/** A place in the text. At a line wrap and where the direction changes, the affinity says which of
+ * the two places on the screen it is. */
+struct Caret {
+  /** Of a byte, at a grapheme cluster boundary. */
+  std::uint32_t offset = 0;
+  Affinity affinity = Affinity::kDownstream;
+
+  bool operator==(const Caret&) const = default;
+};
+
+/** A place on a line a caret can be. */
+struct CaretStop {
+  std::uint32_t offset = 0;
+  Affinity affinity = Affinity::kDownstream;
+  /** From the layout's origin. */
+  std::int32_t x = 0;
+};
+
+static_assert(sizeof(CaretStop) == 12, "a long line has one CaretStop per cluster");
+
 /** One laid-out text: read-only, owned by the cache, valid until the next begin_frame. */
 class Layout {
  public:
@@ -107,6 +136,36 @@ class Layout {
    * emptied before that, and `atlas_reset_since_frame` then says the frame has to be made again.
    */
   std::span<const GlyphQuad> glyphs(const Line& line) const;
+
+  /**
+   * Every place on one of this layout's lines that a caret can be, from left to right: the edges of
+   * the grapheme clusters. One edge between two clusters is one stop, downstream. Where the
+   * direction changes, an offset has a stop on each side, and the affinity tells them apart. Good
+   * until the next call on the engine. Costs a walk over the line, as do the functions below.
+   */
+  std::span<const CaretStop> stops(const Line& line) const;
+
+  /** The caret nearest to a point: on the line at `y`, or the first or last one, by `x`. */
+  Caret hit(std::int32_t x, std::int32_t y) const;
+
+  /**
+   * One pixel wide, at the left edge of the caret's place, and as high as a line. An offset inside
+   * a cluster counts as the cluster's start, and one in text that is left out as the end of what is
+   * shown.
+   */
+  PixelRect caret_rect(Caret caret) const;
+
+  /**
+   * Appends the boxes of the text between two byte offsets, in either order: for each line one for
+   * each stretch that is together on the screen. A line without visible text has none.
+   */
+  void selection_rects(std::uint32_t from, std::uint32_t to, std::vector<PixelRect>& out) const;
+
+  /**
+   * The index of the line a caret is on. At a wrap the upstream one is at the end of the line
+   * before it; after a hard break there is no such place.
+   */
+  std::uint32_t line_of(Caret caret) const;
 
   /** Some of the text is not in the layout: lines past the cap, an ellipsis, or the byte limit. */
   bool truncated() const;

@@ -17,10 +17,12 @@ Each operation prints one line of JSON. A bad command line or list exits with co
 | --- | --- | --- |
 | `layout` | `text`, `size_units`, `weight`, `direction`, `width`, `line_height`, `max_lines`, `wrap`, `align`, `overflow`, `name`, `detail` | `FontEngine::layout`, and the quads of every line. `name` keeps the `LayoutRef` for the next call with that name. `allocations` is the calls of `operator new` in `layout` and in `glyphs`. |
 | `measure` | the same | `FontEngine::measure` |
+| `carets` | as `layout`, `points`, `ranges` | `Layout::stops` of every line as offset, affinity (0 upstream, 1 downstream) and x; `hit` for each x and y of `points`; `selection_rects` for each pair of offsets of `ranges`; and with the default `detail`, `line_of` and `caret_rect` for every offset and affinity |
 | `again` | `name`, `detail` | Reads the named layout through the pointer it got earlier in the frame. After the next `frame` or `reset` that is an error. |
 | `paint` | `name`, `value` | The quads of line `value` of the named layout, as `again` reads it |
 | `shape` | `text`, `size_units`, `weight` | The one-line `FontEngine::shape` |
 | `segment` | `text` | Every function of `segment.h`, at every offset |
+| `steps` | `text` | How many word steps and cluster steps go through the text and back, and what they allocate |
 | `frame`, `retry`, `reset`, `budget`, `stats` | `value`: the scale of `frame`, the bytes of `budget` | The engine call of that name, then the cache counters |
 
 `detail` is `size`, `lines` or `glyphs` (the default). Sizes are in 26.6 units, so 16 pixels are 1024. A glyph is its rectangle around the pen and then its rectangle in the atlas, which tells glyphs apart: a glyph of a face and size has one place there.

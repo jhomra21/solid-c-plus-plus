@@ -33,6 +33,7 @@ const TESTS = [
   "tools/e2e/bench.test.ts",
   "tools/e2e/gen.test.ts",
   "tools/e2e/text-layout.test.ts",
+  "tools/e2e/text-caret.test.ts",
 ] as const;
 
 /** The last one also builds the bundle that one of the tests runs in the other two. */

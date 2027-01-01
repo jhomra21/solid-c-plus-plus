@@ -86,7 +86,36 @@ export type Style = {
   readonly name?: string;
 };
 
-export type Operation = Style & { readonly op: string; readonly text?: string; readonly value?: number };
+export type Pair = readonly [number, number];
+
+export type Operation = Style & {
+  readonly op: string;
+  readonly text?: string;
+  readonly value?: number;
+  readonly points?: readonly Pair[];
+  readonly ranges?: readonly Pair[];
+};
+
+/** Offset, affinity (UPSTREAM or DOWNSTREAM) and x. */
+export type Stop = readonly [number, number, number];
+
+/** x, y, width, height. */
+export type Box = readonly [number, number, number, number];
+
+export type Carets = Omit<Layout, "allocations"> & {
+  /** One list for each line. */
+  readonly stops: readonly (readonly Stop[])[];
+  /** Offset and affinity, for each of `points`. */
+  readonly hits: readonly Pair[];
+  /** For each of `ranges`. */
+  readonly selections: readonly (readonly Box[])[];
+  /** For each offset up to two past the end: its line and the caret's box. */
+  readonly upstream: readonly (readonly [number, number, number, number, number])[];
+  readonly downstream: readonly (readonly [number, number, number, number, number])[];
+};
+
+export const UPSTREAM = 0;
+export const DOWNSTREAM = 1;
 
 export type Lab = { readonly fonts?: readonly string[]; readonly args?: readonly string[]; readonly target?: Target };
 
@@ -137,6 +166,21 @@ export const layoutOf = (text: string, style: Style = {}): Operation => ({ op: "
 export async function layouts(operations: readonly Operation[], lab: Lab = {}): Promise<Layout[]> {
   // SAFETY: the tool prints one object of the Layout shape for each layout operation (engine/text-lab-cli/lab.cc).
   return (await rawLab(operations, lab)).map((line) => JSON.parse(line) as Layout);
+}
+
+export const caretsOf = (text: string, style: Style = {}, points: readonly Pair[] = [], ranges: readonly Pair[] = []): Operation => ({
+  op: "carets",
+  text,
+  size_units: SIZE,
+  points,
+  ranges,
+  ...style,
+});
+
+/** The results of operations that are all `carets`. */
+export async function carets(operations: readonly Operation[], lab: Lab = {}): Promise<Carets[]> {
+  // SAFETY: the tool prints one object of the Carets shape for each of them (engine/text-lab-cli/lab.cc).
+  return (await rawLab(operations, lab)).map((line) => JSON.parse(line) as Carets);
 }
 
 export async function layoutText(text: string, style: Style = {}, lab: Lab = {}): Promise<Layout> {
