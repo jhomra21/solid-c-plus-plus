@@ -56,7 +56,7 @@ JS, layout and painting run on the main thread each frame, as in Rune. High-freq
 Layout, text, drawing, animation, waveforms and audio. JS holds app state and Solid's reactive updates.
 
 **D-15. FreeType for glyphs on every platform.** (2026-12-07)
-Identical text everywhere keeps headless PNG tests stable. Rejected: CoreText on Mac.
+Identical text everywhere keeps headless PNG tests stable. Rejected: CoreText on Mac. Changed by D-73: HarfBuzz's raster library draws color glyphs, if an experiment passes. FreeType still draws all others.
 
 **D-16. App views use shared engine primitives.** (2026-12-07)
 `View`, `Text`, `Pressable`, `TextInput`, `ScrollView`, `VirtualList` and overlays, styled with typed style objects and design tokens. No CSS, Tailwind, Kobalte or DOM APIs in app views.
@@ -279,7 +279,7 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
   - Footprint at 8 s: 34.8 against 35.9 MB. Peak is about 220 MB for both and for the C++ twin, so it comes from the GPU stack.
   - Stripped size: 44.06 against 8.99 MB. JavaScriptCore ships with macOS.
 - **Decision rule outcome: V8 stays.** Its p95 is better, not 15% worse, and JavaScriptCore wins startup only, not p99 or memory. Open: V8 is at the 150 ms startup line and not proven under it (the limit assumes a snapshot, which does not exist yet), and the 150 MB memory limit needs the M4 stress scene.
-- **Devtools:** V8's inspector is in the pinned build, but our host does not serve it yet (Phase 3). JavaScriptCore is reachable from Safari through `JSGlobalContextSetInspectable` (`SCX_INSPECTABLE=1`, `--inspectable`), macOS only. Attaching Safari was not tried.
+- **Devtools:** V8's inspector is in the pinned build, but our host does not serve it yet (Phase 6, D-73). JavaScriptCore is reachable from Safari through `JSGlobalContextSetInspectable` (`SCX_INSPECTABLE=1`, `--inspectable`), macOS only. Attaching Safari was not tried.
 - **macOS bench backend:** a native helper `scx-bench-mac` samples pixels for launch (ScreenCaptureKit permission was already granted on this Mac). It reads memory as `phys_footprint` and its lifetime peak through `proc_pid_rusage` via `bun:ffi`. Rejected: a script-only backend, which cannot read `phys_footprint`.
 - **bench:compare on the Mac (420x400 pt):**
 
@@ -311,7 +311,7 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **M4a on Windows** (RTX 5070 Ti, D3D11, 1440x900 pt, 32,191 nodes): the frame's own work is 31.3 ms at p50, so the frame-time limits fail. The JS-time, 10,000-op batch (0.72 ms median), memory (116 MB) and zero-JS live-slot limits pass. A one-second JS stall freezes meters and the playhead for about 1,031 ms in both variants, the baseline Phase 4 must remove.
 - **The cause is text.** Without labels, the frame's own work is 0.65 ms. Paint shapes all of about 20,000 labels again every frame, and draws the rows that are scrolled out of view.
 - **User's decision: fix it in Phase 0, with two changes.** Rejected: caching text without culling, and recording the miss and leaving the fix to Phase 4.
-  - **Cache shaped text.** An engine-owned, byte-budgeted LRU keyed by text, font face, pixel size at scale, and weight (wrap width joins the key when wrapping arrives). Each node keeps a handle and an epoch. The epoch is bumped on a font-face change, a scale change or a glyph-atlas reset.
+  - **Cache shaped text.** An engine-owned, byte-budgeted LRU keyed by text, font face, pixel size at scale, and weight (this said that the wrap width joins the key when wrapping arrives; D-73 changed that). Each node keeps a handle and an epoch. The epoch is bumped on a font-face change, a scale change or a glyph-atlas reset.
   - **Cull per node in paint.** Skip a node's own drawing when its absolute box (parent offset, rect, `translate`, text ink bounds) is entirely outside the window. Keep walking its children, so children that overflow it or are translated into view still draw. Culling whole subtrees, and reusing GPU instance buffers across frames, wait for measurements after this.
 - **Research:** `plans/research/text-cache-culling.md` covers Rune (source at 3b47d28), Zed GPUI, egui, cosmic-text/Iced, Skia, Blink, WebRender, Flutter and Slint. Rune keys its shaped-layout cache on text, style, scale and wrap width; it invalidates by a text epoch, purges glyphs on a scale change, and paint sets a per-node `visible` flag from the clip.
 - **Frame-time limits are checked against the frame's own work:** JS, apply, layout, paint, GPU record and submit. Excluded is the wait for the screen (acquire, present, vsync), which is reported next to it. This follows Rune's perf monitor, which puts `DisplayLink`, `Acquire` and `Present` in a separate "Pacing" group (`crates/rune-perf-monitor/src/stages.rs`). It also follows the user's request to do as Rune does. Rejected: checking the full frame with vsync off.
@@ -721,3 +721,12 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **Consequence:** the CPU reference renderer (D-64) may now be merged, once its steps are reviewed and green in CI. Phase 3 starts with a written design, together with the launcher's first step (D-71).
 - **Still open:** the items at the end of the report. One is not settled by the measurements: with 64 changed items per frame, the box shader fix may cost up to about 0.016 ms p95 on the Mac (limit 2 ms). Rejected: repeating that measurement before closing the phase.
 - **Phase 3 design (owner, 2026-12-31):** Fable 5.2 writes it at medium effort, as a document the owner approves before any code. Rejected: Opus writing it, with or without a review by Fable.
+
+**D-73. The Phase 3 design is approved.** (2026-12-31)
+- **Owner:** approved `plans/phase-3-design.md` (text, editing, IME) and answered its six questions. Code may start, in the order of its section 6: the parts that Scx-launch needs come first.
+- **Large fonts:** Chinese, Japanese, Korean and color emoji come in optional font packs that an app adds to its manifest. Arabic, Hebrew and Devanagari are always included. Without a pack, a desktop app falls back to a system font and the browser shows empty boxes. Text is promised to be identical everywhere (D-15) for the fonts an app declares, not for system fonts. Rejected: system fonts first; including everything in every app (about 21 MB more).
+- **Color emoji:** vector emoji (COLR v1), drawn by the raster library that comes with HarfBuzz. This changes D-15 for color glyphs only. Experiment E1 has to pass first; if it fails, the result goes to the owner. Rejected: bitmap emoji; one-color emoji for now.
+- **Windows text input:** Text Services Framework. Experiment E4 comes before its main code. If it stalls, IMM32 is the way back and the owner decides. Rejected: IMM32, which has no voice typing according to two open bug reports; IMM32 now and the other later.
+- **`Text` wraps by default,** as on the web and in React Native. M2 measures the cost in `stress-daw` and reports it before it is merged. Rejected: one line unless a prop is set.
+- **Text cache (changes D-46):** the wrap width is not in the shaping key. Shaped text and line breaks have separate cache levels under the same 8 MiB (D-48). Rejected: one key that includes the width.
+- **V8 inspector (corrects D-44):** Phase 6, not Phase 3.

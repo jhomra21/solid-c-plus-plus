@@ -1,6 +1,6 @@
 # Handoff: where the work stands (2026-12-31)
 
-When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/decisions.md` (D-61 to D-72) and `plans/phase-2-report.md` first.
+When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/decisions.md` (D-61 to D-73) and `plans/phase-2-report.md` first.
 
 ## State
 
@@ -16,7 +16,7 @@ When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/d
 1. Finish and review R4, then R5 (`plans/cpu-reference-renderer-design.md`).
 2. On the Mac, run the finished code: `bun tools/ref/hashes.ts` (the `rounded` hashes have not been compared there), `bun tools/ref/measure.ts --scenes all`, `bun tools/ref/measure.ts --apps 2000 --reference --jobs 6`, the tear rule and its plants. The Mac numbers in `caps.json` come from a throwaway script, not from this code.
 3. Merge the renderer by fast-forward on the commit that is green in CI.
-4. Phase 3 (text, editing, IME): the design is `plans/phase-3-design.md`. It is written and reviewed, and it waits for the owner's answers to its section 8. No code before the owner approves it (D-72). The launcher's step L1 is designed after that (D-71, `plans/launcher.md`).
+4. Phase 3 (text, editing, IME): the design is `plans/phase-3-design.md`. The owner approved it (D-73). Work in the order of its section 6: M0, M1, M2, M4, M6, M7, M8 and M11 first, because the launcher's step L1 needs them (D-71, `plans/launcher.md`). L1 gets its own short design.
 
 ## Rules that are easy to miss
 

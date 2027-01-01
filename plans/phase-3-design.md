@@ -1,6 +1,6 @@
 # Phase 3 design: text, editing and IME
 
-Status: design for the owner's approval (D-72). No code is written before the owner approves it and answers section 8.
+Status: approved by the owner on 2026-12-31 (D-73), who chose the recommended answer to every question in section 8.
 Written 2026-12-31 against master `93c37be`. Rune reference: `anomalyco/rune` at `fe9b5cfd`. Solid guidance: `solidjs/solid` main, `packages/solid/CHEATSHEET.md` and `documentation/solid-2.0/01-reactivity-batching-effects.md`.
 Reviewed by the parent agent the same day, which corrected the points listed in section 11.
 Every outside fact used here names its source. Facts that could not be checked are marked "unverified" where they appear and are collected in section 9. There are no calendar estimates in this document.
@@ -227,7 +227,7 @@ CJK and color emoji are too large to treat the same way. Sizes from the same API
 
 A family with one weight in the manifest uses it for every `font_weight`: there is no synthetic bold. The CJK pack lists Regular only; an app that wants a heavier weight adds that file and its size (Bold of the full CJK font is 17,002,248 bytes).
 
-All are OFL 1.1 (noto-emoji README). Who ships these, and when, is owner question Q1. The rest of this section describes the recommended answer: **font packs**.
+All are OFL 1.1 (noto-emoji README). Who ships these, and when, is owner question Q1. The rest of this section describes the chosen answer: **font packs**.
 
 #### 4.2.2 The fallback chain
 
@@ -301,7 +301,7 @@ For every family in the manifest, the same string gives the same glyphs at the s
 
 ### 4.3 Color emoji
 
-This section assumes the recommended answer to Q2 (COLR v1 through HarfBuzz's raster library). The atlas, instance and reference-renderer parts are the same under the other answer.
+This section follows the chosen answer to Q2 (COLR v1 through HarfBuzz's raster library). The atlas, instance and reference-renderer parts are the same under the other answer.
 
 #### 4.3.1 Rasterizing
 
@@ -610,7 +610,7 @@ D-10 allows one hidden text input in the platform layer. It is a `<textarea>` cr
 
 #### 4.6.4 Windows
 
-This section assumes the recommended answer to Q3 (TSF). The Windows platform layer implements a TSF text store over the snapshot.
+This section follows the chosen answer to Q3 (TSF). The Windows platform layer implements a TSF text store over the snapshot.
 
 - Setup, once per UI thread: `CoCreateInstance(CLSID_TF_ThreadMgr)`, `ITfThreadMgr::Activate`, `CreateDocumentMgr`, `CreateContext` with the store, `Push`; `AssociateFocus(hwnd, docMgr)` while an editable node has focus and a null document manager otherwise, so input methods are off outside text fields. COM is initialized single-threaded on the window's thread; there is no new thread.
 - The store implements `ITextStoreACP2` and `ITfContextOwnerCompositionSink`. Positions are UTF-16 code units. The document it shows to TSF is the committed text with the composition spliced in at its place, because TSF writes composing text into the store. Writes inside a composition become preedit events; `OnEndComposition` becomes a commit of the composed text; `InsertTextAtSelection` with no composition (voice typing, the emoji panel) becomes a commit.
@@ -1450,7 +1450,7 @@ class Focus {
 
 ## 8. Owner questions
 
-Each stands alone. The recommendation is first.
+Answered on 2026-12-31: option A for all six (D-73). The options are kept here for the reasons. The recommendation is first.
 
 **Q1. Who supplies fonts for CJK and color emoji?**
 Arabic, Hebrew and Devanagari cost 0.69 MB together and are bundled. CJK costs 4.5 to 16.4 MB and emoji 3.0 to 10.7 MB.
