@@ -9,3 +9,9 @@ scx_target_defaults(scx-win)
 add_library(scx-native-platform INTERFACE)
 add_library(scx::native_platform ALIAS scx-native-platform)
 target_link_libraries(scx-native-platform INTERFACE scx::win)
+
+# Makes Windows call the window back while the loop sleeps and between two waits (tools/e2e/wake.test.ts).
+add_executable(scx-wake-lab wake-lab/main.cc)
+target_link_libraries(scx-wake-lab PRIVATE scx::win user32)
+target_compile_definitions(scx-wake-lab PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+scx_target_defaults(scx-wake-lab)

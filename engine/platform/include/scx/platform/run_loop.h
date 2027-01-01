@@ -20,6 +20,19 @@ class FrameHandler {
   virtual ~FrameHandler() = default;
 
   virtual void on_event(Window& window, const Event& event) = 0;
+
+  /**
+   * Whether on_turn() has work already, whatever the OS says: the loop asks before it sleeps, so
+   * work that arrived since the last turn is never slept on, even if its wake() was lost.
+   */
+  virtual bool turn_due() const { return false; }
+  /**
+   * Once in each turn, after the turn's events and deadline and before its frame, also when no
+   * frame is drawn and when the window is hidden. A change it makes to the tree is drawn by the
+   * frame of the same turn. Do nothing here when nothing is due.
+   */
+  virtual void on_turn(Window& /*window*/) {}
+
   /**
    * Called when the window needs pixels: the first turn, a resize or scale change, an expose, and
    * after Window::invalidate(). Paint and present here. An app that animates calls
@@ -42,13 +55,17 @@ class FrameHandler {
 
   /** When the loop must wake with no OS message, for a timer. None means it can sleep forever. */
   virtual std::optional<Clock::time_point> deadline() const { return std::nullopt; }
-  /** Called once the deadline has passed. It must move or clear the deadline, or the loop spins. */
+  /**
+   * Called once the deadline has passed. It, or the on_turn() after it, must move or clear the
+   * deadline, or the loop spins.
+   */
   virtual void on_deadline(Window& /*window*/) {}
 };
 
 /**
  * Runs until the window is closed. The loop draws on demand: it sleeps in the OS message wait and
- * calls on_frame only for a resize, an expose or an invalidate(). A close request is forwarded to
+ * calls on_frame only for a resize, an expose or an invalidate(). A turn is the OS events, the
+ * deadline, on_turn, then the frame if one is wanted. A close request is forwarded to
  * the handler, which decides whether to call Window::request_close(). Presenting (vsync) still
  * paces a run of frames, so a handler that invalidates every frame runs at the display's rate.
  *

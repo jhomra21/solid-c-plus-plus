@@ -106,15 +106,16 @@ class WindowedApp final : public platform::FrameHandler {
 
     runtime_->set_viewport(&font_, metrics.logical_width, metrics.logical_height);
 
-    // Every applied batch asks the window for a frame: this is what draws a tree change. Not while
-    // a frame is being made: that frame already shows it, and another would be an empty one.
+    // Every applied batch asks the window for a frame: this is what draws a tree change, in the
+    // turn that made it. Not while a frame is being made: that frame already shows it, and another
+    // would be an empty one.
     const auto invalidate = [this, &window] {
       if (!in_frame_) window.invalidate();
     };
 
     invalidate_ = invalidate;
     document_->set_change_listener(invalidate);
-    runtime_->set_invalidate(invalidate);
+    runtime_->use_turns();
 
     const Clock::time_point start = Clock::now();
 
@@ -169,31 +170,36 @@ class WindowedApp final : public platform::FrameHandler {
     }
   }
 
-  /** Runs the JS side of a frame and the bench's edit; false when the run stopped. */
+  /** Applies the bench's edit; false when the run stopped. */
   bool prepare_frame(platform::Window& window) {
-    // Due timers, the frame hook, the microtask drain and the apply, only when something asked.
+    // The bench's edit is part of the frame: apply, marks and what they save all land in `work`.
     in_frame_ = true;
-    const Outcome prepared = runtime_->frame_begin();
+    const std::string refused = edit_frame();
 
     in_frame_ = false;
 
-    if (!prepared) {
-      stop(window, prepared.error());
+    if (refused.empty()) return true;
+    stop(window, refused);
 
-      return false;
-    }
-
-    // The bench's edit is part of the frame: apply, marks and what they save all land in `work`.
-    if (const std::string refused = edit_frame(); !refused.empty()) {
-      stop(window, refused);
-
-      return false;
-    }
-
-    return true;
+    return false;
   }
 
   void on_invalidated() override { invalidated_ = true; }
+
+  bool turn_due() const override { return runtime_->turn_due(); }
+
+  void on_turn(platform::Window& window) override {
+    if (!runtime_->turn_due()) return;
+    const AllocationCounter counter = allocation_counter();
+    const std::uint64_t allocs_before = allocated(counter);
+    const auto begun = std::chrono::steady_clock::now();
+    const Outcome ran = runtime_->turn();
+
+    turn_ns_ += nanoseconds_since(begun);
+    turn_allocs_ += allocated(counter) - allocs_before;
+
+    if (!ran) stop(window, ran.error());
+  }
 
   void on_frame(platform::Window& window) override {
     startup::mark("first_frame_callback");
@@ -226,7 +232,10 @@ class WindowedApp final : public platform::FrameHandler {
       return;
     }
 
-    bench_frame(window, std::chrono::nanoseconds(ended - begun).count(), allocs);
+    // The turns since the last frame are part of what this one cost: they made what it shows.
+    bench_frame(window,
+                std::chrono::nanoseconds(ended - begun).count() + std::exchange(turn_ns_, 0),
+                allocs + std::exchange(turn_allocs_, 0));
     save_window_snap(window, *drawn);
     save_dev_snap(*drawn);
 
@@ -595,6 +604,9 @@ class WindowedApp final : public platform::FrameHandler {
   std::optional<Clock::time_point> exit_at_;
   std::optional<Clock::time_point> update_at_;
   bool in_frame_ = false;
+  /** Time and allocations of the turns since the last frame, for the bench. */
+  std::int64_t turn_ns_ = 0;
+  std::uint64_t turn_allocs_ = 0;
   std::function<void()> invalidate_;
   Clock::time_point dev_next_;
   bool reloaded_ = false;

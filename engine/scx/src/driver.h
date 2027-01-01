@@ -82,14 +82,17 @@ class Driver {
   virtual void trace(std::string_view json) const = 0;
 
   /**
-   * The start of a window frame, before layout: a JS app runs its due timers, then its frame hook,
-   * the microtask drain and the apply, and only when something asked for it. A frame with no
-   * events, due timers or requested work enters JS zero times (plan section 4).
+   * One turn of the window loop, drawn or not: a JS app gets its event records, then its service
+   * answers, its due timers, its frame hook, the microtask drain and the apply, all at one time.
+   * A turn with nothing waiting enters JS zero times (plan section 4). A C++ app has done its work
+   * when the input or the timer came.
    */
-  virtual Outcome frame_begin() { return {}; }
-  /** What a requested frame calls: the window's invalidate(). */
-  virtual void set_invalidate(const std::function<void()>& /*invalidate*/) {}
-  /** The window loop's deadline passed: ask for the frame that will run the due timers. */
+  virtual Outcome turn() { return {}; }
+  /** Whether turn() has something to do now. */
+  virtual bool turn_due() const { return false; }
+  /** A window loop will call turn(), so input() leaves its records for it, one dispatch for all. */
+  virtual void use_turns() {}
+  /** The window loop's deadline passed. A JS app runs its due timers in the turn that follows. */
   virtual Outcome deadline_passed() { return advance_to(now()); }
 
   /** JS apps: calls the app's update function (the host-driven reactive update). */

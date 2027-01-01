@@ -266,6 +266,14 @@ Result<std::size_t> Session::advance_virtual(VirtualClock& clock, Millis target)
   return total;
 }
 
+bool Session::turn_due(Millis now) const {
+  // A header that JS broke has no size to trust: the dispatch reports it.
+  if (frame_wanted_ || events_->size() != 0 || !events_->check().empty()) return true;
+  const std::optional<Millis> timer = timers_->next_due();
+
+  return timer && *timer <= now;
+}
+
 bool Session::pump_if_wanted() {
   if (!frame_wanted_) return false;
   pump();

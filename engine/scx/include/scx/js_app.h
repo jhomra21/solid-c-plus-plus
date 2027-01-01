@@ -116,7 +116,7 @@ class JsApp {
 
   tree::Document& document() { return *document_; }
 
-  /** What JS's requestFrame() calls: the window's invalidate(). */
+  /** What JS's requestFrame() calls, for a host that does not ask turn_due() before it sleeps. */
   void set_frame_requester(std::function<void()> requester) {
     frame_requester_ = std::move(requester);
   }
@@ -156,8 +156,10 @@ class JsApp {
   /** Applies what JS committed and lays out, so what comes next sees the writes of JS. */
   void sync();
 
-  /** The start of a window frame: runs the timers due now, then pump() when anything wants it. */
+  /** A turn after its events: runs the timers due now, then pump() when anything wants it. */
   void frame(Millis now);
+  /** Whether a turn at `now` would enter JS: dispatch_events() or frame() has something to do. */
+  bool turn_due(Millis now) const { return session_->turn_due(now); }
 
   /** Moves a virtual clock to `target`, running timers on the way. The error is one line. */
   std::expected<void, std::string> advance_virtual(VirtualClock& clock, Millis target);

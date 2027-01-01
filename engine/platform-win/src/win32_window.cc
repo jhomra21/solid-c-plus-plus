@@ -75,8 +75,6 @@ class Win32Window final : public Window {
   void request_close() override;
   std::vector<Event> poll_events() override;
   std::vector<Event> wait_events(std::optional<std::chrono::milliseconds> timeout) override;
-
- protected:
   void wake() override;
 
  private:
@@ -250,6 +248,10 @@ std::vector<Event> Win32Window::poll_events() {
 }
 
 std::vector<Event> Win32Window::wait_events(std::optional<std::chrono::milliseconds> timeout) {
+  // A window procedure queued these between two waits, inside a call such as SetWindowPos or
+  // show(). No message will come for them, so there is nothing to sleep for.
+  if (!pending_.empty()) return poll_events();
+
   const DWORD limit = timeout ? static_cast<DWORD>(std::clamp<std::int64_t>(
                                     timeout->count(), 0, std::numeric_limits<LONG>::max()))
                               : INFINITE;
@@ -262,8 +264,8 @@ std::vector<Event> Win32Window::wait_events(std::optional<std::chrono::milliseco
 }
 
 void Win32Window::wake() {
-  // PostMessageW is safe from any thread. The handle is cleared only on the loop's thread, and a
-  // post to a window that just closed fails harmlessly.
+  // PostMessageW is safe from any thread, and so is reading the handle: other threads stop calling
+  // before request_close() clears it (window.h).
   if (hwnd_ != nullptr) PostMessageW(hwnd_, kWakeMessage, 0, 0);
 }
 

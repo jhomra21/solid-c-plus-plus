@@ -321,7 +321,7 @@ class Drive {
   void frame(const json::Value& value) {
     if (!only_fields(value, "frame", {"step"})) return;
 
-    if (const Outcome ran = env_.script.runtime->frame_begin(); !ran) {
+    if (const Outcome ran = env_.script.runtime->turn(); !ran) {
       fail(std::format("script step {} (frame): {}", step_, ran.error()));
 
       return;

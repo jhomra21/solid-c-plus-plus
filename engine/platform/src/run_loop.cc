@@ -37,12 +37,14 @@ bool take_invalidation(Window& window, FrameHandler& handler) {
 // delivery) and holds nothing a first frame needs; the window is still hidden, so waiting for it
 // only delays the first visible pixels. Events that arrived meanwhile are handled on the next turn.
 void draw_before_first_poll(Window& window, FrameHandler& handler) {
-  if (take_invalidation(window, handler)) handler.on_frame(window);
+  handler.on_turn(window);
+
+  if (take_invalidation(window, handler) && window.is_open()) handler.on_frame(window);
 }
 
-// An invalidation already waiting must not sleep: only look at the OS queue.
+// Work already waiting, a frame or a turn, must not sleep: only look at the OS queue.
 std::vector<Event> next_events(Window& window, FrameHandler& handler, bool frame) {
-  if (frame) return window.poll_events();
+  if (frame || handler.turn_due()) return window.poll_events();
   const auto limit = wait_time(handler);
   const auto before = FrameHandler::Clock::now();
   std::vector<Event> events = window.wait_events(limit);
@@ -69,6 +71,8 @@ void run(Window& window, FrameHandler& handler) {
     }
 
     if (window.is_open() && deadline_passed(handler)) handler.on_deadline(window);
+
+    if (window.is_open()) handler.on_turn(window);
 
     frame = take_invalidation(window, handler) || frame;
 
