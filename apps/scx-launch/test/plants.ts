@@ -41,6 +41,8 @@ export const PLANTS: readonly Plant[] = [
   { rule: "[unit-names]", test: TABLES, file: UNITS, find: "return CASED.get(spaced) ?? WORDS.get(fold(spaced));", replace: "return WORDS.get(fold(spaced));" },
   { rule: "[answer-not-app]", test: TABLES, file: MATH, find: "result.operations === 0 ? null", replace: "result.operations < 0 ? null" },
   { rule: "[answer-limits]", test: TABLES, file: MATH, find: "const MAX_DEPTH = 64;", replace: "const MAX_DEPTH = 500;" },
+  { rule: "[exact-limit]", test: TABLES, file: NUMBER, find: "const MAX_BITS = 1024;", replace: "const MAX_BITS = 4096;" },
+  { rule: "[exact-work]", test: TABLES, file: NUMBER, find: "const EXACT_WORK = 16_384;", replace: "const EXACT_WORK = 100_000_000;" },
   { rule: "[math-no-answer]", test: TABLES, file: NUMBER, find: "if (d === 0n) return null;", replace: "if (d === 0n) return { exact: true, n: 0n, d: 1n };" },
   { rule: "[answer-copy]", test: TABLES, file: NUMBER, find: "copy: `${sign}${text}` };", replace: "copy: `${sign}${group(text)}` };" },
   { rule: "[fold-decomposed]", test: TABLES, file: FOLD, find: "return TABLE.get(point) ?? String.fromCodePoint(point);", replace: "return TABLE.get(point) || String.fromCodePoint(point);" },
@@ -51,6 +53,8 @@ export const PLANTS: readonly Plant[] = [
   { rule: "[zone-gap-and-overlap]", test: TABLES, file: ZONES, find: "Math.min(...valid)", replace: "Math.max(...valid)" },
   { rule: "[zone-day]", test: TABLES, file: ZONES, find: 'days > 0 ? " tomorrow" : " yesterday"', replace: 'days > 0 ? " yesterday" : " tomorrow"' },
   { rule: "[zone-names]", test: TABLES, file: ZONES, find: "map.set(short, id);", replace: "if (!map.has(short)) map.set(short, id);" },
+  { rule: "[download-retried]", test: "apps/scx-launch/test/download.test.ts", file: "tools/zones/pinned.ts", find: "const ATTEMPTS = 4;", replace: "const ATTEMPTS = 1;" },
+  { rule: "[download-wrong-hash]", test: "apps/scx-launch/test/download.test.ts", file: "tools/zones/pinned.ts", find: "if (actual !== pin.sha256) throw", replace: 'if (actual === "") throw' },
   {
     rule: "[fold-in-v8]",
     test: V8,

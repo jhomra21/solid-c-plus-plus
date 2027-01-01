@@ -23,11 +23,16 @@ bun run launch:test          # the rules; needs a built engine for [fold-in-v8] 
 bun run launch:test:plants   # every planted bug must make its rule fail
 bun run launch:check         # the generated tables still come from the pinned files
 bun run launch:generate      # after changing a pin or a generator
+bun run launch:measure       # what answer() costs in our V8; needs a release scx-js-run (or set SCX_JS_RUN)
 ```
+
+The nightly tear run also runs the five tear rules at 1,000 cases with the date as the seed, as its stage
+`nightly-launch` (`bun tools/tear/run.ts nightly-launch`).
 
 ## Generated tables and their sources
 
 All are pinned by SHA-256 in `deps.lock.json` and read only by the generators and tests, not by a build.
+They are kept in `build/launch-data` (CI caches it); a failed download is tried four times.
 
 | Table | From | Size |
 | --- | --- | --- |
@@ -61,6 +66,68 @@ file, both pinned.
 
 Unit factors are cited in `core/answers/units.ts`. The stone (14 lb) is the one factor without a standards-body source.
 
+## Limits of a question
+
+A question is answered while its text is typed, so it must not cost a frame.
+
+- 1,000 characters and 64 levels of nesting at most.
+- A fraction is exact up to 1,024 bits above and below the line. Past that it goes on as a double.
+- One question may have 16,384 bits reduced exactly. A typed sum uses a few hundred. Past that it goes on in doubles.
+  The value limit alone is not enough: one reduction at 1,024 bits takes about 65 µs in our V8, and a question holds about
+  500 operations.
+- A value that a double cannot hold with 53 bits (above about 1.8e308, or below about 2.2e-308) is no answer once it has
+  to be a double. That includes a value on the way to a smaller result, as in `7^1400/3^2500`.
+- A unit is looked up only in a text no longer than the longest unit name.
+
+The longest questions found for each path, from `bun run launch:measure` (`test/worst-questions.ts` has the texts). Mean
+of repeated calls after the first, release `scx-js-run`, Windows on a Ryzen 9 9900X, one run each. "Before" is the
+core before these limits. Not measured on the Mac.
+
+| Question | Characters | Before ms | Now ms | Answered |
+| --- | --- | --- | --- | --- |
+| units of a long sum | 998 | 3.175 | 0.647 | yes |
+| 500 ones added | 999 | 0.394 | 0.508 | yes |
+| sum of 1/p | 999 | 3.741 | 0.458 | yes |
+| sum of p/q, big primes | 999 | 3.030 | 0.345 | yes |
+| round of big quotients | 991 | 0.576 | 0.318 | yes |
+| decimals times decimals | 999 | 4.927 | 0.310 | yes |
+| sum within the allowance, then ones | 1000 | 31.286 | 0.278 | yes |
+| sqrt of big numbers | 997 | 0.328 | 0.271 | yes |
+| sum of 7^360/3^640 | 997 | 5.342 | 0.265 | yes |
+| product of big quotients | 981 | 4.786 | 0.260 | no, now yes |
+| sum of coprime powers to 255 bits | 1000 | 4.698 | 0.246 | yes |
+| sum of 7^90/3^160 | 991 | 1.070 | 0.244 | yes |
+| sum of coprime powers | 995 | 52.000 | 0.183 | yes |
+| 480 closing parentheses and a unit | 999 | 9.182 | 0.179 | no |
+| sqrt of 1023 bits | 997 | 0.045 | 0.164 | no, now yes |
+| percent of percent | 997 | 0.140 | 0.158 | no |
+| repeated in | 1000 | 4.614 | 0.133 | no |
+| power tower | 999 | 0.100 | 0.109 | no |
+| time in, and in again | 999 | 4.614 | 0.103 | no |
+| units all the way | 999 | 7.630 | 0.101 | no |
+| 990 minus signs | 1000 | 0.082 | 0.083 | no |
+| words before a unit question | 1000 | 7.885 | 0.077 | no |
+| 980 digits and a unit | 1000 | 9.227 | 0.076 | yes, now no |
+| round of 1023 bits | 993 | 0.246 | 0.073 | yes, now no |
+| 500 e multiplied | 999 | 0.070 | 0.069 | yes |
+| powers of 2 added | 995 | 0.282 | 0.046 | yes, now no |
+| sum of 7^1400/3^2500 | 995 | 144.000 | 0.040 | yes, now no |
+| time in a long accented word | 1000 | 0.057 | 0.038 | no |
+| time in a long word | 1000 | 0.057 | 0.038 | no |
+| thousands separators | 999 | 0.021 | 0.036 | yes, now no |
+| one number of 998 digits | 1000 | 0.019 | 0.033 | yes, now no |
+| long fractions | 910 | 0.019 | 0.027 | yes |
+| long word, a name | 1000 | 0.022 | 0.022 | no |
+| unit question of accents | 1000 | 0.071 | 0.022 | no |
+| time in spaces | 1000 | 0.026 | 0.021 | no |
+| long target unit | 1000 | 0.036 | 0.019 | no |
+| one decimal of 995 digits | 999 | 0.038 | 0.017 | yes |
+| spaces inside a unit | 997 | 0.011 | 0.013 | yes |
+| ordinary: 10 km to mi | 11 | 0.006 | 0.007 | yes |
+| ordinary: 3pm pst in tokyo | 16 | 0.006 | 0.006 | yes |
+| spaces inside a sum | 1000 | 0.003 | 0.004 | yes |
+| ordinary: 1.005^360*200000 | 16 | 0.234 | 0.003 | yes |
+
 ## L1a: how it can fail
 
 Written before the code (D-18). Rows 24 to 32 are the design's (section 7); rows 33 on are what else can fail. The name in
@@ -75,7 +142,7 @@ brackets is the title of the rule or test that proves the row.
 | 28 | A unit goes one way and does not come back. | tear `units-roundtrip`, and `[unit-values]`, a table of published values. |
 | 29 | A wrong hour on the days the clocks change. | tear `zones-equal-reference`: every zone, times in the next 10 years, against Bun's `Intl`; where the two databases differ, against the source file. |
 | 30 | An app name is taken for a question (`1Password`, `7-Zip`). | `[answer-not-app]` |
-| 31 | A very long or deeply nested text stalls the frame. | `[answer-limits]`: 1,000 characters and 64 levels at most. |
+| 31 | A very long or deeply nested text stalls the frame. | `[answer-limits]`: 1,000 characters and 64 levels at most. `[exact-limit]` and `[exact-work]`: how much is computed exactly. |
 | 32 | An accented or Cyrillic name is not found natively, although it is in the browser. | `[fold-in-v8]`: the same table of names in Bun and in our V8. |
 | 33 | `core/` uses a string function our V8 does not have (`normalize`, `toLowerCase`, `localeCompare`, `\p{...}`), so it works in Bun only. | `[no-missing-functions]` reads the sources; `[fold-in-v8]` and `[answers-in-v8]` run them. |
 | 34 | A name stored decomposed (a macOS file name) is not found by the composed text, or the reverse. | `[fold-decomposed]` |
@@ -83,7 +150,7 @@ brackets is the title of the rule or test that proves the row.
 | 36 | A damaged usage state throws, or loads numbers and shapes that break ranking later. | `[usage-damaged]`: an error value. |
 | 37 | The learned state grows without limit, or a full one never learns a new pair. | `[usage-caps]` |
 | 38 | The clock moves back and scores grow. | `[usage-clock-back]` |
-| 39 | A huge power (`9^9^9`) runs for seconds or runs out of memory. | `[answer-limits]` |
+| 39 | A huge power (`9^9^9`) runs for seconds or runs out of memory. | `[answer-limits]`, `[exact-limit]` |
 | 40 | Division by zero or overflow shows `Infinity` or `NaN`. | `[math-no-answer]` |
 | 41 | The copied value has separators, or differs from the shown one. | `[answer-copy]` |
 | 42 | `in` is read as the separator when it means inch, or `Mb` and `MB` are taken for the same unit. | `[unit-names]` |
@@ -91,3 +158,5 @@ brackets is the title of the rule or test that proves the row.
 | 44 | The zone table differs from its source at some change. | The generator checks every change of the next 10 years and writes nothing if one differs. |
 | 45 | The answer names the wrong day across the date line. | `[zone-day]` |
 | 46 | An abbreviation or city with two meanings gives an unexpected place. | `[zone-names]`: one documented meaning, and the answer shows the city. |
+| 47 | A data host answers with an error once, or drops the connection, and the CI run fails. | `[download-retried]`: four tries, with a longer pause each time. |
+| 48 | A wrong file is accepted, or asked for again until it passes. | `[download-wrong-hash]`: one request, then a failure; also the `pin-refused` plant. |

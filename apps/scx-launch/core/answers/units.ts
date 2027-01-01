@@ -159,8 +159,13 @@ const CASED = index((each) => each.cased);
 
 const WORDS = index((each) => each.words.map(fold));
 
+/** No unit has a longer name, so nothing longer is looked up. */
+const LONGEST_NAME = Math.max(...UNITS.flatMap((each) => [...each.cased, ...each.words].map((name) => name.length)));
+
 export function unitNamed(name: string): Unit | undefined {
   const spaced = name.trim().replaceAll(/\s+/gu, " ");
+
+  if (spaced.length > LONGEST_NAME) return undefined;
 
   return CASED.get(spaced) ?? WORDS.get(fold(spaced));
 }
@@ -190,7 +195,7 @@ function converted(amount: Num, from: Unit, to: Unit): Num | null {
 
 /** The amount and the unit at the start: "5 fl oz" is 5 of "fl oz", so the longest unit that ends the text wins. */
 function quantity(text: string): { readonly amount: Num; readonly unit: Unit } | null {
-  for (let at = 1; at < text.length; at += 1) {
+  for (let at = Math.max(1, text.length - LONGEST_NAME - 1); at < text.length; at += 1) {
     const boundary = /[\s\d).]/u.test(text[at - 1] ?? "");
     const found = boundary ? unitNamed(text.slice(at)) : undefined;
 
@@ -207,11 +212,14 @@ function quantity(text: string): { readonly amount: Num; readonly unit: Unit } |
 const QUESTION = /^(.*\S)\s+(?:to|as|in)\s+(\S.*)$/iu;
 
 export function units(text: string): Written | null {
-  const [, left = "", right = ""] = QUESTION.exec(text.trim()) ?? [];
-  const source = quantity(left);
+  // One space for any run of them: the pattern and the names then cost what the words do.
+  const [, left = "", right = ""] = QUESTION.exec(text.trim().replaceAll(/\s+/gu, " ")) ?? [];
   const target = unitNamed(right);
 
-  if (source === null || target === undefined || source.unit.kind !== target.kind) return null;
+  if (target === undefined) return null;
+  const source = quantity(left);
+
+  if (source === null || source.unit.kind !== target.kind) return null;
   const value = converted(source.amount, source.unit, target);
 
   if (value === null) return null;

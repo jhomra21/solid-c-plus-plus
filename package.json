@@ -46,6 +46,7 @@
     "launch:generate": "bun tools/unicode/gen-fold.ts && bun tools/zones/gen-zones.ts",
     "launch:test": "bun test apps/scx-launch/test",
     "launch:test:plants": "bun apps/scx-launch/test/run-plants.ts",
+    "launch:measure": "bun apps/scx-launch/test/measure.ts",
     "launch:check": "bun tools/unicode/gen-fold.ts --check && bun tools/zones/gen-zones.ts --check"
   },
   "devDependencies": {

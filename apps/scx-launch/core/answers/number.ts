@@ -1,12 +1,25 @@
 /**
  * Numbers of the answers: exact fractions for as long as the operations allow, so that the 12 digits shown are right
- * (0.1+0.2-0.3 is 0), and doubles after a root, a logarithm, a trigonometric function, pi or e.
+ * (0.1+0.2-0.3 is 0), and doubles after a root, a logarithm, a trigonometric function, pi or e, and past the two limits below.
  */
 
 export type Num = { readonly exact: true; readonly n: bigint; readonly d: bigint } | { readonly exact: false; readonly x: number };
 
-/** A larger exact value is no answer. It bounds the time of one operation, whatever is typed (9^9^9). */
-const MAX_BITS = 4096;
+/** A value with more bits above or below the line goes on as a double. It bounds the time of one exact operation. */
+const MAX_BITS = 1024;
+
+/**
+ * The bits that one question may have reduced exactly. Reducing a fraction costs about its bits, and 1,000 characters hold
+ * hundreds of operations: without this a long sum of large fractions takes many frames. A typed sum uses a few hundred.
+ */
+const EXACT_WORK = 16_384;
+
+let work = 0;
+
+/** A new question gets the whole allowance. */
+export function newQuestion(): void {
+  work = 0;
+}
 
 const bits = (value: bigint): number => (value < 0n ? -value : value).toString(2).length;
 
@@ -19,18 +32,40 @@ function gcd(a: bigint, b: bigint): bigint {
   return x;
 }
 
+export function double(x: number): Num | null {
+  return Number.isFinite(x) ? { exact: false, x } : null;
+}
+
+/** n/d as a double, for sizes that doubles cannot hold one by one. */
+function ratio(n: bigint, d: bigint): number {
+  const top = Math.max(0, bits(n) - 1000);
+  const bottom = Math.max(0, bits(d) - 1000);
+
+  return (Number(n >> BigInt(top)) / Number(d >> BigInt(bottom))) * 2 ** (top - bottom);
+}
+
+/** The smallest double that still holds 53 bits; below it the 12 digits shown would be wrong. */
+const SMALLEST_NORMAL = 2 ** -1022;
+
+/** The double of a value past a limit. One too small for a double is no answer, not 0. */
+function approximate(x: number, zero: boolean): Num | null {
+  return Math.abs(x) < SMALLEST_NORMAL && !zero ? null : double(x);
+}
+
 export function fraction(n: bigint, d: bigint): Num | null {
   if (d === 0n) return null;
+  const size = bits(n) + bits(d);
+
+  work += size;
+
+  // A product of two values within the limit has at most twice its bits; only a long number as typed has more.
+  if (work > EXACT_WORK || size > 4 * MAX_BITS) return approximate(ratio(n, d), n === 0n);
   const divisor = d === 1n ? 1n : gcd(n, d < 0n ? -d : d);
   const sign = d < 0n ? -1n : 1n;
   const top = (sign * n) / divisor;
   const bottom = (sign * d) / divisor;
 
-  return bits(top) > MAX_BITS || bits(bottom) > MAX_BITS ? null : { exact: true, n: top, d: bottom };
-}
-
-export function double(x: number): Num | null {
-  return Number.isFinite(x) ? { exact: false, x } : null;
+  return bits(top) > MAX_BITS || bits(bottom) > MAX_BITS ? approximate(ratio(top, bottom), top === 0n) : { exact: true, n: top, d: bottom };
 }
 
 /** "1234.5" or "1,234.5". */
@@ -41,10 +76,7 @@ export function decimal(text: string): Num | null {
 }
 
 export function toDouble(value: Num): number {
-  if (!value.exact) return value.x;
-  const shift = BigInt(Math.max(0, Math.max(bits(value.n), bits(value.d)) - 1000));
-
-  return Number(value.n >> shift) / Number(value.d >> shift);
+  return value.exact ? ratio(value.n, value.d) : value.x;
 }
 
 /** A sum of doubles that cancels to less than their rounding error is 0, so sqrt(2)^2-2 shows 0. */
@@ -90,7 +122,8 @@ function integerPower(n: bigint, d: bigint, exponent: bigint): Num | null {
 
   if (d === 1n && (n === 0n || n === 1n || n === -1n)) return unitPower(n, exponent);
 
-  if (BigInt(Math.max(bits(n), bits(d)) - 1) * size > BigInt(MAX_BITS)) return null;
+  // Computing it exactly first would cost what the limit is there to save.
+  if (BigInt(Math.max(bits(n), bits(d)) - 1) * size > BigInt(MAX_BITS)) return approximate(ratio(n, d) ** Number(exponent), n === 0n);
 
   return exponent < 0n ? fraction(d ** size, n ** size) : fraction(n ** size, d ** size);
 }

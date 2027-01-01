@@ -17,7 +17,8 @@ import { pinned } from "../../../tools/zones/pinned.ts";
 import { readTzif, sourceChanges, unzip } from "../../../tools/zones/tzif.ts";
 import type { ZoneChanges } from "../../../tools/zones/tzif.ts";
 
-const OPTIONS = { seed: 1n };
+// The nightly run takes 1,000 cases a rule and its own seed (PBT_PROFILE, PBT_SEED), far more than bun test's 5 s.
+const OPTIONS = { seed: 1n, timeout: Bun.env["PBT_PROFILE"] === "nightly" ? 3_600_000 : 60_000 };
 
 const NOW = { instant: Date.UTC(2027, 6, 1, 12) , offset: 120 };
 
@@ -154,7 +155,16 @@ function combined(operator: "+" | "-" | "*" | "/", a: Fraction, b: Fraction): Fr
   return { top: a.top * b.bottom + other * a.bottom, bottom: a.bottom * b.bottom };
 }
 
-function valueOf(tree: Tree): Fraction {
+/** The value of a tree; `bitsSeen` collects the size of every value on the way. */
+function valueOf(tree: Tree, bitsSeen: number[]): Fraction {
+  const value = partsOf(tree, bitsSeen);
+
+  bitsSeen.push(magnitude(value.top).toString(2).length + magnitude(value.bottom).toString(2).length);
+
+  return value;
+}
+
+function partsOf(tree: Tree, bitsSeen: number[]): Fraction {
   if (tree.kind === "number") {
     const [whole = "", part = ""] = tree.text.split(".");
 
@@ -162,14 +172,14 @@ function valueOf(tree: Tree): Fraction {
   }
 
   if (tree.kind === "negate") {
-    const inner = valueOf(tree.of);
+    const inner = valueOf(tree.of, bitsSeen);
 
     return { top: -inner.top, bottom: inner.bottom };
   }
 
-  if (tree.kind === "power") return raised(valueOf(tree.base), valueOf(tree.exponent).top);
+  if (tree.kind === "power") return raised(valueOf(tree.base, bitsSeen), valueOf(tree.exponent, bitsSeen).top);
 
-  return combined(tree.operator, valueOf(tree.left), valueOf(tree.right));
+  return combined(tree.operator, valueOf(tree.left, bitsSeen), valueOf(tree.right, bitsSeen));
 }
 
 const magnitude = (value: bigint): bigint => (value < 0n ? -value : value);
@@ -209,9 +219,9 @@ function isTwelveDigits(text: string, exact: Fraction): boolean {
 }
 
 /** The exact value, or null where there is none (a division by zero). */
-function referenceOf(tree: Tree): Fraction | null {
+function referenceOf(tree: Tree, bitsSeen: number[]): Fraction | null {
   try {
-    return valueOf(tree);
+    return valueOf(tree, bitsSeen);
   } catch (error) {
     if (error instanceof Undefined) return null;
     throw error;
@@ -232,16 +242,16 @@ function checkMath(text: string, exact: Fraction | null): void {
   expect(result?.shown.replaceAll(",", ""), "shown-is-copied").toBe(result?.copy);
 }
 
-const small = (value: bigint): boolean => magnitude(value).toString(2).length < 2000;
-
 propTest(
   "math-equals-reference",
   { ...OPTIONS, maxRuns: 500 },
   property(binary, (tree, cx) => {
-    const exact = referenceOf(tree);
+    const bitsSeen: number[] = [];
+    const exact = referenceOf(tree, bitsSeen);
 
-    // Past the launcher's limit of 4096 bits it gives no answer on purpose.
-    cx.assume(exact === null || (small(exact.top) && small(exact.bottom)));
+    // The launcher is exact up to 1,024 bits a value and 16,384 a question, and in doubles past that ([exact-limit],
+    // [exact-work]). The reference reduces nothing, so its sizes are never below the launcher's.
+    cx.assume(bitsSeen.every((size) => size <= 1024) && bitsSeen.reduce((sum, size) => sum + size, 0) <= 8000);
     cx.collect(exact === null ? "no value" : "a value");
     checkMath(print(tree, 0), exact);
   }).cover("a value", 50),
