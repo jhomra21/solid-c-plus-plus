@@ -730,3 +730,8 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **`Text` wraps by default,** as on the web and in React Native. M2 measures the cost in `stress-daw` and reports it before it is merged. Rejected: one line unless a prop is set.
 - **Text cache (changes D-46):** the wrap width is not in the shaping key. Shaped text and line breaks have separate cache levels under the same 8 MiB (D-48). Rejected: one key that includes the width.
 - **V8 inspector (corrects D-44):** Phase 6, not Phase 3.
+
+**D-74. One background thread for services, and Fable reviews the service bridge.** (2026-12-31)
+- **Owner:** the engine may have one background thread per app for slow system work behind typed services (D-17), such as listing the installed apps. This is the decision that D-58 H asks for. It sleeps when there is nothing to do, and it never touches the tree, the JS engine or the window. Rejected: no thread, which freezes the window while the work runs.
+- **More threads** need a new decision. Rune keeps up to two shared threads ready and starts more when all are busy.
+- **Review:** Fable 5.2 reviews the bridge and its failure list (`plans/launcher-l1-design.md`, sections 4 and 7) at medium effort before it is built. This covers that one review.

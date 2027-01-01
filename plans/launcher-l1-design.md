@@ -1,6 +1,6 @@
 # Scx-launch, step L1: design
 
-Status: waiting for the owner's answers to section 9. Written 2026-12-31 by the parent agent. No code before the answers.
+Status: the owner answered section 9 on 2026-12-31 (D-74). Fable reviews sections 4 and 7 before the service bridge is built. Written by the parent agent.
 Plan: `plans/launcher.md` (D-71). Engine parts: `plans/phase-3-design.md` section 4.9 (D-73).
 References read: Switchblade (`anomalyco/switchblade`, 6aa7c66, MIT) and Rune (`anomalyco/rune`, fe9b5cfd).
 
@@ -101,7 +101,7 @@ D-58 H asks for a decision before any new thread. Listing the apps takes 316 ms 
 - Two queues (calls and answers), each with one mutex. Nothing lock-free.
 - Only `Value`s cross, moved and never shared. The thread has no pointer to the tree, the runtime or the window except `wake()`.
 - Windows: the thread joins a single-threaded COM apartment, which the shell needs.
-- Closing: waiting calls are dropped and the running one is asked to stop. If it does not end in 1 second the process ends without it, so a hung shell extension cannot keep the app alive.
+- **Open point for the review:** with one thread, `open` waits for a running `list`, and a call that hangs blocks every later one. Rune avoids this with more than one thread. The owner approved one thread; if the review finds that one is not enough, the owner decides again. are dropped and the running one is asked to stop. If it does not end in 1 second the process ends without it, so a hung shell extension cannot keep the app alive.
 
 ### 4.3 Reload, scripts and tests
 
@@ -109,7 +109,7 @@ D-58 H asks for a decision before any new thread. Listing the apps takes 316 ms 
 - Headless and in tests, services come from a fixture file (`--services apps.json`), answer on the next frame, and use no thread. So a script gives the same picture every time, and no test lists or opens real apps.
 - The browser has no services in L1: each call fails with `unsupported`.
 
-Rune has no such bridge, because its app code is Rust and calls Rust directly. Switchblade puts an interface per area in front of its native code, with a live and a demo version (`src/host/apps_service.blood`). The fixture follows that.
+Rune needs no bridge, because its app code is Rust. It does run slow work off the interface thread (`crates/rune-core/src/task.rs`): `task::spawn` uses a shared group of threads that keeps up to two ready, starts another when none is free, and ends them when they are idle; `task::serve` gives a long-lived service a thread of its own, which takes its messages in order. Switchblade puts an interface per area in front of its native code, with a live and a demo version (`src/host/apps_service.blood`). The fixture follows that.
 
 ## 5. The two services
 
@@ -263,7 +263,7 @@ Limits. The plan says they are set after measuring, so these are goals until L1e
 | Memory while hidden | measured and reported; it includes V8 and the GPU's share |
 | `stress-daw`, `hello` | unchanged by the bridge, beyond run-to-run noise |
 
-## 9. Owner questions
+## 9. Owner questions (answered: option A for both, D-74)
 
 **Q1. May the engine have one background thread for services?** D-58 H asks for your decision on every new thread.
 - A. **Yes, one thread per app (recommended).** Slow work, such as listing the apps, never freezes the window. The DAW needs the same for files. Cost: two queues with a lock, which are tested.
