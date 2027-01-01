@@ -35,8 +35,8 @@ const SCALES = [1, 1.5, 2] as const;
 
 const run = { started: 0, compared: 0, boxes: 0, shadows: 0, glyphs: 0 };
 
-/** Printed only: a floor needs the counts of several seeds. */
-const SHARES = tallyOf([["box", 0], ["shadow", 0], ["glyph", 0], ["scale:1", 0], ["scale:1.5", 0], ["scale:2", 0]]);
+/** Each is far below the lowest share of six seeds (tools/ref/README.md): at 40 cases an honest seed can be far off the long-run share. */
+const SHARES = tallyOf([["box", 85], ["shadow", 2], ["glyph", 30], ["text_input", 2], ["scale:1", 10], ["scale:1.5", 5], ["scale:2", 10]]);
 
 function keep(spec: AppSpec, scale: number, { tree, scene }: Frame): string {
   const folder = join("artifacts", "tear", "tree", createHash("sha256").update(JSON.stringify([spec, scale])).digest("hex").slice(0, 12));
@@ -82,10 +82,11 @@ async function compare(spec: AppSpec, scale: number): Promise<Matched> {
   throw failure(RULE, spec, `${matched.problem}\nscale: ${scale}\nkept: ${folder}`);
 }
 
-function cover(scale: number, { boxes, shadows, glyphs }: Matched): void {
+function cover(spec: AppSpec, scale: number, { boxes, shadows, glyphs }: Matched): void {
   SHARES.cases += 1;
+  const input = spec.nodes.some((node) => node.kind === "TextInput");
 
-  for (const label of [`scale:${scale}`, ...(boxes > 0 ? ["box"] : []), ...(shadows > 0 ? ["shadow"] : []), ...(glyphs > 0 ? ["glyph"] : [])]) {
+  for (const label of [`scale:${scale}`, ...(input ? ["text_input"] : []), ...(boxes > 0 ? ["box"] : []), ...(shadows > 0 ? ["shadow"] : []), ...(glyphs > 0 ? ["glyph"] : [])]) {
     collect(label);
     SHARES.hits.set(label, (SHARES.hits.get(label) ?? 0) + 1);
   }
@@ -110,12 +111,20 @@ const nested = gen
     ],
   }));
 
+/** The shared generators seldom give a text_input a look: in these apps the boxes that hold nothing are text_inputs. */
+const inputs = lookAppGen().map(({ nodes }): AppSpec => {
+  const parents = new Set(nodes.map((node) => node.parent));
+
+  return { nodes: nodes.map((node, index) => (node.parent < 0 || node.kind !== "View" || parents.has(index) ? node : { ...node, kind: "TextInput" })) };
+});
+
 const apps = gen.frequency<AppSpec>([
   [1, editedAppGen(SCHEMA_TABLES).map(visible)],
   [1, paintAppGen()],
   [3, lookAppGen()],
   [2, stretched],
   [1, nested],
+  [2, inputs],
 ]);
 
 /** A machine with no native build compares nothing; only Linux may have none. */
@@ -132,7 +141,7 @@ propTest(
   { seed: SEED, timeout: TIMEOUT_MS, profile: "tree-instances" },
   property(gen.record({ spec: apps, scale: gen.constantFrom(...SCALES) }), async ({ spec, scale }) => {
     if (skipped()) return;
-    cover(scale, await compare(spec, scale));
+    cover(spec, scale, await compare(spec, scale));
   }),
 );
 
@@ -178,6 +187,12 @@ const FIXED = {
     { parent: 1, kind: "View", style: at(40, 30, { width: 120, height: 80, fill: "#3050d0", clip: true, radius: 6 }) },
     { parent: 2, kind: "Text", text: "Clipped twice", style: at(4, 4, { textColor: "#ffffff" }) },
   ),
+  "a text_input with a border, a gradient, a shadow and a clip": onDark({
+    parent: 0,
+    kind: "TextInput",
+    style: at(40, 40, { width: 120, height: 40, fill: "#30a040", gradientTo: "#3050d0", radius: 10, borderWidth: 3, borderColor: "#c0a020", shadowY: 4, shadowBlur: 8, shadowColor: "#000000a0", clip: true, placeholderColor: "#ff0000", caretColor: "#00ff00" }),
+    props: entries({ value: "typed", placeholder: "Search", multiline: 1, autoFocus: 1 }),
+  }),
   "a level meter": onDark({ parent: 0, kind: "View", style: at(20, 20, { width: 16, height: 120, fill: "#30a040", radius: 6, fillLevel: 0.4, opacity: 0.8 }) }),
 } satisfies Record<string, AppSpec>;
 

@@ -286,8 +286,8 @@ describe("the rules of a box's fill level, border, shadow, radii and clip", () =
 
 describe("the dump's reader", () => {
   test("[prop-unknown] refuses a prop the model has no rule for", () => {
-    const dump = JSON.stringify(view([0, 0, 1, 1], { caret_color: RED }));
+    const dump = JSON.stringify(view([0, 0, 1, 1], { scroll_offset: 1 }));
 
-    expect(() => readDump(dump)).toThrow("caret_color");
+    expect(() => readDump(dump)).toThrow("scroll_offset");
   });
 });
