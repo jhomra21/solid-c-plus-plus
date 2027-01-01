@@ -696,3 +696,20 @@ Results (Windows, V8, 2027-01-01):
 - Each of the ten plants failed its own rule and replayed at seed 1. The whole step (`bun run test:tear:plant:services`) took 44 s. Three were also run at seeds 2 to 6 with these weights, and failed their own rule each time: `service-answers-twice`, `service-timeout-marks-next` and `service-cancel-leaves-promise`.
 - What ends a run (`close`, `drain`, `breakApp`) has a small weight from the first step. When it was not allowed before step 10, a counterexample could not shrink below that, and two plants took over two minutes each.
 - `service-empty-unlocked` is not in the list of the model: with one thread at a time there is no race. It is for the thread sanitizer (`[race-reported]` in `tools/e2e/race.test.ts`).
+
+## Phase 3 M7: edit sessions
+
+Written before the code (D-18). `models/edit.tear.ts` runs random sessions on the real `scx::edit::EditState` (`scx-edit-cli`, natively and on WebAssembly): commands, typed and pasted text, selections, input method events, app writes and limits, in random order. After each step the whole state is compared with a reference model written from the rules of plans/phase-3-design.md, 4.5 (`gen/edit-checks.ts`). Rules: `edit-matches-model`, `undo-redo-roundtrip`, `text-always-valid`, `composition-never-in-text`, `value-echo-is-noop`, `stale-value-ignored`, `app-write-lands`. What the library itself can do wrong is listed in `tools/e2e/edit.test.ts`.
+
+| # | How it can prove nothing | Check |
+| --- | --- | --- |
+| E1 | The reference is a copy of the C++ and has its mistakes. [written-from-rules] | It is written from the design's text in another shape: strings and arrays of clusters, a full copy of text and selection for each undo step, and no offsets kept up to date. Nothing in it is fast. |
+| E2 | Its clusters and words come from the library under test. [own-segmenter] | They come from `Intl.Segmenter`. The generator draws from a fixed list of characters on which both agree; `[segmenters-agree]` in `tools/e2e/edit.test.ts` compares them on texts of the same generator. |
+| E3 | Most sessions are typing at the end of a text, and the rare states are never reached. [edit-shares] | `cover` has a share for each: an undo that undid, a redo, a joined step, a composition that replaced a selection, one that was committed, cancelled and interrupted, a cut at each limit, an echo, a stale value, an app write that changed the text, and a second one after it. |
+| E4 | Offsets are drawn at random and nearly always clamp. [offsets-in-reach] | They are drawn as small numbers, and some far outside. |
+| E5 | The general comparison fails first, so a plant never proves its own rule. [own-rule-first] | For each operation the special rules are checked before `edit-matches-model`. |
+| E6 | Undo and redo are only tried one at a time. [all-the-way] | One action undoes until nothing changes and then redoes until nothing changes. The texts on the way must be those of the steps, and the last one the text before. |
+| E7 | The app's side of the value protocol is not simulated, so a value is never stale or always. [handled-seq] | The host keeps the `seq` of the last change the app has heard of, as JS does, and an action says how many events behind the app is. |
+| E8 | One host does not run, and the model passes on the other. [hosts-named] | The sides are fixed when the file is loaded; a machine with a native build must have the native one. |
+| E9 | The planted bugs run on WebAssembly too, or only there. [plants-native] | Only native debug builds have them. The other side must stay equal to the model in the same run. |
+| E10 | A plant is caught at seed 1 by luck. [other-seeds] | Each is also run at seeds 2 to 6, and the result is below. |
