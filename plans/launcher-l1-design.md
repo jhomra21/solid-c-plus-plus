@@ -277,6 +277,50 @@ Each row becomes a check before the code it concerns (D-18). Scripts use fixture
 | 16 | A second copy starts and both answer the shortcut. | `[one-copy]`: the second one shows the first one's window and ends. The engine does it, like `kToggleWindow`, without the bridge. |
 | 16b | Return waits for the app list. | `[open-before-list]`: `open` during a slow `list` cancels it and runs within 50 ms. |
 
+Found before the code of L1c was written (2027-01-01). A letter continues the row of the same number.
+
+| # | Failure | Check |
+| --- | --- | --- |
+| 10b | Two apps with one name become one, or one app with two entries is listed twice under one id. | `[apps-duplicates]`: two entries with one name both stay; no id comes twice. |
+| 10c | One name that is not valid Unicode (a lone surrogate), is empty, or has control characters makes the whole answer `bad_answer`. | `[apps-odd-names]`: such an entry is repaired or left out, and the others are there. |
+| 10d | One broken entry ends the list: a shortcut whose target is gone, a bundle with no or a damaged `Info.plist`. | `[apps-broken-entry]` |
+| 10e | A folder that is missing or may not be read fails the list, for example no `~/Applications`. | `[apps-missing-folder]` |
+| 10f | macOS: a link to a folder above makes the walk endless, or an app reached by two paths is listed twice. | `[apps-links]` |
+| 10g | Thousands of apps, or very long names, take the answer over 1 MiB, and there is no list at all. | `[apps-many]`: the list stops below the limit, and what was left out cannot be opened. |
+| 10h | A list that was cancelled half way replaces the last complete one. | `[apps-cancelled-list]`: an app behind the point of the cancel still opens. |
+| 10i | The system fails in the middle of the list, and the half is taken for the whole. | `[apps-half-list]`: the code `list_failed`; the last complete list stays. |
+| 10j | `installed` is in the wrong unit, counts from 1601, is negative, or is a guess when the system does not say. | `[apps-installed]`: a program made a moment ago has a time within minutes of now; one with no source has 0. |
+| 10k | Reading the time of a target on a network drive that is gone holds the list for many seconds. | `[apps-remote-target]`: a target that is not on a local disk is not touched, and has 0. |
+| 12b | The system shows a dialog of its own for an app that is gone or a shortcut that is broken, and the service thread waits behind it. | `[open-no-dialog]`: a code, and no new window of our process or the shell. |
+| 12c | The user refuses the permission prompt, and it looks like a fault. | `[open-refused]`: the code `refused`. The prompt itself cannot be answered by a test, so the check gives the system's error number to the code that names it. |
+| 12d | macOS: the completion handler comes after the call was cancelled, ran out of time or the app is gone, and writes to freed memory. | `[open-late-handler]`, under both sanitizers. |
+| 12e | An `open` that never ends holds the process at the end, or does not hear a cancel. | `[open-hung-exit]` |
+| 12f | macOS: opening needs the main run loop, which does not run while the app shuts down. | `[open-at-exit]`: an `open` queued before the window closes still starts the program. |
+| 12g | The system cannot start the app for another reason (damaged, not for this processor), and the call reports success. | `[open-fails]`: the code `open_failed`. |
+| 13b | The id of a web link opens the browser, although the link is not in the list. | `[open-web-link]`: `not_found`. |
+| 13c | An id that is nearly one of the list gets through: other letter case, `shell:` in front, `..`, quotes, arguments behind it, a NUL in the middle, a path to a program. | `[open-near-id]`: each is `not_found`, and nothing starts. |
+| 13d | An argument of the wrong type, none, or too many reaches the system. | `[apps-bad-arguments]`: `bad_arguments`. |
+| 13e | The opened program gets arguments, or a command line that holds text from JS. | `[open-no-arguments]`: the program writes down what it got. |
+| 13f | `open` is called first and the list it makes fails or is cancelled, and the id is opened all the same. | `[open-first-list-fails]`: the code of the list, and nothing starts. |
+| 14b | Two processes write at the same time and use one temporary file, so the result is a mixture. | `[storage-two-writers]`: always one of the two texts, whole. |
+| 14c | Another program (an antivirus, a backup) has the file open, and the write or read fails at once. | `[storage-shared]`: tried again for a short time; then the code `locked`, and the old text is there. |
+| 14d | The disk is full in the middle of a write: the old file is damaged, or the temporary one stays. | `[storage-full]`: a planted failure of the write; the code `write_failed`. |
+| 14e | The folder does not exist yet, or was deleted while the app runs. | `[storage-folder]`: made again at the next write; a read gives `null`. |
+| 14f | The folder may not be written, or a file has its name. | `[storage-read-only]`: a code, and reading goes on. |
+| 14g | Temporary files of killed processes pile up, or cleaning them up deletes that of a running process. | `[storage-leftover]` |
+| 14h | The file, or a temporary one, is a link to somewhere else, and the write changes the file behind it. | `[storage-links]`: the link is replaced, its target is not touched. |
+| 14i | Another account of the computer can read the folder. | `[storage-private]`: macOS 0700 and 0600. Windows: only the user, SYSTEM and Administrators, also when the folder above lets others in (on the owner's PC `%LOCALAPPDATA%` gives a second group the right to read). |
+| 15b | `write` saves what `read` will refuse: not JSON, not UTF-8, nested too deep. | `[storage-write-refuses]`: `not_json`, and the old text stays. |
+| 15c | A file over the limit, put there by something else, is read into memory whole. | `[storage-limits]`: the size is looked at first; the last size that fits goes both ways. |
+| 15d | Renaming a broken file fails, and the file is lost, or every start fails for ever. | `[storage-broken-stuck]`: `broken` all the same, the file is untouched, and a write works. |
+| 15e | An older `.broken` file stops the renaming. | `[storage-broken]`: it is replaced. |
+| 15f | A file that could not be read for a moment is taken for a broken one and renamed. | `[storage-shared]`: still there under its name. |
+| 15g | A name from JS leaves the folder: `..`, a path, `settings.json`, `SETTINGS`, `settings:x`, `con`, a NUL. | `[storage-names]`: `unknown_name`, and no file is made. |
+| 15h | A flag or an environment variable moves the folder of the released program. | `[storage-no-override]`: the release library reads none; only the lab's own source has one. |
+| 16c | The tests leave a Start menu entry, a bundle, a process or a file behind, or touch an app of the owner. | `[leaves-nothing]`: looked at after all rows, also when one failed. |
+
+Accepted: a program that already runs as the user can replace an installed app between `list` and `open`. It can do the same to the Start menu, so the launcher gives it nothing new.
+
 **Window and keys**
 
 | # | Failure | Check |
