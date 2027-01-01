@@ -27,6 +27,12 @@ export const HOT_PATH_FILES: readonly string[] = [
   "engine/text/src/font_engine.cc",
   "engine/text/src/text_cache.cc",
   "engine/text/src/text_cache.h",
+  "engine/text/src/layout_cache.cc",
+  "engine/text/src/layout_cache.h",
+  "engine/text/src/layouter.h",
+  "engine/text/src/paragraph.cc",
+  "engine/text/src/shape.cc",
+  "engine/text/src/shape.h",
   "engine/text/src/atlas.cc",
   "engine/text/src/atlas.h",
 ];

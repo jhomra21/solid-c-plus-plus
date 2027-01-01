@@ -1,6 +1,6 @@
 # scx-text
 
-Shapes one line of Latin text and rasterizes its glyphs. FreeType and HarfBuzz are built from the pinned sources (D-15). Hinting is off.
+Shapes lines and paragraphs of text and rasterizes their glyphs. FreeType and HarfBuzz are built from the pinned sources (D-15). Hinting is off.
 
 - `scx::text::FontEngine::load(font_file)`: loads a TrueType or OpenType file.
 - `FontEngine::shape(utf8, pixel_size, weight, TextRef* ref)`: returns a `TextLayout` (`GlyphQuad`s in device pixels relative to the pen, atlas uv, `width`, `ascent`, `descent`). A glyph whose bitmap is empty, such as a space, gets no quad. The pointer is valid until the next call on the engine.
@@ -11,7 +11,41 @@ Shapes one line of Latin text and rasterizes its glyphs. FreeType and HarfBuzz a
 - `FontEngine::metrics(pixel_size, weight)`: ascent, descent, max advance and ink bounds, used to cull text before shaping.
 - `FontEngine::atlas()`: an `AtlasView` of the 1024x1024 R8 atlas. `version` changes when pixels change.
 
-Scope for Phase 0: one font, one line, left to right.
+`shape`, `measure(utf8, pixel_size, weight)` and `cached` take one line of Latin text, left to right. The tree uses them today.
+
+## Paragraphs
+
+`scx/text/paragraph.h` (plans/phase-3-design.md, 4.1) lays out any valid UTF-8 text: mixed directions, faces chosen for each cluster, line breaks, alignment and an ellipsis.
+
+- `FontEngine::layout(utf8, TextStyle, LineSpec, LayoutRef* ref)`: returns a `Layout`, never null and good until the next `begin_frame` or `reset_text`. Sizes are whole pixels and advances are 26.6 integers, so every machine gives the same numbers.
+- `FontEngine::measure(utf8, TextStyle, LineSpec)`: the size of that layout, from the same cache entry.
+- `Layout::glyphs(line)`: a line's quads. Glyphs are rasterized here and not before.
+- `scx/text/segment.h`: grapheme and word boundaries, and UTF-16 offsets.
+- The faces of the engine are one chain. The face nearest to the weight comes first and sets the height of every line; a cluster that it does not cover goes whole to the first face that covers it, and emoji go to a color face first.
+
+The steps and their files: levels (`bidi.cc`), runs of one face, script and level (`itemize.cc`), HarfBuzz (`shape.cc`), line breaks and visual order (`line_break.cc`), places, sizes and quads (`paragraph.cc`).
+
+### Cache
+
+`LayoutCache` has four lists, each in order of use:
+
+| List | Key | Holds |
+| --- | --- | --- |
+| shapes | a paragraph's text, size, face weight, direction | its glyphs. The wrap width is not in the key, so a new width shapes nothing |
+| lines | that, and the paragraph's line spec | the broken lines of one paragraph of a text with several |
+| layouts | the whole text, its style and `LineSpec` | lines and runs in place, the size and the ink. Measuring needs nothing else |
+| quads | the layout | glyph quads, made again when the atlas was emptied |
+
+- Entries of one text share its key (`TextIdentity`), so its bytes are stored once. A lookup compares the caller's text and copies nothing; a hit allocates nothing.
+- Shapes and quads are dropped before lines and layouts, because a layout can be measured without them and they can be made again from the key.
+- An entry used in this frame stays for the whole frame, even past the budget, and the next `begin_frame` gives the excess back. One exception: shapes and lines (never layouts) are dropped within a frame that is more than `kMaxFrameOverdraftBytes` over.
+- The lines of `shape` and these lists share the one budget (`set_cache_budget`). Either may use all of it while the other is empty, and each can always have half.
+
+### Limits
+
+`scx/text/limits.h` has the numbers. Text past 1 MiB is left out at a cluster boundary and the layout says `truncated()`. A paragraph over 64 KiB is shaped in pieces, cut between clusters, with the text around each piece given to HarfBuzz as context. A glyph that cannot be in the atlas is left out and keeps its advance.
+
+The ways this can fail, each with its test, are listed in `tools/e2e/text-layout.test.ts`; the tests run `scx-text-lab-cli` (engine/text-lab-cli/README.md).
 
 ## Libraries and data
 
