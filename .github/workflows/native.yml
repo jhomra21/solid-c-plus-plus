@@ -22,7 +22,7 @@ env:
   CMAKE_VERSION: 4.4.4
   # The last day on which hosted macOS only reports the rule picture-equals-reference and its plants (tools/ref/README.md). The
   # week starts at the merge of the rule, so whoever merges it sets the day.
-  REF_REPORT_LAST_DAY: "2027-01-07"
+  REF_REPORT_LAST_DAY: "2027-01-08"
 
 jobs:
   # The checks of one commit, in three parts: the debug build with its tests, lint, and the release build. With `split` each part is a

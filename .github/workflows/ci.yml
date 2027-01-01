@@ -1,12 +1,12 @@
 name: ci
 
 on:
-  # A change to Markdown alone starts no run (D-68): no test or lint step reads a Markdown file. A step that ever does must be
-  # taken out of these filters and out of the same check in macos.yml.
+  # A change to Markdown alone starts no run (D-68), except in tools/ref, where the test [written-apart] reads every file. Any other
+  # step that ever reads Markdown must get the same exception here and in the check in macos.yml.
   push:
-    paths-ignore: ["**.md"]
+    paths: ["**", "!**.md", "tools/ref/**.md"]
   pull_request:
-    paths-ignore: ["**.md"]
+    paths: ["**", "!**.md", "tools/ref/**.md"]
 
 permissions:
   contents: read

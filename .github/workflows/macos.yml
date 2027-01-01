@@ -34,15 +34,15 @@ jobs:
           # A run that skipped its jobs also ends in success, at the same SHA as the run it relied on. No answer means "not tested".
           last=$(gh api "repos/$REPO/actions/workflows/macos.yml/runs?branch=master&per_page=50" \
             --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion == \"success\")][0].head_sha // empty" || true)
-          # True when every path changed since that run is Markdown, which no job reads (D-68). The first line is the comparison's
-          # status and file count; the API lists at most 300 files. A renamed file counts under both names. Any doubt runs the jobs.
+          # True when every path changed since that run is Markdown, which no job reads outside tools/ref (D-68). The first line is the
+          # comparison's status and file count; the API lists at most 300 files. A renamed file counts under both names. Any doubt runs the jobs.
           only_markdown() {
             [ -n "$last" ] || return 1
             answer=$(gh api "repos/$REPO/compare/$last...$SHA" \
               --jq '"\(.status) \(.files | length)", (.files[] | .filename, (.previous_filename // empty))') || return 1
             read -r status count <<< "$answer"
             [ "$status" = ahead ] && [ "$count" -gt 0 ] && [ "$count" -lt 300 ] || return 1
-            ! tail -n +2 <<< "$answer" | grep -qv '\.md$'
+            ! tail -n +2 <<< "$answer" | sed 's|^tools/ref/.*|read by a test|' | grep -qv '\.md$'
           }
           skip=
           if [ "$EVENT" = schedule ]; then
