@@ -34,7 +34,8 @@ const TESTS = [
   "tools/e2e/gen.test.ts",
 ] as const;
 
-const SERVICE_TARGETS = ["scx-app", "scx-services-lab"] as const;
+/** The last one also builds the bundle that one of the tests runs in the other two. */
+const SERVICE_TARGETS = ["scx-app", "scx-services-lab", "scx-hello-solid"] as const;
 
 const SERVICE_TESTS = ["tools/e2e/services.test.ts"] as const;
 

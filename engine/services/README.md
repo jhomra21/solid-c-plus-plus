@@ -82,7 +82,8 @@ On Windows the thread is in a single-threaded COM apartment and handles its mess
 | The bridge with its real thread, in a window; its list of failures | `tools/e2e/services.test.ts` |
 | Fixtures, arguments and text | `tools/e2e/services-headless.test.ts` |
 | The same rows under AddressSanitizer, on both systems | `bun run test:asan:services` |
-| The same rows under ThreadSanitizer, and a lock of ours left out | `bun run test:tsan` (macOS) |
+| The same rows under ThreadSanitizer | `bun run test:tsan:services` (macOS) |
+| That ThreadSanitizer reports a race of ours: a lock of the outbox left out | `bun run test:tsan` (macOS) |
 | Every order of two threads that the model can reach, and its planted bugs | `bun run test:tear:models`, `bun run test:tear:plant:services` (`tools/tear/README.md`, "Step L1b") |
 
 `src/steps.h` names the points where the model stops the threads. In a release build they are nothing.

@@ -32,7 +32,7 @@ WorkerThread::WorkerThread(std::function<void()> body) {
   std::promise<void> ended;
 
   ended_ = ended.get_future();
-  thread_ = std::thread([body = std::move(body), ended = std::move(ended)]() mutable {
+  thread_ = std::thread([body = std::move(body), ended = std::move(ended)] mutable {
     // Ready after the destructors of the thread_local objects, whatever `body` leaves there.
     ended.set_value_at_thread_exit();
     body();
