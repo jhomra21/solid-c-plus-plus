@@ -162,6 +162,7 @@ inline constexpr std::array<OpInfo, 17> kOpInfos = {
 enum class ElementType : std::uint8_t {
   kView = 1,
   kText = 2,
+  kTextInput = 3,
 };
 
 enum class PropId : std::uint8_t {
@@ -228,9 +229,28 @@ enum class PropId : std::uint8_t {
   kOriginX = 62,
   kOriginY = 63,
   kKey = 36,
+  kTextWrap = 64,
+  kTextAlign = 65,
+  kMaxLines = 66,
+  kTextOverflow = 67,
+  kDirection = 68,
+  kFontFamily = 69,
+  kSelectable = 70,
+  kSelectionScope = 71,
+  kSelectionColor = 72,
+  kFocusable = 73,
+  kValue = 74,
+  kValueSeq = 75,
+  kPlaceholder = 76,
+  kPlaceholderColor = 77,
+  kMultiline = 78,
+  kMaxLength = 79,
+  kReadOnly = 80,
+  kCaretColor = 81,
+  kAutoFocus = 82,
 };
 
-inline constexpr std::uint32_t kPropIdLimit = 64;
+inline constexpr std::uint32_t kPropIdLimit = 83;
 
 enum class PropKind : std::uint8_t {
   kF32,
@@ -302,6 +322,50 @@ inline constexpr std::array<std::string_view, 2> kPositionTypeNames = {
     "absolute",
 };
 
+enum class TextWrap : std::uint8_t {
+  kWrap,
+  kNone,
+};
+
+inline constexpr std::array<std::string_view, 2> kTextWrapNames = {
+    "wrap",
+    "none",
+};
+
+enum class TextAlign : std::uint8_t {
+  kStart,
+  kEnd,
+  kLeft,
+  kRight,
+  kCenter,
+};
+
+inline constexpr std::array<std::string_view, 5> kTextAlignNames = {
+    "start", "end", "left", "right", "center",
+};
+
+enum class TextOverflow : std::uint8_t {
+  kClip,
+  kEllipsis,
+};
+
+inline constexpr std::array<std::string_view, 2> kTextOverflowNames = {
+    "clip",
+    "ellipsis",
+};
+
+enum class Direction : std::uint8_t {
+  kAuto,
+  kLtr,
+  kRtl,
+};
+
+inline constexpr std::array<std::string_view, 3> kDirectionNames = {
+    "auto",
+    "ltr",
+    "rtl",
+};
+
 inline constexpr float kNoLimit = 1.0E30F;
 
 struct PropInfo {
@@ -321,7 +385,7 @@ struct PropInfo {
   std::string_view group;
 };
 
-inline constexpr std::array<PropInfo, 63> kPropInfos = {
+inline constexpr std::array<PropInfo, 82> kPropInfos = {
     {
         {
             .id = PropId::kWidth,
@@ -1079,12 +1143,241 @@ inline constexpr std::array<PropInfo, 63> kPropInfos = {
             .names = {},
             .group = "",
         },
+        {
+            .id = PropId::kTextWrap,
+            .name = "text_wrap",
+            .kind = PropKind::kEnum,
+            .layout = true,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = kTextWrapNames,
+            .group = "",
+        },
+        {
+            .id = PropId::kTextAlign,
+            .name = "text_align",
+            .kind = PropKind::kEnum,
+            .layout = false,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = kTextAlignNames,
+            .group = "",
+        },
+        {
+            .id = PropId::kMaxLines,
+            .name = "max_lines",
+            .kind = PropKind::kU32,
+            .layout = true,
+            .min = 0.0F,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kTextOverflow,
+            .name = "text_overflow",
+            .kind = PropKind::kEnum,
+            .layout = false,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = kTextOverflowNames,
+            .group = "",
+        },
+        {
+            .id = PropId::kDirection,
+            .name = "direction",
+            .kind = PropKind::kEnum,
+            .layout = true,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = kDirectionNames,
+            .group = "",
+        },
+        {
+            .id = PropId::kFontFamily,
+            .name = "font_family",
+            .kind = PropKind::kStr,
+            .layout = true,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kSelectable,
+            .name = "selectable",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kSelectionScope,
+            .name = "selection_scope",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kSelectionColor,
+            .name = "selection_color",
+            .kind = PropKind::kColor,
+            .layout = false,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x3390FF59,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kFocusable,
+            .name = "focusable",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kValue,
+            .name = "value",
+            .kind = PropKind::kStr,
+            .layout = true,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kValueSeq,
+            .name = "value_seq",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kPlaceholder,
+            .name = "placeholder",
+            .kind = PropKind::kStr,
+            .layout = true,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kPlaceholderColor,
+            .name = "placeholder_color",
+            .kind = PropKind::kColor,
+            .layout = false,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x80,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kMultiline,
+            .name = "multiline",
+            .kind = PropKind::kU32,
+            .layout = true,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kMaxLength,
+            .name = "max_length",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kReadOnly,
+            .name = "read_only",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kCaretColor,
+            .name = "caret_color",
+            .kind = PropKind::kColor,
+            .layout = false,
+            .min = -kNoLimit,
+            .max = kNoLimit,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
+        {
+            .id = PropId::kAutoFocus,
+            .name = "auto_focus",
+            .kind = PropKind::kU32,
+            .layout = false,
+            .min = 0.0F,
+            .max = 1.0F,
+            .default_f32 = 0.0F,
+            .default_u32 = 0x0,
+            .names = {},
+            .group = "",
+        },
     },
 };
 
-inline constexpr std::array<std::string_view, 2> kElementTypeNames = {
+inline constexpr std::array<std::string_view, 3> kElementTypeNames = {
     "view",
     "text",
+    "text_input",
 };
 
 inline constexpr std::uint32_t kEventPointerDown = 1U << 0U;
@@ -1111,11 +1404,18 @@ inline constexpr std::uint32_t kEventScroll = 1U << 10U;
 
 inline constexpr std::uint32_t kEventLayout = 1U << 11U;
 
-inline constexpr std::uint32_t kEventMaskAll = 0xFFF;
+inline constexpr std::uint32_t kEventInput = 1U << 12U;
 
-inline constexpr std::array<std::string_view, 12> kEventNames = {
-    "pointer_down", "pointer_up", "pointer_move", "pointer_enter", "pointer_leave", "press",
-    "key_down",     "key_up",     "focus",        "blur",          "scroll",        "layout",
+inline constexpr std::uint32_t kEventSelectionChange = 1U << 13U;
+
+inline constexpr std::uint32_t kEventSubmit = 1U << 14U;
+
+inline constexpr std::uint32_t kEventMaskAll = 0x7FFF;
+
+inline constexpr std::array<std::string_view, 15> kEventNames = {
+    "pointer_down", "pointer_up",       "pointer_move", "pointer_enter", "pointer_leave", "press",
+    "key_down",     "key_up",           "focus",        "blur",          "scroll",        "layout",
+    "input",        "selection_change", "submit",
 };
 
 enum class Command : std::uint8_t {

@@ -15,7 +15,7 @@ export type TypeStyle = {
 };
 
 /**
- * Every layout and paint prop of schema/props.json except `key`, which is a prop of the element. Numbers are logical points; the
+ * Every prop of schema/props.json that is not a prop of the element (`element` there). Numbers are logical points; the
  * names are the schema's. A range in a comment is the range the engine's decoder and props.ts accept.
  */
 export type PropStyle = {
@@ -266,6 +266,22 @@ export type PropStyle = {
    * @maximum 1000
    */
   originY?: number;
+  /**
+   * A family name from the font manifest. Unknown names use sans and warn once. Default sans. No effect before Phase 3 M3.
+   */
+  fontFamily?: string;
+  /**
+   * Selection fill, 0xRRGGBBAA. Default #3390ff59. No effect before Phase 3 M6.
+   */
+  selectionColor?: Color;
+  /**
+   * Placeholder color, 0xRRGGBBAA. Default #00000080. No effect before Phase 3 M8.
+   */
+  placeholderColor?: Color;
+  /**
+   * Caret color, 0xRRGGBBAA. Unset means the text color. No effect before Phase 3 M8.
+   */
+  caretColor?: Color;
 };
 
 /**

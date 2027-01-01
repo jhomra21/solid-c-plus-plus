@@ -46,7 +46,7 @@ import type { Style } from "./style.ts";
  *     [no-style]
  */
 
-export type NodeKind = "root" | "view" | "text" | "text-node" | "marker";
+export type NodeKind = "root" | "view" | "text" | "text_input" | "text-node" | "marker";
 
 export class SceneNode {
   readonly kind: NodeKind;

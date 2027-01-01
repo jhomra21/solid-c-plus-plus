@@ -98,7 +98,7 @@ function expandOne(info: ShorthandInfo, value: Argument): readonly (readonly [st
 function put(written: SetValue[], name: string, value: SetValue): void {
   const info = propInfo(name);
 
-  if (info.kind === "str") throw new TypeError(`${name} is a prop of the element, not of style`);
+  if (info.element === true) throw new TypeError(`${name} is a prop of the element, not of style`);
 
   for (let at = 0; at < written.length; at += 2) {
     const other = String(written[at]);

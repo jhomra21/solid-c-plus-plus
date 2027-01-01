@@ -7,7 +7,7 @@ import { connectEvents, forgetPress, setPress } from "./events.ts";
 import type { PressHandler } from "./events.ts";
 import { SCRATCH_BROKEN, installedHost, scratchView } from "./host.ts";
 import { OpWriter } from "./op-writer.ts";
-import { indexOfName, propInfo, writeProp, writeStyleBlock, writeStyleChanges } from "./props.ts";
+import { checkTarget, indexOfName, propInfo, writeProp, writeStyleBlock, writeStyleChanges } from "./props.ts";
 import { expandStyle } from "./shorthand.ts";
 import type { PropValue } from "./props.ts";
 import { SceneNode, firstRealFrom, isDescendantOf, link, makeRoot, subtreeIds, unlink } from "./shadow-tree.ts";
@@ -93,21 +93,26 @@ function touched(): Session {
   return target;
 }
 
-function elementType(tag: string): number {
-  if (tag === "view") return ElementType.view;
+type ElementKind = "view" | "text" | "text_input";
 
-  if (tag === "text") return ElementType.text;
+const ELEMENT_TYPES: ReadonlyMap<string, number> = new Map([
+  ["view", ElementType.view],
+  ["text", ElementType.text],
+  ["text_input", ElementType.textInput],
+]);
 
-  throw new TypeError(`<${tag}> is not an scx element; use <view> or <text>`);
+function isElementKind(tag: string): tag is ElementKind {
+  return ELEMENT_TYPES.has(tag);
 }
 
 /** The compiler passes an element's all-static props here instead of calling setProp for each. */
 function createElement(tag: string, staticProps?: Record<string, PropValue | Style>): SceneNode {
+  if (!isElementKind(tag)) throw new TypeError(`<${tag}> is not an scx element; use <view>, <text> or <text_input>`);
   const target = touched();
   const id = target.writer.allocateId();
 
-  target.writer.create(id, elementType(tag));
-  const node = new SceneNode(tag === "text" ? "text" : "view", id);
+  target.writer.create(id, ELEMENT_TYPES.get(tag) ?? ElementType.view);
+  const node = new SceneNode(tag, id);
 
   for (const [name, value] of Object.entries(staticProps ?? {})) {
     if (name !== "children" && name !== "ref") setProperty(node, name, value);
@@ -151,6 +156,8 @@ function insertNode(parent: SceneNode, node: SceneNode, marker?: SceneNode | nul
 
   if (!node.alive) throw new Error("insertNode: the node was removed and its ids are gone");
 
+  if (parent.kind === "text_input" && node.kind !== "marker") throw new TypeError(`<text_input> takes no children (node ${parent.id}); its content is the value prop`);
+
   if (isDescendantOf(parent, node)) throw new Error("insertNode: the parent is inside the node");
 
   if (anchor !== undefined && anchor.parent !== parent) {
@@ -184,9 +191,9 @@ function setStyle(node: SceneNode, style: Style | undefined): void {
   const written = expandStyle(style ?? {});
 
   if (node.written.length === 0) {
-    writeStyleBlock(target.writer, node.id, written);
+    writeStyleBlock(target.writer, node, written);
   } else {
-    writeStyleChanges(target.writer, node.id, written, node.written);
+    writeStyleChanges(target.writer, node, written, node.written);
   }
 
   node.style = style;
@@ -207,6 +214,7 @@ function setDirectProp(node: SceneNode, name: string, value: PropValue): void {
   }
 
   if (at >= 0 && node.props[at + 1] === value) return;
+  checkTarget(info, node);
   writeProp(target.writer, node.id, info, value);
   node.props = at < 0 ? node.props.concat(name, value) : node.props.with(at + 1, value);
 }
@@ -238,7 +246,10 @@ function setProperty<T>(node: SceneNode, name: string, value: T): void {
  */
 export function bindLive(node: SceneNode, prop: string, slot: number, scale = 1, offset = 0): void {
   if (node.kind === "text-node" || node.kind === "marker") throw new TypeError("bindLive expects an element");
-  touched().writer.bindLive(node.id, propInfo(prop).id, slot, scale, offset);
+  const info = propInfo(prop);
+
+  checkTarget(info, node);
+  touched().writer.bindLive(node.id, info.id, slot, scale, offset);
 }
 
 const renderer = createRenderer<SceneNode>({

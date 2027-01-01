@@ -17,6 +17,10 @@ export type PropDef = {
   readonly max?: number;
   readonly default?: number;
   readonly group?: string;
+  /** The element types the prop may be written on; missing means any. */
+  readonly on?: readonly string[];
+  /** A prop of the element itself, never of `style`. */
+  readonly element?: boolean;
   readonly doc?: string;
 };
 
@@ -88,6 +92,19 @@ function checkProp(prop: PropDef, enums: Readonly<Record<string, readonly string
   if (prop.kind !== "enum" && prop.enum !== undefined) fail("prop " + prop.name + " is not an enum but names one");
 }
 
+function checkTargets(prop: PropDef, types: ReadonlySet<string>): void {
+  if (prop.element !== undefined && prop.element !== true) fail("prop " + prop.name + ": element is true or missing");
+
+  if (prop.on === undefined) return;
+
+  if (prop.on.length === 0) fail("prop " + prop.name + " is on no element type");
+  checkUnique("prop " + prop.name + " element type", prop.on);
+
+  for (const name of prop.on) {
+    if (!types.has(name)) fail("prop " + prop.name + " is on an unknown element type " + name);
+  }
+}
+
 function checkProps(file: PropsFile): void {
   checkNames("element type", file.elementTypes.map((entry) => entry.name));
   checkIds("element type", file.elementTypes.map((entry) => entry.id));
@@ -95,7 +112,12 @@ function checkProps(file: PropsFile): void {
   checkNames("prop", file.props.map((entry) => entry.name));
   checkIds("prop", file.props.map((entry) => entry.id));
 
-  for (const prop of file.props) checkProp(prop, file.enums);
+  const types = new Set(file.elementTypes.map((entry) => entry.name));
+
+  for (const prop of file.props) {
+    checkProp(prop, file.enums);
+    checkTargets(prop, types);
+  }
 
   for (const [name, values] of Object.entries(file.enums)) {
     checkNames("enum " + name + " value", values);

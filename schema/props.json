@@ -10,6 +10,11 @@
       "name": "text",
       "id": 2,
       "doc": "A single line of text. Its children are text nodes made with CREATE_TEXT; it is a leaf for layout."
+    },
+    {
+      "name": "text_input",
+      "id": 3,
+      "doc": "An editable text field. No children; its content is the `value` prop and what the user types. A layout leaf."
     }
   ],
   "enums": {
@@ -45,6 +50,26 @@
     "position_type": [
       "relative",
       "absolute"
+    ],
+    "text_wrap": [
+      "wrap",
+      "none"
+    ],
+    "text_align": [
+      "start",
+      "end",
+      "left",
+      "right",
+      "center"
+    ],
+    "text_overflow": [
+      "clip",
+      "ellipsis"
+    ],
+    "direction": [
+      "auto",
+      "ltr",
+      "rtl"
     ]
   },
   "props": [
@@ -548,7 +573,209 @@
       "id": 36,
       "kind": "str",
       "layout": false,
+      "element": true,
       "doc": "Stable name for tests and the tree dump. Not unique-checked."
+    },
+    {
+      "name": "text_wrap",
+      "id": 64,
+      "kind": "enum",
+      "enum": "text_wrap",
+      "default": 0,
+      "layout": true,
+      "on": ["text"],
+      "element": true,
+      "doc": "Whether lines break at the box width. Default wrap. No effect before Phase 3 M2."
+    },
+    {
+      "name": "text_align",
+      "id": 65,
+      "kind": "enum",
+      "enum": "text_align",
+      "default": 0,
+      "layout": false,
+      "on": ["text", "text_input"],
+      "element": true,
+      "doc": "Line alignment inside the box. Default start. No effect before Phase 3 M2."
+    },
+    {
+      "name": "max_lines",
+      "id": 66,
+      "kind": "u32",
+      "min": 0,
+      "default": 0,
+      "layout": true,
+      "on": ["text"],
+      "element": true,
+      "doc": "Line cap; 0 is none. Default 0. No effect before Phase 3 M2."
+    },
+    {
+      "name": "text_overflow",
+      "id": 67,
+      "kind": "enum",
+      "enum": "text_overflow",
+      "default": 0,
+      "layout": false,
+      "on": ["text"],
+      "element": true,
+      "doc": "What a cut line ends with. Default clip. No effect before Phase 3 M2."
+    },
+    {
+      "name": "direction",
+      "id": 68,
+      "kind": "enum",
+      "enum": "direction",
+      "default": 0,
+      "layout": true,
+      "on": ["text", "text_input"],
+      "element": true,
+      "doc": "Base direction of the text. Default auto. No effect before Phase 3 M2."
+    },
+    {
+      "name": "font_family",
+      "id": 69,
+      "kind": "str",
+      "layout": true,
+      "on": ["text", "text_input"],
+      "doc": "A family name from the font manifest. Unknown names use sans and warn once. Default sans. No effect before Phase 3 M3."
+    },
+    {
+      "name": "selectable",
+      "id": 70,
+      "kind": "u32",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "layout": false,
+      "on": ["text"],
+      "element": true,
+      "doc": "The user can select and copy this text. Default 0. No effect before Phase 3 M6."
+    },
+    {
+      "name": "selection_scope",
+      "id": 71,
+      "kind": "u32",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "layout": false,
+      "on": ["view"],
+      "element": true,
+      "doc": "Selectable texts below select together. Default 0. No effect before Phase 3 M6."
+    },
+    {
+      "name": "selection_color",
+      "id": 72,
+      "kind": "color",
+      "default": 865140569,
+      "layout": false,
+      "on": ["text", "text_input"],
+      "doc": "Selection fill, 0xRRGGBBAA. Default #3390ff59. No effect before Phase 3 M6."
+    },
+    {
+      "name": "focusable",
+      "id": 73,
+      "kind": "u32",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "layout": false,
+      "on": ["view"],
+      "element": true,
+      "doc": "A press or the focus command focuses this node. Default 0. No effect before Phase 3 M4."
+    },
+    {
+      "name": "value",
+      "id": 74,
+      "kind": "str",
+      "layout": true,
+      "on": ["text_input"],
+      "element": true,
+      "doc": "The app's value. Default empty. No effect before Phase 3 M8."
+    },
+    {
+      "name": "value_seq",
+      "id": 75,
+      "kind": "u32",
+      "min": 0,
+      "default": 0,
+      "layout": false,
+      "on": ["text_input"],
+      "element": true,
+      "doc": "The edit sequence the app had seen when it wrote value. Default 0. No effect before Phase 3 M8."
+    },
+    {
+      "name": "placeholder",
+      "id": 76,
+      "kind": "str",
+      "layout": true,
+      "on": ["text_input"],
+      "element": true,
+      "doc": "Shown while empty. Default empty. No effect before Phase 3 M8."
+    },
+    {
+      "name": "placeholder_color",
+      "id": 77,
+      "kind": "color",
+      "default": 128,
+      "layout": false,
+      "on": ["text_input"],
+      "doc": "Placeholder color, 0xRRGGBBAA. Default #00000080. No effect before Phase 3 M8."
+    },
+    {
+      "name": "multiline",
+      "id": 78,
+      "kind": "u32",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "layout": true,
+      "on": ["text_input"],
+      "element": true,
+      "doc": "Whether the field holds more than one line. Default 0. No effect before Phase 3 M8."
+    },
+    {
+      "name": "max_length",
+      "id": 79,
+      "kind": "u32",
+      "min": 0,
+      "default": 0,
+      "layout": false,
+      "on": ["text_input"],
+      "element": true,
+      "doc": "Longest value in UTF-16 code units; 0 is none. Default 0. No effect before Phase 3 M8."
+    },
+    {
+      "name": "read_only",
+      "id": 80,
+      "kind": "u32",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "layout": false,
+      "on": ["text_input"],
+      "element": true,
+      "doc": "Selectable and focusable, not editable; input methods off. Default 0. No effect before Phase 3 M8."
+    },
+    {
+      "name": "caret_color",
+      "id": 81,
+      "kind": "color",
+      "layout": false,
+      "on": ["text_input"],
+      "doc": "Caret color, 0xRRGGBBAA. Unset means the text color. No effect before Phase 3 M8."
+    },
+    {
+      "name": "auto_focus",
+      "id": 82,
+      "kind": "u32",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "layout": false,
+      "on": ["text_input"],
+      "element": true,
+      "doc": "Takes focus when first laid out, if nothing has focus. Default 0. No effect before Phase 3 M8."
     }
   ]
 }

@@ -25,6 +25,10 @@ export type PropInfo = {
   readonly defaultValue: number;
   readonly enumName: string | null;
   readonly group: string | null;
+  /** The element types (by schema name) the prop may be written on; missing means any. */
+  readonly on?: readonly string[];
+  /** A prop of the element itself, never of style. */
+  readonly element?: boolean;
 };
 
 export type OpInfo = { readonly name: string; readonly opcode: number; readonly words: number; readonly variable: boolean };
@@ -52,6 +56,7 @@ export const Opcode = {
 export const ElementType = {
   view: 1,
   text: 2,
+  textInput: 3,
 } as const;
 
 export const Prop = {
@@ -118,6 +123,25 @@ export const Prop = {
   originX: 62,
   originY: 63,
   key: 36,
+  textWrap: 64,
+  textAlign: 65,
+  maxLines: 66,
+  textOverflow: 67,
+  direction: 68,
+  fontFamily: 69,
+  selectable: 70,
+  selectionScope: 71,
+  selectionColor: 72,
+  focusable: 73,
+  value: 74,
+  valueSeq: 75,
+  placeholder: 76,
+  placeholderColor: 77,
+  multiline: 78,
+  maxLength: 79,
+  readOnly: 80,
+  caretColor: 81,
+  autoFocus: 82,
 } as const;
 
 export const PROPS: readonly PropInfo[] = [
@@ -183,7 +207,26 @@ export const PROPS: readonly PropInfo[] = [
   { name: "scaleY", id: 61, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 0, enumName: null, group: null },
   { name: "originX", id: 62, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 0.5, enumName: null, group: null },
   { name: "originY", id: 63, kind: "f32", layout: false, min: -1000, max: 1000, defaultValue: 0.5, enumName: null, group: null },
-  { name: "key", id: 36, kind: "str", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null },
+  { name: "key", id: 36, kind: "str", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null, element: true },
+  { name: "textWrap", id: 64, kind: "enum", layout: true, min: null, max: null, defaultValue: 0, enumName: "textWrap", group: null, on: ["text"], element: true },
+  { name: "textAlign", id: 65, kind: "enum", layout: false, min: null, max: null, defaultValue: 0, enumName: "textAlign", group: null, on: ["text", "text_input"], element: true },
+  { name: "maxLines", id: 66, kind: "u32", layout: true, min: 0, max: null, defaultValue: 0, enumName: null, group: null, on: ["text"], element: true },
+  { name: "textOverflow", id: 67, kind: "enum", layout: false, min: null, max: null, defaultValue: 0, enumName: "textOverflow", group: null, on: ["text"], element: true },
+  { name: "direction", id: 68, kind: "enum", layout: true, min: null, max: null, defaultValue: 0, enumName: "direction", group: null, on: ["text", "text_input"], element: true },
+  { name: "fontFamily", id: 69, kind: "str", layout: true, min: null, max: null, defaultValue: 0, enumName: null, group: null, on: ["text", "text_input"] },
+  { name: "selectable", id: 70, kind: "u32", layout: false, min: 0, max: 1, defaultValue: 0, enumName: null, group: null, on: ["text"], element: true },
+  { name: "selectionScope", id: 71, kind: "u32", layout: false, min: 0, max: 1, defaultValue: 0, enumName: null, group: null, on: ["view"], element: true },
+  { name: "selectionColor", id: 72, kind: "color", layout: false, min: null, max: null, defaultValue: 865140569, enumName: null, group: null, on: ["text", "text_input"] },
+  { name: "focusable", id: 73, kind: "u32", layout: false, min: 0, max: 1, defaultValue: 0, enumName: null, group: null, on: ["view"], element: true },
+  { name: "value", id: 74, kind: "str", layout: true, min: null, max: null, defaultValue: 0, enumName: null, group: null, on: ["text_input"], element: true },
+  { name: "valueSeq", id: 75, kind: "u32", layout: false, min: 0, max: null, defaultValue: 0, enumName: null, group: null, on: ["text_input"], element: true },
+  { name: "placeholder", id: 76, kind: "str", layout: true, min: null, max: null, defaultValue: 0, enumName: null, group: null, on: ["text_input"], element: true },
+  { name: "placeholderColor", id: 77, kind: "color", layout: false, min: null, max: null, defaultValue: 128, enumName: null, group: null, on: ["text_input"] },
+  { name: "multiline", id: 78, kind: "u32", layout: true, min: 0, max: 1, defaultValue: 0, enumName: null, group: null, on: ["text_input"], element: true },
+  { name: "maxLength", id: 79, kind: "u32", layout: false, min: 0, max: null, defaultValue: 0, enumName: null, group: null, on: ["text_input"], element: true },
+  { name: "readOnly", id: 80, kind: "u32", layout: false, min: 0, max: 1, defaultValue: 0, enumName: null, group: null, on: ["text_input"], element: true },
+  { name: "caretColor", id: 81, kind: "color", layout: false, min: null, max: null, defaultValue: 0, enumName: null, group: null, on: ["text_input"] },
+  { name: "autoFocus", id: 82, kind: "u32", layout: false, min: 0, max: 1, defaultValue: 0, enumName: null, group: null, on: ["text_input"], element: true },
 ];
 
 export const ENUMS = {
@@ -192,6 +235,10 @@ export const ENUMS = {
   alignSelf: ["auto", "stretch", "flex_start", "center", "flex_end", "baseline"],
   justifyContent: ["flex_start", "center", "flex_end", "space_between", "space_around", "space_evenly"],
   positionType: ["relative", "absolute"],
+  textWrap: ["wrap", "none"],
+  textAlign: ["start", "end", "left", "right", "center"],
+  textOverflow: ["clip", "ellipsis"],
+  direction: ["auto", "ltr", "rtl"],
 } as const;
 
 export const EventBit = {
@@ -207,6 +254,9 @@ export const EventBit = {
   blur: 512,
   scroll: 1024,
   layout: 2048,
+  input: 4096,
+  selectionChange: 8192,
+  submit: 16384,
 } as const;
 
 export const Command = {

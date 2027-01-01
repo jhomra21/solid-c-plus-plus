@@ -317,6 +317,9 @@
     "focus",
     "blur",
     "scroll",
-    "layout"
+    "layout",
+    "input",
+    "selection_change",
+    "submit"
   ]
 }

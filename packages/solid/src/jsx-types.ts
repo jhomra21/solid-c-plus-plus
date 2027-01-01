@@ -5,7 +5,7 @@ import type { Style } from "./style.ts";
 /**
  * The types TypeScript reads as the JSX namespace (jsx-runtime.ts re-exports this module as JSX).
  * TypeScript runs with jsx "preserve" and jsxImportSource "@scx/solid", so it only reads these; the
- * code that runs comes from the Solid compiler. Two elements exist, and every prop is a schema prop.
+ * code that runs comes from the Solid compiler. Three elements exist, and every prop is a schema prop.
  */
 
 export type Element = SceneNode;
@@ -26,6 +26,8 @@ export type ElementProps = {
 export type IntrinsicElements = {
   view: ElementProps;
   text: ElementProps;
+  /** No public component or events yet (Phase 3 M8). A child is refused when it is inserted. */
+  text_input: ElementProps;
 };
 
 export type ElementChildrenAttribute = { children: Child };
