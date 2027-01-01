@@ -6,7 +6,6 @@
 #include <memory>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "scx/core/geometry.h"
@@ -17,11 +16,25 @@
 
 namespace scx::tree {
 
+/**
+ * Props with an id below this have a fixed word in every element. The others are the ones from
+ * Phase 3 on, which few elements set: a word each would grow every node of a tree of tens of
+ * thousands, so they share one vector with the strings and cost a node nothing unless set.
+ */
+inline constexpr std::size_t kInlineProps = 64;
+
 /** The props one element has set. Unset props read as the schema default. */
 class PropStore {
  public:
-  bool has(PropId prop) const { return set_.test(index(prop)); }
-  std::uint32_t bits(PropId prop) const { return nth(bits_, index(prop)); }
+  bool has(PropId prop) const {
+    return index(prop) < kInlineProps ? set_.test(index(prop)) : find(prop) != nullptr;
+  }
+  std::uint32_t bits(PropId prop) const {
+    if (index(prop) < kInlineProps) return nth(bits_, index(prop));
+    const Extra* extra = find(prop);
+
+    return extra == nullptr ? 0 : extra->bits;
+  }
   float f32(PropId prop) const;
   std::uint32_t u32(PropId prop) const;
   /** The string, or nullptr when the prop is not set. */
@@ -31,14 +44,22 @@ class PropStore {
   void set_str(PropId prop, std::string value);
   void unset(PropId prop);
 
-  bool empty() const { return set_.none(); }
+  bool empty() const { return set_.none() && extras_.empty(); }
 
  private:
-  static std::size_t index(PropId prop) { return static_cast<std::size_t>(prop); }
+  /** A string of any id, or the word of a prop from kInlineProps up. */
+  struct Extra {
+    PropId prop;
+    std::uint32_t bits = 0;
+    std::string text;
+  };
 
-  std::array<std::uint32_t, kPropIdLimit> bits_{};
-  std::bitset<kPropIdLimit> set_;
-  std::vector<std::pair<PropId, std::string>> strings_;
+  static std::size_t index(PropId prop) { return static_cast<std::size_t>(prop); }
+  const Extra* find(PropId prop) const;
+
+  std::array<std::uint32_t, kInlineProps> bits_{};
+  std::bitset<kInlineProps> set_;
+  std::vector<Extra> extras_;
 };
 
 /** A BIND_LIVE binding: paint replaces the prop's value with slot * scale + offset. */

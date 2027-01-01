@@ -77,6 +77,8 @@ function shorthandType(shorthand: Shorthand, shorthands: Shorthands): string {
 }
 
 function propType(prop: PropDef): string {
+  if (prop.kind === "str") return "string";
+
   if (prop.kind === "color") return "Color";
 
   if (prop.kind === "enum") return 'Enum<"' + camel(prop.enum ?? "") + '">';
@@ -118,7 +120,7 @@ function recordType(shorthands: Shorthands): string {
 
 /** packages/solid/src/style.ts: the Style type, from the props and the shorthands. */
 export function renderStyleTs(props: PropsFile, shorthands: Shorthands): string {
-  const own = props.props.filter((prop) => prop.kind !== "str");
+  const own = props.props.filter((prop) => prop.element !== true);
 
   return (
     [
@@ -127,7 +129,7 @@ export function renderStyleTs(props: PropsFile, shorthands: Shorthands): string 
       "/** A color: \"#rrggbb\", \"#rrggbbaa\", or the packed 0xRRGGBBAA number. */\nexport type Color = `#${string}` | number;",
       "type Enum<Name extends keyof typeof ENUMS> = (typeof ENUMS)[Name][number];",
       recordType(shorthands),
-      "/**\n * Every layout and paint prop of schema/props.json except `key`, which is a prop of the element. Numbers are logical points; the\n * names are the schema's. A range in a comment is the range the engine's decoder and props.ts accept.\n */\nexport type PropStyle = {\n" + own.map(propEntry).join("\n") + "\n};",
+      "/**\n * Every prop of schema/props.json that is not a prop of the element (`element` there). Numbers are logical points; the\n * names are the schema's. A range in a comment is the range the engine's decoder and props.ts accept.\n */\nexport type PropStyle = {\n" + own.map(propEntry).join("\n") + "\n};",
       "/**\n * The shorthands of schema/shorthands.json, with the names of the C++ builder in camelCase. Each expands to props where the style is\n * written; when a shorthand and a prop it sets are both in one style, the one written last wins, as in a builder chain.\n */\nexport type ShorthandStyle = {\n" + shorthands.list.map((shorthand) => shorthandEntry(shorthand, shorthands)).join("\n") + "\n};",
       "/** A style is this typed object, never a CSS string. */\nexport type Style = PropStyle & ShorthandStyle;",
     ].join("\n\n") + "\n"

@@ -19,30 +19,46 @@ std::uint32_t PropStore::u32(PropId prop) const {
   return has(prop) ? bits(prop) : prop_info(prop).default_u32;
 }
 
-const std::string* PropStore::str(PropId prop) const {
+const PropStore::Extra* PropStore::find(PropId prop) const {
   const auto found =
-      std::ranges::find_if(strings_, [&](const auto& entry) { return entry.first == prop; });
+      std::ranges::find_if(extras_, [&](const Extra& extra) { return extra.prop == prop; });
 
-  return found == strings_.end() ? nullptr : &found->second;
+  return found == extras_.end() ? nullptr : &*found;
+}
+
+const std::string* PropStore::str(PropId prop) const {
+  const Extra* extra = find(prop);
+
+  return extra == nullptr || prop_info(prop).kind != PropKind::kStr ? nullptr : &extra->text;
 }
 
 void PropStore::set_bits(PropId prop, std::uint32_t bits) {
-  nth(bits_, index(prop)) = bits;
-  set_.set(index(prop));
+  if (index(prop) < kInlineProps) {
+    nth(bits_, index(prop)) = bits;
+    set_.set(index(prop));
+
+    return;
+  }
+
+  std::erase_if(extras_, [&](const Extra& extra) { return extra.prop == prop; });
+  extras_.push_back({.prop = prop, .bits = bits, .text = {}});
 }
 
 void PropStore::set_str(PropId prop, std::string value) {
   unset(prop);
-  strings_.emplace_back(prop, std::move(value));
-  set_.set(index(prop));
+  extras_.push_back({.prop = prop, .bits = 0, .text = std::move(value)});
+
+  if (index(prop) < kInlineProps) set_.set(index(prop));
 }
 
 void PropStore::unset(PropId prop) {
-  set_.reset(index(prop));
+  if (index(prop) < kInlineProps) {
+    set_.reset(index(prop));
 
-  nth(bits_, index(prop)) = 0;
+    nth(bits_, index(prop)) = 0;
+  }
 
-  std::erase_if(strings_, [&](const auto& entry) { return entry.first == prop; });
+  std::erase_if(extras_, [&](const Extra& extra) { return extra.prop == prop; });
 }
 
 Tree::Tree() : live_count_(1) {

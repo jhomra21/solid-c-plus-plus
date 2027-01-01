@@ -103,7 +103,9 @@ function checkSet(shorthand: ShorthandJson, prop: PropDef, parsed: Parsed, props
   const where = shorthand.name + ": " + prop.name;
   const { source, type } = parsed;
 
-  if (prop.kind === "str") fail(where + " is a string prop, which a style cannot set");
+  if (prop.element === true) fail(where + " is an element prop, which a style cannot set");
+
+  if (prop.kind === "str") fail(where + " is a string prop, which a shorthand cannot set");
 
   if (prop.kind === "enum") return checkEnumSet(where, prop, source, type, props);
 
@@ -142,7 +144,7 @@ function build(shorthand: ShorthandJson, props: PropsFile, file: ShorthandsFile)
 
   if (!NAME_PATTERN.test(shorthand.name)) fail("name '" + shorthand.name + "' is not snake_case");
 
-  if (props.props.some((prop) => camel(prop.name) === camel(shorthand.name))) fail(shorthand.name + " is the name of a schema prop; a shorthand needs a name of its own");
+  if (props.props.some((prop) => prop.element !== true && camel(prop.name) === camel(shorthand.name))) fail(shorthand.name + " is the name of a style prop; a shorthand needs a name of its own");
 
   if (shorthand.sets.length === 0) fail(shorthand.name + " sets nothing");
   checkParams(shorthand, types);

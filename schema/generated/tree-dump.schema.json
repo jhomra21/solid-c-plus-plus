@@ -54,7 +54,8 @@
         "type": {
           "enum": [
             "view",
-            "text"
+            "text",
+            "text_input"
           ]
         },
         "key": {
@@ -376,6 +377,119 @@
               "minimum": -1000,
               "maximum": 1000,
               "description": "The scale's fixed point, vertically, as a fraction of the box height. Default 0.5."
+            },
+            "text_wrap": {
+              "enum": [
+                "wrap",
+                "none"
+              ],
+              "description": "Whether lines break at the box width. Default wrap. No effect before Phase 3 M2."
+            },
+            "text_align": {
+              "enum": [
+                "start",
+                "end",
+                "left",
+                "right",
+                "center"
+              ],
+              "description": "Line alignment inside the box. Default start. No effect before Phase 3 M2."
+            },
+            "max_lines": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Line cap; 0 is none. Default 0. No effect before Phase 3 M2."
+            },
+            "text_overflow": {
+              "enum": [
+                "clip",
+                "ellipsis"
+              ],
+              "description": "What a cut line ends with. Default clip. No effect before Phase 3 M2."
+            },
+            "direction": {
+              "enum": [
+                "auto",
+                "ltr",
+                "rtl"
+              ],
+              "description": "Base direction of the text. Default auto. No effect before Phase 3 M2."
+            },
+            "font_family": {
+              "type": "string",
+              "description": "A family name from the font manifest. Unknown names use sans and warn once. Default sans. No effect before Phase 3 M3."
+            },
+            "selectable": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "The user can select and copy this text. Default 0. No effect before Phase 3 M6."
+            },
+            "selection_scope": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Selectable texts below select together. Default 0. No effect before Phase 3 M6."
+            },
+            "selection_color": {
+              "type": "string",
+              "pattern": "^#[0-9a-f]{8}$",
+              "description": "Selection fill, 0xRRGGBBAA. Default #3390ff59. No effect before Phase 3 M6."
+            },
+            "focusable": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "A press or the focus command focuses this node. Default 0. No effect before Phase 3 M4."
+            },
+            "value": {
+              "type": "string",
+              "description": "The app's value. Default empty. No effect before Phase 3 M8."
+            },
+            "value_seq": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "The edit sequence the app had seen when it wrote value. Default 0. No effect before Phase 3 M8."
+            },
+            "placeholder": {
+              "type": "string",
+              "description": "Shown while empty. Default empty. No effect before Phase 3 M8."
+            },
+            "placeholder_color": {
+              "type": "string",
+              "pattern": "^#[0-9a-f]{8}$",
+              "description": "Placeholder color, 0xRRGGBBAA. Default #00000080. No effect before Phase 3 M8."
+            },
+            "multiline": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Whether the field holds more than one line. Default 0. No effect before Phase 3 M8."
+            },
+            "max_length": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Longest value in UTF-16 code units; 0 is none. Default 0. No effect before Phase 3 M8."
+            },
+            "read_only": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Selectable and focusable, not editable; input methods off. Default 0. No effect before Phase 3 M8."
+            },
+            "caret_color": {
+              "type": "string",
+              "pattern": "^#[0-9a-f]{8}$",
+              "description": "Caret color, 0xRRGGBBAA. Unset means the text color. No effect before Phase 3 M8."
+            },
+            "auto_focus": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Takes focus when first laid out, if nothing has focus. Default 0. No effect before Phase 3 M8."
             }
           },
           "additionalProperties": false

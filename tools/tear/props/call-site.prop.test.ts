@@ -117,6 +117,8 @@ propTest(
   withCoverage(
     covering("invalid"),
     property(writesGen(SCHEMA_TABLES), (writes) => run(writes, false))
+      // Found by this rule: an element's enum prop took an array of one name, as a style entry cannot (props.ts, enumBits).
+      .example([[{ label: "prop:textWrap:invalid", valid: false, key: "textWrap", element: true, value: ["none"], on: "text" }]])
       // Found by this rule: an invalid entry after a valid style threw after the writer had already written an unset (props.ts).
       .example([
         [

@@ -49,6 +49,17 @@ export function propInfo(name: string): PropInfo {
   return info;
 }
 
+/** The node a prop is written on: its element type (the schema's name) and id. */
+export type Target = { readonly kind: string; readonly id: number };
+
+/** Throws when the schema does not let the prop be written on this element type, at the app's call site (D-61 Q5). */
+export function checkTarget(info: PropInfo, target: Target): void {
+  if (info.on === undefined || info.on.includes(target.kind)) return;
+  const allowed = info.on.map((type) => `<${type}>`).join(" or ");
+
+  throw new TypeError(`${info.name} is not a prop of <${target.kind}> (node ${target.id}); it goes on ${allowed}`);
+}
+
 /** The packed 0xRRGGBBAA word of a color: "#rrggbb", "#rrggbbaa" or the number itself. */
 export function colorBits(color: PropValue, name: string): number {
   const text = String(color);
@@ -75,7 +86,8 @@ export function colorBits(color: PropValue, name: string): number {
 
 function enumBits(info: PropInfo, value: PropValue): number {
   const names = ENUM_VALUES.get(info.enumName ?? "") ?? [];
-  const index = names.indexOf(String(value));
+  // The value itself: String() would take an array of one name for the name.
+  const index = names.findIndex((name) => name === value);
 
   if (index < 0) throw new TypeError(`${info.name} expects one of ${names.join(", ")}, got ${String(value)}`);
 
@@ -135,6 +147,12 @@ export function bitsOf(info: PropInfo, value: PropValue): number {
   }
 }
 
+function stringOf(info: PropInfo, value: PropValue): string {
+  if (String(value) !== value) throw new TypeError(`${info.name} expects a string, got ${String(value)}`);
+
+  return value;
+}
+
 /** Writes one prop with the op its kind needs. */
 export function writeProp(writer: OpWriter, id: number, info: PropInfo, value: PropValue): void {
   switch (info.kind) {
@@ -145,8 +163,7 @@ export function writeProp(writer: OpWriter, id: number, info: PropInfo, value: P
       writer.setColor(id, info.id, colorBits(value, info.name));
       break;
     case "str":
-      if (String(value) !== value) throw new TypeError(`${info.name} expects a string, got ${String(value)}`);
-      writer.setStr(id, info.id, value);
+      writer.setStr(id, info.id, stringOf(info, value));
       break;
     default:
       writer.setU32(id, info.id, bitsOf(info, value));
@@ -156,22 +173,51 @@ export function writeProp(writer: OpWriter, id: number, info: PropInfo, value: P
 function styleInfo(name: string): PropInfo {
   const info = propInfo(name);
 
-  if (info.kind === "str") throw new TypeError(`${name} is a prop of the element, not of style`);
+  if (info.element === true) throw new TypeError(`${name} is a prop of the element, not of style`);
 
   return info;
 }
 
-/** The first style of an element: one SET_STYLE_BLOCK, like the C++ builder writes. */
-export function writeStyleBlock(writer: OpWriter, id: number, style: Written): void {
-  const entries: StyleBits[] = [];
+/** Throws unless the style entry can be written on the node: the element type first, then the value. */
+function checkStyleValue(target: Target, name: string, value: PropValue): PropInfo {
+  const info = styleInfo(name);
 
-  for (let at = 0; at < style.length; at += 2) {
-    const info = styleInfo(String(style[at]));
+  checkTarget(info, target);
 
-    entries.push([info.id, bitsOf(info, style[at + 1])]);
+  if (info.kind === "str") {
+    stringOf(info, value);
+  } else {
+    bitsOf(info, value);
   }
 
-  if (entries.length > 0) writer.setStyleBlock(id, entries);
+  return info;
+}
+
+/**
+ * The first style of an element: one SET_STYLE_BLOCK, like the C++ builder writes. A block carries words only, so a string
+ * (fontFamily) follows it in its own SET_STR. Every entry is checked before the first op.
+ */
+export function writeStyleBlock(writer: OpWriter, target: Target, style: Written): void {
+  const entries: StyleBits[] = [];
+  const strings: (readonly [PropInfo, PropValue])[] = [];
+
+  for (let at = 0; at < style.length; at += 2) {
+    const name = String(style[at]);
+    const info = styleInfo(name);
+
+    checkTarget(info, target);
+
+    if (info.kind === "str") {
+      stringOf(info, style[at + 1]);
+      strings.push([info, style[at + 1]]);
+    } else {
+      entries.push([info.id, bitsOf(info, style[at + 1])]);
+    }
+  }
+
+  if (entries.length > 0) writer.setStyleBlock(target.id, entries);
+
+  for (const [info, value] of strings) writeProp(writer, target.id, info, value);
 }
 
 /**
@@ -179,7 +225,7 @@ export function writeStyleBlock(writer: OpWriter, id: number, style: Written): v
  * written, so a value that throws leaves the batch as it was (D-61 Q5): an unset written first would leave the engine's node
  * without a prop the shadow tree still has.
  */
-export function writeStyleChanges(writer: OpWriter, id: number, style: Written, previous: Written): void {
+export function writeStyleChanges(writer: OpWriter, target: Target, style: Written, previous: Written): void {
   const changed: number[] = [];
 
   for (let at = 0; at < style.length; at += 2) {
@@ -188,15 +234,15 @@ export function writeStyleChanges(writer: OpWriter, id: number, style: Written, 
     const before = previous[at] === name ? at : indexOfName(previous, name);
 
     if (before >= 0 && previous[before + 1] === style[at + 1]) continue;
-    bitsOf(styleInfo(name), style[at + 1]);
+    checkStyleValue(target, name, style[at + 1]);
     changed.push(at);
   }
 
   for (let at = 0; at < previous.length; at += 2) {
     const name = String(previous[at]);
 
-    if (style[at] !== name && indexOfName(style, name) < 0) writer.unset(id, styleInfo(name).id);
+    if (style[at] !== name && indexOfName(style, name) < 0) writer.unset(target.id, styleInfo(name).id);
   }
 
-  for (const at of changed) writeProp(writer, id, styleInfo(String(style[at])), style[at + 1]);
+  for (const at of changed) writeProp(writer, target.id, styleInfo(String(style[at])), style[at + 1]);
 }

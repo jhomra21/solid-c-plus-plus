@@ -31,6 +31,8 @@ function propRow(prop: PropDef): string {
     "defaultValue: " + String(prop.default ?? 0),
     "enumName: " + (prop.enum === undefined ? "null" : quote(camel(prop.enum))),
     "group: " + (prop.group === undefined ? "null" : quote(prop.group)),
+    ...(prop.on === undefined ? [] : ["on: [" + prop.on.map(quote).join(", ") + "]"]),
+    ...(prop.element === true ? ["element: true"] : []),
   ];
 
   return "  { " + fields.join(", ") + " },";
@@ -50,7 +52,7 @@ function opRows(schema: Schema): string {
 
 const TYPES = [
   'export type PropKind = "f32" | "u32" | "enum" | "color" | "str";',
-  "export type PropInfo = {\n  readonly name: string;\n  readonly id: number;\n  readonly kind: PropKind;\n  readonly layout: boolean;\n  readonly min: number | null;\n  readonly max: number | null;\n  readonly defaultValue: number;\n  readonly enumName: string | null;\n  readonly group: string | null;\n};",
+  "export type PropInfo = {\n  readonly name: string;\n  readonly id: number;\n  readonly kind: PropKind;\n  readonly layout: boolean;\n  readonly min: number | null;\n  readonly max: number | null;\n  readonly defaultValue: number;\n  readonly enumName: string | null;\n  readonly group: string | null;\n  /** The element types (by schema name) the prop may be written on; missing means any. */\n  readonly on?: readonly string[];\n  /** A prop of the element itself, never of style. */\n  readonly element?: boolean;\n};",
   "export type OpInfo = { readonly name: string; readonly opcode: number; readonly words: number; readonly variable: boolean };",
 ];
 

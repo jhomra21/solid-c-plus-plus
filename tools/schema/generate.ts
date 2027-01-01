@@ -1,7 +1,8 @@
 /**
  * Also generates the shorthand builder methods and cases, the TS shorthand table and Style type (schema/shorthands.json) and the tokens (schema/tokens.json).
  * Generates the C++ header (engine/tree/include/scx/tree/schema.h), the GPU instance header (engine/gpu/include/scx/gpu/instance.h, from schema/instance.json) and the TS module
- * (schema/generated/schema.ts) and the tree-dump JSON Schema (schema/generated/tree-dump.schema.json) from schema/props.json and schema/ops.json.
+ * (schema/generated/schema.ts) and the tree-dump JSON Schema (schema/generated/tree-dump.schema.json) from schema/props.json and schema/ops.json,
+ * and the key tables (engine/core/include/scx/core/keys.h, schema/generated/keys.ts) from schema/keys.json.
  *
  *   bun tools/schema/generate.ts           write both files
  *   bun tools/schema/generate.ts --check   exit 1 when a checked-in file differs from the output
@@ -16,6 +17,7 @@ import { dirname, join } from "node:path";
 import { requireLlvmTool } from "../lint/llvm.ts";
 import { renderCpp } from "./cpp.ts";
 import { loadInstances, renderInstanceHeader } from "./instance.ts";
+import { loadKeys, renderKeysCpp, renderKeysTs } from "./keys.ts";
 import { loadSchema } from "./model.ts";
 import { renderShorthandCases, renderShorthandsCpp } from "./shorthand-cpp.ts";
 import { renderShorthandsTs, renderStyleTs } from "./shorthand-ts.ts";
@@ -34,6 +36,8 @@ const SHORTHANDS_TS_PATH = join(ROOT, "schema/generated/shorthands.ts");
 const STYLE_PATH = join(ROOT, "packages/solid/src/style.ts");
 const TOKENS_CPP_PATH = join(ROOT, "engine/core/include/scx/core/tokens.h");
 const TOKENS_TS_PATH = join(ROOT, "packages/tokens/src/generated.ts");
+const KEYS_CPP_PATH = join(ROOT, "engine/core/include/scx/core/keys.h");
+const KEYS_TS_PATH = join(ROOT, "schema/generated/keys.ts");
 const CASES_PATH = join(ROOT, "examples/shorthand-lab/cases.h");
 
 async function formatCpp(source: string, name = "schema.h"): Promise<string> {
@@ -61,6 +65,7 @@ async function main(): Promise<number> {
   const schema = loadSchema(ROOT);
   const shorthands = loadShorthands(ROOT, schema.props);
   const tokens = loadTokens(ROOT, schema.props, shorthands);
+  const keys = loadKeys(ROOT);
 
   const outputs = [
     { path: CPP_PATH, content: await formatCpp(renderCpp(schema)) },
@@ -72,6 +77,8 @@ async function main(): Promise<number> {
     { path: STYLE_PATH, content: renderStyleTs(schema.props, shorthands) },
     { path: TOKENS_CPP_PATH, content: await formatCpp(renderTokensCpp(tokens), "tokens.h") },
     { path: TOKENS_TS_PATH, content: renderTokensTs(tokens) },
+    { path: KEYS_CPP_PATH, content: await formatCpp(renderKeysCpp(keys), "keys.h") },
+    { path: KEYS_TS_PATH, content: renderKeysTs(keys) },
     { path: CASES_PATH, content: await formatCpp(renderShorthandCases(shorthands), "cases.h") },
   ];
 
