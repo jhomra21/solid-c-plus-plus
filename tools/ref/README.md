@@ -262,7 +262,7 @@ bun test tools/ref               # the same comparison as a test; the ubuntu CI 
 bun tools/ref/fixed-scenes.ts    # draws the set again and records it; only when the set is meant to change
 ```
 
-The PC (win32 x64) and the ubuntu CI job (linux x64) give the recorded hashes of both ways. The M3 Pro (darwin arm64) gives the recorded `exact` hashes, 0 scenes differing (2026-12-31); the `rounded` hashes are not checked there yet. A difference lists each scene and the way that differs. For `exact` it gives the number of pixels and the levels; no `rounded` picture is stored, so for that way it does not.
+The PC (win32 x64), the ubuntu CI job (linux x64) and the M3 Pro (darwin arm64, 9aa73b0, 2027-01-01) give the recorded hashes of both ways. A difference lists each scene and the way that differs. For `exact` it gives the number of pixels and the levels; no `rounded` picture is stored, so for that way it does not.
 
 ## Measuring on a Mac
 
@@ -281,6 +281,8 @@ M3 Pro, macOS 27.2 (build 26B123), 2026-12-31, way `exact`:
 | --- | --- | --- | --- | --- | --- |
 | 2,000 apps | 20143192, 648116, 0, 0 | 36968539, 844564, 401, 0 | 250627188, 0, 0, 0 | 300142319, 0 | 245 pixels over 2, 3 safe pixels that differ, 8 apps fail |
 | 51 scenes | 4748907, 6756, 0, 0 | 958447, 105282, 0, 0 | 4759808, 0, 0, 0 | 9637312, 0 | 0 over 2, 0 differ |
+
+The merged code (9aa73b0) gives the same totals there on 2027-01-01. `test:props:pictures` and the four per-commit plants of `test:tear:plant:ref` pass on it with the rule gating, and `release-clean` passes on both Mac release builds. The six plants that only the nightly run proves have not run on the M3 Pro: `tools/tear/run.ts` cannot start them without every other plant.
 
 ## The reference renderer: ways this can fail
 
