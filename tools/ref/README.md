@@ -415,21 +415,21 @@ A dump holds the layout rect of each element (relative to its parent, logical po
 
 ### What the specifications left open
 
-Each was answered before `paint.cc` was read.
+Each was answered before `paint.cc` was read. The third column names the document that settles it now.
 
-| # | Question | The model's answer, and why |
-| --- | --- | --- |
-| Q1 | Is an instance emitted that cannot change a pixel (nothing with alpha, outside the clip or the window)? | Either. Nothing says, and the picture is the same. When present its numbers are checked. |
-| Q2 | Are radii fitted in the node's own points or in the scaled box? This differs under an uneven scale. | In its own points, then scaled by the smaller factor, as CSS transforms leave used radii alone. The border width is cut to half the side in the scaled box; both give the same under an even scale. |
-| Q3 | What does `fill_level` shrink: the fill only, or the box instance? | The box instance, with its border and gradient, and the radii fitted to the shrunk box. One instance draws fill and border. The shadow and the clip keep the whole box. |
-| Q4 | How do a shadow's radii grow with its spread? | As CSS: a sharp corner stays sharp, a radius below the spread grows by less. The prop docs call the blur CSS's. Then the four are fitted to the shadow's box. |
-| Q5 | Which way does a gradient's line go under a scale? | As the painted picture would: a negative factor mirrors it (tree README), and an uneven factor turns it as a CSS transform does (the direction divided by each factor, then normalized). |
-| Q6 | What clip radius has an intersection whose edges come from both clips? | The larger. The tree README names the clip that supplies the edges. |
-| Q7 | Is the clip radius cut to half the clip box in the instance? | No. The tree README says the shader does it. |
-| Q8 | What is the fill of a box with `gradient_to` and no `fill`, or with neither? | 0, 0, 0, 0. |
-| Q9 | Is there a border without `border_color`, or without `border_width`? | Width 0. The prop docs need both. The color field is then not checked. |
-| Q10 | Where is a text's reach, and how many glyphs has it? | The node's box and a line as long as two em for each character, plus one em around, through the transform. At most one glyph for each ASCII character that is not a space; other scripts have no upper limit. At least one when the text starts with a letter or digit, its color has alpha, its size is 8 device pixels or more and its box holds it and is wholly in view. |
-| Q11 | Do an opacity, a border or a shadow need a threshold? | No. Opacity 0 and a scale of 0 hide the subtree; a shadow needs an alpha above 0 and a grown box with a size (gpu README, rows 4 and 7). |
+| # | Question | Answer | Settled by |
+| --- | --- | --- | --- |
+| Q1 | Is an instance emitted that cannot change a pixel (nothing with alpha, outside the clip or the window)? | Either. Nothing says, and the picture is the same. When present its numbers are checked. | This file, row R103. |
+| Q2 | Are radii fitted in the node's own points or in the scaled box? This differs under an uneven scale. | In the box as drawn, after the scale, so a pill stays a pill. The same for a clip's radius. The border width is cut to half the side of that box. | Tree README, rules fixed here; gpu README, paint primitives rows 2 and 3. |
+| Q3 | What does `fill_level` shrink: the fill only, or the box instance? | Everything the box draws: fill, gradient, border and shadow, with the radii fitted to the shrunk box. The clip and the children keep the whole box. A box with no area draws no shadow either. | Tree README, rules fixed here; `fill_level` in `schema/props.json`. |
+| Q4 | How do a shadow's radii grow with its spread? | A rounded corner grows by the whole spread, never below 0; a square one stays square. Nothing is fitted again. | Tree README, rules fixed here; `shadow_spread` in `schema/props.json`. |
+| Q5 | Which way does a gradient's line go under a scale? | As the painted picture: a negative factor mirrors it, and an uneven factor turns it (the direction divided by each factor, then normalized). | Tree README, rules fixed here. |
+| Q6 | What clip radius has an intersection whose edges come from both clips? | The larger. One clip that supplies all four edges lends its own. | Tree README, rules fixed here. |
+| Q7 | Is the clip radius cut to half the clip box in the instance? | No. The shader does it. | Tree README, clip row 14. |
+| Q8 | What is the fill of a box with `gradient_to` and no `fill`, or with neither? | No gradient; the fill is 0, 0, 0, 0. | Tree README, rules fixed here; `gradient_to` in `schema/props.json`. |
+| Q9 | Is there a border without `border_color`, or without `border_width`? | Width 0, also for a color with alpha 0. The color field is then not checked. | Tree README, rules fixed here; `border_color` in `schema/props.json`. |
+| Q10 | Where is a text's reach, and how many glyphs has it? | The node's box and a line as long as two em for each character, plus one em around, through the transform. At most one glyph for each ASCII character that is not a space; other scripts have no upper limit. At least one when the text starts with a letter or digit, its color has alpha, its size is 8 device pixels or more and its box holds it and is wholly in view. | This file: a limit of the model. |
+| Q11 | Do an opacity, a border or a shadow need a threshold? | No. Opacity 0 and a scale of 0 hide the subtree; a shadow needs an alpha above 0 and a grown box with a size. | Gpu README, paint primitives rows 4 and 7. |
 
 ### The rule
 
@@ -439,21 +439,21 @@ It has no planted bug yet, so `bun run test:tear:plant` refuses it until it has 
 
 ### Where the model and `paint.cc` differ
 
-Found by reading `engine/tree/src/paint.cc` at `aa7d462` once, after the model was committed. None was run. The model is unchanged; each row waits for a decision (a fault in paint, a wrong answer in the model, or a specification to write).
+Found by reading `engine/tree/src/paint.cc` at `aa7d462` once, after the model was committed. None was run. Each was then decided, written into the document named above, and the side that was wrong changed to follow it. The lines are those of `aa7d462`.
 
-| # | `paint.cc` | Paint | Model |
-| --- | --- | --- | --- |
-| 1 | 738-748 | The shadow is made from the box `fill_level` shrank, with radii fitted to it. | From the whole box (Q3). |
-| 2 | 743-744 | A shown box of no size has no box and no shadow, whatever the spread. | Can still ask for the shadow. |
-| 3 | 596-598, 769 | A gradient needs `fill`; `gradient_to` alone draws nothing. | Expects the gradient (Q8). |
-| 4 | 771-773 | The border width is not cut to half the side (the shader does it). The gpu README, paint primitives row 2, says paint cuts it. | Cuts it. |
-| 5 | 600-603, 772 | A border color with alpha 0 gives width 0. | The scaled width. |
-| 6 | 651-693, 361-363 | Radii, and the clip radius, are mirrored and then fitted to the scaled box. | Fitted in the node's points (Q2). They differ only under an uneven scale. |
-| 7 | 813-815 | A shadow radius above 0 grows by the whole spread; no easing when it is below the spread. | Eased as CSS (Q4). |
-| 8 | 817-825 | Shadow radii are not fitted again to the grown box. | Fitted again. |
-| 9 | 27, 622-624 | Sigma is at most 500 device pixels. | No maximum. |
-| 10 | 697-715 | A gradient line is mirrored but not turned by an uneven scale. | Turned (Q5). |
-| 11 | 120-129 | An intersection equal to one clip takes that clip's radius; otherwise the larger of both. | The larger of every clip that supplies an edge (Q6). They differ when the inner clip is inside the outer one and shares an edge. |
+| # | `paint.cc` | Paint then | Model then | Decided |
+| --- | --- | --- | --- | --- |
+| 1 | 738-748 | The shadow is made from the box `fill_level` shrank, with radii fitted to it. | From the whole box (Q3). | As paint: the model changed. |
+| 2 | 743-744 | A shown box of no size has no box and no shadow, whatever the spread. | Can still ask for the shadow. | As paint: the model changed. |
+| 3 | 596-598, 769 | A gradient needs `fill`; `gradient_to` alone draws nothing. | Expects the gradient (Q8). | As paint: the model changed. |
+| 4 | 771-773 | The border width is not cut to half the side (the shader does it). The gpu README, paint primitives row 2, says paint cuts it. | Cuts it. | As the model and the gpu README: paint changed. |
+| 5 | 600-603, 772 | A border color with alpha 0 gives width 0. | The scaled width. | As paint: the model changed. |
+| 6 | 651-693, 361-363 | Radii, and the clip radius, are mirrored and then fitted to the scaled box. | Fitted in the node's points (Q2). They differ only under an uneven scale. | As paint: the model changed. |
+| 7 | 813-815 | A shadow radius above 0 grows by the whole spread; no easing when it is below the spread. | Eased as CSS (Q4). | As paint, which is Rune's rule: the model changed. |
+| 8 | 817-825 | Shadow radii are not fitted again to the grown box. | Fitted again. | As paint: the model changed. |
+| 9 | 27, 622-624 | Sigma is at most 500 device pixels. | No maximum. | As paint: the model changed. |
+| 10 | 697-715 | A gradient line is mirrored but not turned by an uneven scale. | Turned (Q5). | As the model: paint changed. |
+| 11 | 120-129 | An intersection equal to one clip takes that clip's radius; otherwise the larger of both. | The larger of every clip that supplies an edge (Q6). They differ when the inner clip is inside the outer one and shares an edge. | As paint and the tree README: the model changed. |
 
 ## The tear rule (R4)
 

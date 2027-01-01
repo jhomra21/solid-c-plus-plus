@@ -145,7 +145,7 @@ export type PropStyle = {
    */
   translateY?: number;
   /**
-   * Paint-only fraction of the element's height that its fill covers, measured from the bottom: a level meter. Default 1.
+   * Paint-only fraction of the element's height that its box covers, measured from the bottom: a level meter. Fill, gradient, border and shadow are that much shorter; the clip and the children are not. Default 1.
    * @minimum 0
    * @maximum 1
    */
@@ -157,7 +157,7 @@ export type PropStyle = {
    */
   borderWidth?: number;
   /**
-   * Border color, 0xRRGGBBAA. A border is drawn when border_width is above 0 and this is set.
+   * Border color, 0xRRGGBBAA. A border is drawn when border_width is above 0 and this is set with alpha above 0.
    */
   borderColor?: Color;
   /**
@@ -181,7 +181,7 @@ export type PropStyle = {
    */
   radiusBottomLeft?: number;
   /**
-   * Turns fill into a two-stop linear gradient: fill is the first stop color and this is the second, 0xRRGGBBAA. Interpolated premultiplied, in the encoded space (D-31).
+   * Turns fill into a two-stop linear gradient: fill is the first stop color and this is the second, 0xRRGGBBAA. Needs fill. Interpolated premultiplied, in the encoded space (D-31).
    */
   gradientTo?: Color;
   /**
@@ -221,7 +221,7 @@ export type PropStyle = {
    */
   shadowBlur?: number;
   /**
-   * Grows (or, when negative, shrinks) the shadow box on every side, in points. Default 0.
+   * Grows (or, when negative, shrinks) the shadow box on every side, in points. A rounded corner's radius changes by the same amount, never below 0; a square corner stays square. Default 0.
    */
   shadowSpread?: number;
   /**
