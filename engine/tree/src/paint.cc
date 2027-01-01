@@ -368,8 +368,9 @@ class Painter {
     const Span mine = span_of(device);
     float radius = largest(corner_radii(node, device, view));
 
-    // A planted bug (tear): a clip is rounded by the radius of the clip above it, not its own.
-    if (planted::active(planted::kPaintClipRadiusOfAbove)) radius = outer.radius;
+    // A planted bug (tear): a nested clip is rounded by the radius of the clip above it, not its
+    // own. A clip with none above keeps its own, so rounded clips are still drawn and counted.
+    if (outer.active && planted::active(planted::kPaintClipRadiusOfAbove)) radius = outer.radius;
     const Span cut = outer.active ? intersect(mine, outer.rect) : mine;
 
     return {
