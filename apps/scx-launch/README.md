@@ -32,7 +32,7 @@ The nightly tear run also runs the five tear rules at 1,000 cases with the date 
 ## Generated tables and their sources
 
 All are pinned by SHA-256 in `deps.lock.json` and read only by the generators and tests, not by a build.
-They are kept in `build/launch-data` (CI caches it); a failed download is tried four times.
+They are kept as downloaded in `build/launch-data/scx-downloads` (CI caches it); a failed download is tried four times.
 
 | Table | From | Size |
 | --- | --- | --- |

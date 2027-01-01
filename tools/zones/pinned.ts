@@ -1,6 +1,6 @@
 /**
  * The data files the launcher's generators read, pinned in deps.lock.json like every other download. A file is kept under
- * build/launch-data by its hash and checked again each time it is read.
+ * build/launch-data/scx-downloads (as downloaded, which is all CI may cache) by its hash and checked again each time it is read.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -56,7 +56,7 @@ export async function download(name: string, pin: Pin, wait: (ms: number) => Pro
 
 export async function pinned(name: string): Promise<Buffer> {
   const pin = pinOf(name);
-  const directory = join(ROOT, "build", "launch-data");
+  const directory = join(ROOT, "build", "launch-data", "scx-downloads");
   const path = join(directory, `${name}-${pin.sha256.slice(0, 16)}`);
 
   if (existsSync(path)) {
