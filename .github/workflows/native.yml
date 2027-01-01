@@ -149,9 +149,9 @@ jobs:
           done
 
   # tear (D-62, D-63, tools/tear/README.md) in its own jobs, so it does not lengthen `check` (owner, 2026-12-21). Every commit still runs
-  # every rule, model test and plant (except the nightly-only ones). Each OS has seven jobs that build the same things and split the tear
+  # every rule, model test and plant (except the nightly-only ones). Each OS has nine jobs that build the same things and split the tear
   # steps, so the tear steps of one job stay under 4 minutes: `rules` runs the CLI, generator and the property tests of every file
-  # that reads no picture but the instances rule's, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload) and then the property test of the instances rule, `plants` runs the planted-bug proofs of the other property tests, `model-plants` those of the models but the reload one, `ref-plants` the four per-commit plants of the rule picture-equals-reference and then, as steps of their own, those of instances-match-tree and of the service model, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
+  # that reads no picture but the instances rule's, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload) and then the property test of the instances rule, `plants` runs the planted-bug proofs of the other property tests, `model-plants` those of the models but the reload one, `ref-plants` the four per-commit plants of the rule picture-equals-reference and then, as steps of their own, those of instances-match-tree and of the service model, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest), `text` and `text-plants` the rules over generated texts and their plants (150 s and 192 s on hosted macOS, which no other job has room for). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
   # the WebAssembly module are what the rules read; configuring wasm-release replaces the compile database, which nothing here reads.
   tear:
     name: tear ${{ matrix.part }} (${{ inputs.os }})
@@ -159,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rules, pictures, models, plants, ref-plants, model-plants, reload-plants]
+        part: [rules, pictures, models, plants, ref-plants, model-plants, reload-plants, text, text-plants]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -205,9 +205,8 @@ jobs:
         if: matrix.part == 'models'
         run: bun run test:tear:models
 
-      # In this job because it has the most time left.
       - name: tear (property tests over generated texts)
-        if: matrix.part == 'models'
+        if: matrix.part == 'text'
         run: bun run test:props:text
 
       - name: tear (planted bugs, replay)
@@ -233,9 +232,8 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'ref-plants' }}
         run: bun run test:tear:plant:services
 
-      # In this job because it has the most time left.
       - name: tear (planted bugs of the text rules, replay)
-        if: matrix.part == 'ref-plants'
+        if: matrix.part == 'text-plants'
         run: bun run test:tear:plant:text
 
       - name: tear (planted bugs of the models, replay)

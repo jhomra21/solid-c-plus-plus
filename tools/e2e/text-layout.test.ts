@@ -197,7 +197,7 @@ describe("the line of one Latin text", () => {
 
       for (const [index, line] of before.entries()) {
         if (line.includes('"hits"')) continue;
-        // SAFETY: the tool's shape and layout lines (engine/text-lab-cli/lab.cc).
+        // SAFETY: the tool's shape and layout lines (engine/text-lab-cli/text_lab.cc).
         const single = JSON.parse(line) as { readonly width: number; readonly ascent: number; readonly glyphs: readonly Glyph[] };
         // SAFETY: as above.
         const laidOut = JSON.parse(nth(after, index)) as Layout;
@@ -546,7 +546,7 @@ describe("faces and shaping", () => {
 
     expect([arabic.size[1], nth(arabic.lines, 0).baseline]).toEqual([latin.size[1], nth(latin.lines, 0).baseline]);
     const single = nth(await rawLab([{ op: "shape", text: "ab", size_units: SIZE, weight: 400 }]), 0);
-    // SAFETY: the tool's shape line (engine/text-lab-cli/lab.cc).
+    // SAFETY: the tool's shape line (engine/text-lab-cli/text_lab.cc).
     const { ascent, descent } = JSON.parse(single) as { readonly ascent: number; readonly descent: number };
 
     expect([latin.size[1], nth(latin.lines, 0).baseline]).toEqual([Math.round(ascent + descent), Math.round(ascent)]);
@@ -778,7 +778,7 @@ describe("limits", () => {
     // At this size "." fits an atlas of 64 pixels and "W" does not.
     const style = { size_units: 90 * 64, name: "a" };
     const results = await rawLab([{ op: "frame", value: 1 }, layoutOf("W.W", style), { op: "stats" }], { args: ["--atlas-side", "64"] });
-    // SAFETY: the second line is a layout (engine/text-lab-cli/lab.cc).
+    // SAFETY: the second line is a layout (engine/text-lab-cli/text_lab.cc).
     const layout = JSON.parse(nth(results, 1)) as Layout;
 
     expect(nth(layout.lines, 0).glyphs.length).toBe(1);
@@ -850,7 +850,7 @@ describe("the cache", () => {
       const operations = WIDTHS.map((width) => layoutOf(text, { width }));
       const again = await rawLab([layoutOf(text), { op: "stats" }, ...operations, ...operations.toReversed(), { op: "stats" }], { fonts: BOTH });
       const fresh = (await freshLayouts(operations)).map(placed);
-      // SAFETY: the lines between the two stats are layouts (engine/text-lab-cli/lab.cc).
+      // SAFETY: the lines between the two stats are layouts (engine/text-lab-cli/text_lab.cc).
       const made = again.slice(2, -1).map((line) => placed(JSON.parse(line) as Layout));
 
       expect(made.slice(0, WIDTHS.length), name).toEqual(fresh);
@@ -921,7 +921,7 @@ describe("the cache", () => {
         expect(statsOf(results[5]).misses, name).toBe(statsOf(first[2]).misses);
       }
 
-      // SAFETY: these two lines are layouts (engine/text-lab-cli/lab.cc).
+      // SAFETY: these two lines are layouts (engine/text-lab-cli/text_lab.cc).
       const [before, after] = [JSON.parse(nth(results, 1)) as Layout, JSON.parse(nth(results, 6)) as Layout];
 
       expect({ ...after, allocations: [] }, name).toEqual({ ...before, allocations: [] });
@@ -972,7 +972,7 @@ describe("the cache", () => {
     expect(statsOf(results[4]).atlasResetSinceFrame).toBe(true);
 
     for (const [index, operation] of all.toReversed().entries()) {
-      // SAFETY: the lines after the second frame are layouts (engine/text-lab-cli/lab.cc).
+      // SAFETY: the lines after the second frame are layouts (engine/text-lab-cli/text_lab.cc).
       const again = JSON.parse(nth(results, 6 + index)) as Layout;
       const places = nth(again.lines, 0).glyphs.map(place);
 
@@ -996,7 +996,7 @@ describe("the cache", () => {
 
     expect(statsOf(results[1]).misses).toBe(50);
     expect(statsOf(results[3]).misses).toBe(51);
-    // SAFETY: the third line is a layout (engine/text-lab-cli/lab.cc).
+    // SAFETY: the third line is a layout (engine/text-lab-cli/text_lab.cc).
     const made = JSON.parse(nth(results, 2)) as Layout;
 
     expect(placed(made)).toEqual(placed(await layoutText(edited.join("\n"), { width: 120 })));
@@ -1016,7 +1016,7 @@ describe("the cache while a window is resized", () => {
   }
 
   const allocationsOf = (line: string): readonly number[] => {
-    // SAFETY: it is called with the lines of layouts only (engine/text-lab-cli/lab.cc).
+    // SAFETY: it is called with the lines of layouts only (engine/text-lab-cli/text_lab.cc).
     const layout = JSON.parse(line) as Layout;
 
     return layout.allocations;
@@ -1150,7 +1150,7 @@ describe("segment.h", () => {
   async function segments(text: string): Promise<Segments> {
     const [line] = await rawLab([{ op: "segment", text }]);
 
-    // SAFETY: the tool's segment line (engine/text-lab-cli/lab.cc).
+    // SAFETY: the tool's segment line (engine/text-lab-cli/text_lab.cc).
     return JSON.parse(line ?? "null") as Segments;
   }
 

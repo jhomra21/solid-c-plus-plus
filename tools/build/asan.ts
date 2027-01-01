@@ -107,6 +107,12 @@ async function services(): Promise<number> {
   return inherit(["bun", "test", ...SERVICE_TESTS], { ...environment, ...sanitizerOptions(false), SCX_PRESET: preset, SCX_BACKENDS: "v8" });
 }
 
+async function tests(environment: Environment): Promise<number> {
+  const files = await inherit(["bun", "test", ...TESTS], environment);
+
+  return files === 0 ? inherit(["bun", "test", ...CASE], environment) : files;
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === "--services") return services();
   const preset = argv[0] ?? defaultPreset();
@@ -119,9 +125,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (process.platform === "darwin") console.log(leaks ? "LeakSanitizer: on" : "LeakSanitizer: not supported by this compiler's runtime, using leaks --atExit");
 
-  const environmentForTests: Environment = { ...environment, ...sanitizerOptions(leaks), SCX_PRESET: preset, SCX_BACKENDS: "v8" };
-  const files = await inherit(["bun", "test", ...TESTS], environmentForTests);
-  const tested = files === 0 ? await inherit(["bun", "test", ...CASE], environmentForTests) : files;
+  const tested = await tests({ ...environment, ...sanitizerOptions(leaks), SCX_PRESET: preset, SCX_BACKENDS: "v8" });
 
   if (tested !== 0 || process.platform !== "darwin" || leaks) return tested;
 

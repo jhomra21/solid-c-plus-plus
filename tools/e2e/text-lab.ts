@@ -177,7 +177,7 @@ export const layoutOf = (text: string, style: Style = {}): Operation => ({ op: "
 
 /** The results of operations that are all layouts. */
 export async function layouts(operations: readonly Operation[], lab: Lab = {}): Promise<Layout[]> {
-  // SAFETY: the tool prints one object of the Layout shape for each layout operation (engine/text-lab-cli/lab.cc).
+  // SAFETY: the tool prints one object of the Layout shape for each layout operation (engine/text-lab-cli/text_lab.cc).
   return (await rawLab(operations, lab)).map((line) => JSON.parse(line) as Layout);
 }
 
@@ -192,7 +192,7 @@ export const caretsOf = (text: string, style: Style = {}, points: readonly Pair[
 
 /** The results of operations that are all `carets`. */
 export async function carets(operations: readonly Operation[], lab: Lab = {}): Promise<Carets[]> {
-  // SAFETY: the tool prints one object of the Carets shape for each of them (engine/text-lab-cli/lab.cc).
+  // SAFETY: the tool prints one object of the Carets shape for each of them (engine/text-lab-cli/text_lab.cc).
   return (await rawLab(operations, lab)).map((line) => JSON.parse(line) as Carets);
 }
 
@@ -205,7 +205,7 @@ export async function layoutText(text: string, style: Style = {}, lab: Lab = {})
 }
 
 export function statsOf(line: string | undefined): Stats {
-  // SAFETY: the tool prints one object of the Stats shape for each control operation (engine/text-lab-cli/lab.cc).
+  // SAFETY: the tool prints one object of the Stats shape for each control operation (engine/text-lab-cli/text_lab.cc).
   return JSON.parse(line ?? "null") as Stats;
 }
 

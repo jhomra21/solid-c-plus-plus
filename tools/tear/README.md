@@ -341,6 +341,8 @@ The rule and its plants have steps of their own, outside the `rules` and `plants
 | `ref-plants` | `test:tear:plant:ref` (on hosted macOS only a report up to `REF_REPORT_LAST_DAY`), `test:tear:plant:instances` (gates everywhere) |
 | `model-plants` | `test:tear:plant:models` |
 | `reload-plants` | `test:tear:plant:reload` |
+| `text` | `test:props:text` |
+| `text-plants` | `test:tear:plant:text` |
 
 The ubuntu `wasm` job runs `test:tear:plant` and `test:props`, which take every file and plant and skip what needs a native build.
 
@@ -656,7 +658,7 @@ Each rule runs 100 cases at seed 1. The floors of the shares are in `props/text-
 
 U+001C to U+001E are not generated, and the cases of BidiCharacterTest.txt with a paragraph separator before their end are left out: the engine's paragraphs end at the hard breaks of UAX #14, as `[bidi-conformance]` reads them too.
 
-In CI the rules run in the `models` job of Windows and macOS (`test:props:text`) and in the ubuntu job (`test:props`, on WebAssembly alone). The plants run in the `ref-plants` job of Windows and macOS (`test:tear:plant:text`); ubuntu has no native build and names each one that it skips.
+In CI the rules run in the `text` job of Windows and macOS (`test:props:text`) and in the ubuntu job (`test:props`, on WebAssembly alone). The plants run in the `text-plants` job of Windows and macOS (`test:tear:plant:text`); ubuntu has no native build and names each one that it skips.
 
 `fixtures/text-hashes.json` has 120 cases that the generator drew at seed 1, kept so that a change of the generator does not change what is hashed. `SCX_UPDATE_TEXT_HASH=1` writes the hashes of the native host again, and the WebAssembly one must then meet them in the same run.
 

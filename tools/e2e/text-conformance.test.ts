@@ -289,7 +289,7 @@ describe("UAX #14 and UAX #29", () => {
     const steps = await rawLab(words.map(({ text }) => ({ op: "segment", text })));
 
     const found = steps.map((line) => {
-      // SAFETY: the tool's line for \`segment\` (engine/text-lab-cli/lab.cc).
+      // SAFETY: the tool's line for \`segment\` (engine/text-lab-cli/text_lab.cc).
       const { nextWord } = JSON.parse(line) as { readonly nextWord: readonly number[] };
 
       return nextWord.slice(0, -1);

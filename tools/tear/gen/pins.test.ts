@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 /**
  * [pins-run-every-commit] (T5 row 2): a pin is a file in tools/tear/pins that a rule runs as an `.example`, so it runs wherever the rule
- * runs: the tear `rules`, `pictures` and `models` jobs of .github/workflows/native.yml (Windows from ci.yml, macOS from macos.yml) run the
- * three parts of `test:props`, and the ubuntu wasm job of ci.yml runs it whole. A pin that no rule imports would be a file that checks
+ * runs: the tear `rules`, `pictures`, `models` and `text` jobs of .github/workflows/native.yml (Windows from ci.yml, macOS from macos.yml) run
+ * the four parts of `test:props`, and the ubuntu wasm job of ci.yml runs it whole. A pin that no rule imports would be a file that checks
  * nothing, so this fails when one is not imported by a file of tools/tear/props or tools/tear/models.
  */
 

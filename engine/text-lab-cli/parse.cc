@@ -4,14 +4,12 @@
 #include <utility>
 #include <variant>
 
-#include "json.h"
 #include "operations.h"
+#include "scx/core/json.h"
 
 namespace scx::text_lab {
 
 namespace {
-
-namespace json = detail::json;
 
 template <typename Value>
 using Names = std::pair<std::string_view, Value>;
