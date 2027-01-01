@@ -88,7 +88,6 @@ How they are tested: `bun run test:lint-rules` runs the anti-slop-cpp CLI on fix
 | `engine/js-jsc/src/memory_watchdog_mac.h`, `.cc` | D-44: the memory watchdog thread |
 | `engine/services/src/worker_host.h`, `worker_host_win.cc`, `worker_host_mac.mm` | D-74: starts the one service thread of an app and waits for its end |
 | `engine/services/include/scx/services/outbox.h`, `src/outbox.cc` | D-74: the mutex of the answers |
-
 | `engine/services/src/call_queue.h`, `call_queue.cc` | D-74: the mutex of the calls, and the wait for a cancel |
 | `engine/services/lab/test_services.cc` | D-74: lets a test put the steps of two threads in order (debug and sanitizer builds only) |
 | `engine/services/model/baton.h`, `baton.cc` | D-74: lets one thread of the service model move at a time, so a run can be replayed |
