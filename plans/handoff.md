@@ -7,16 +7,16 @@ When the owner says "continue", start at "Next steps". Read `AGENTS.md`, `docs/d
 - Phase 1 is closed (D-60). Phase 2 is closed (D-72); its design is `plans/phase-2-design.md` (D-61).
 - Phase 2 milestones M1 to M6, the tear milestones T0 to T5 (D-63) and the Yoga patch (D-67) are merged on `master`.
 - M7, the performance check against 89341b1, is done on Windows, in Helium and on the Mac: every limit holds. The numbers are in `plans/phase-2-report.md`. The raw files are not committed: `artifacts/bench/phase-2/m7/` on the PC and `artifacts/archive/m7-mac/` in the Mac checkout, which is the only copy of the Mac results.
-- The CPU reference renderer (D-64): R0 to R3 are done and reviewed on `ci/ref-r3-blend` (5d6758f, CI run 53034012601 green). R4, the tear rule with ten planted bugs, is being built on `ci/ref-r4`. Its commits were local and unchecked when this was written.
+- The CPU reference renderer (D-64): R0 to R4 are done and reviewed. They sit on `ci/ref-r4-merge` (aa7d462, rebased on master); CI run 53065371317 and the hosted macOS run 53065367751 check exactly that commit. Before the merge: both runs read, and the engine change timed once per side. `REF_REPORT_LAST_DAY` in `native.yml` is 2027-01-08, seven days after a merge on 2027-01-01; move it if the merge is later. R5 (the rule `instances-match-tree`) is being built on `ci/ref-r5`.
 - fd20c74 is merged: a window event that arrives while the macOS loop sleeps now wakes it. Before, a restored or uncovered window could stay undrawn.
 - a038e4e is merged: a pixel takes its place in a box from its own position, not from an interpolated value (D-64, D-68). It closed the three open corpus findings and most of the error on very tall boxes.
 
 ## Next steps
 
-1. Finish and review R4, then R5 (`plans/cpu-reference-renderer-design.md`).
+1. Merge R0 to R4 from `ci/ref-r4-merge`, then finish and review R5 (`plans/cpu-reference-renderer-design.md`).
 2. On the Mac, run the finished code: `bun tools/ref/hashes.ts` (the `rounded` hashes have not been compared there), `bun tools/ref/measure.ts --scenes all`, `bun tools/ref/measure.ts --apps 2000 --reference --jobs 6`, the tear rule and its plants. The Mac numbers in `caps.json` come from a throwaway script, not from this code.
 3. Merge the renderer by fast-forward on the commit that is green in CI.
-4. Phase 3 (text, editing, IME): the design is `plans/phase-3-design.md`. The owner approved it (D-73). Work in the order of its section 6: M0, M1, M2, M4, M6, M7, M8 and M11 first, because the launcher's step L1 needs them (D-71, `plans/launcher.md`). L1's design is `plans/launcher-l1-design.md`; its questions are answered (D-74) and Fable's review is worked in. L1b (the service bridge) starts when M0 is merged, because both change `packages/solid`. L1a (matching, answers, time zones in plain TypeScript) needs nothing from Phase 3.
+4. Phase 3 (text, editing, IME): the design is `plans/phase-3-design.md`. The owner approved it (D-73). Work in the order of its section 6: M0, M1, M2, M4, M6, M7, M8 and M11 first, because the launcher's step L1 needs them (D-71, `plans/launcher.md`). L1's design is `plans/launcher-l1-design.md`; its questions are answered (D-74) and Fable's review is worked in. L1b (the service bridge) starts when M0 is merged, because both change `packages/solid`. L1a (matching, answers, time zones in plain TypeScript) needs nothing from Phase 3. M0 is being built on `ci/p3-m0-schema` (stage 1 reviewed, stage 2 is tests and CI), L1a on `ci/l1a-launch-core`.
 
 ## Rules that are easy to miss
 
