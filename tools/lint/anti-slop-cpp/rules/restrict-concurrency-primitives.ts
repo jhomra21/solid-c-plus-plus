@@ -38,6 +38,8 @@ export const CONCURRENCY_ALLOW_LIST: readonly Allowed[] = [
   { file: "engine/services/src/call_queue.h", decision: "D-74: the mutex of the calls the service thread takes, and the wait for a cancel" },
   { file: "engine/services/src/call_queue.cc", decision: "D-74: the mutex of the calls the service thread takes, and the wait for a cancel" },
   { file: "engine/services/lab/test_services.cc", decision: "D-74: lets a test put the steps of two threads in order (debug and sanitizer builds only)" },
+  { file: "engine/services/model/baton.h", decision: "D-74: lets one thread of the service model move at a time (debug and sanitizer builds only)" },
+  { file: "engine/services/model/baton.cc", decision: "D-74: lets one thread of the service model move at a time (debug and sanitizer builds only)" },
   { file: "engine/services/race-lab/main.cc", decision: "D-74: a race on purpose, to see that the thread sanitizer reports one (debug and sanitizer builds only)" },
 ];
 

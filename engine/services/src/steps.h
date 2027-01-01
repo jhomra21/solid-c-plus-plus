@@ -14,6 +14,8 @@ namespace scx::services {
 enum class Step : std::uint8_t {
   // --- the service thread ---
 
+  /** It runs, and has not looked for a call yet. */
+  kStarted,
   /** It is about to sleep. */
   kIdle,
   /** It slept and something woke it. */
@@ -31,8 +33,8 @@ enum class Step : std::uint8_t {
 
   // --- the frame thread ---
 
-  /** The thread was told that there is work. */
-  kRang,
+  /** The thread is about to be woken. */
+  kRings,
   /** A call is in the queue. */
   kQueued,
   /** A call was settled as timed out, and the queue does not know it yet. */

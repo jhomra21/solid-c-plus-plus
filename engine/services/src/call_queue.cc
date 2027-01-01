@@ -16,8 +16,8 @@ bool CallQueue::push(Job job) {
     waiting_.push_back(std::move(job));
   }
 
+  reach(Step::kRings, CallKey());
   arrived_.set();
-  reach(Step::kRang, CallKey());
 
   return true;
 }
@@ -69,8 +69,8 @@ void CallQueue::finish() {
     if (planted::active(planted::kServiceDropsAtClose)) waiting_.clear();
   }
 
+  reach(Step::kRings, CallKey());
   arrived_.set();
-  reach(Step::kRang, CallKey());
 }
 
 void CallQueue::abandon() {

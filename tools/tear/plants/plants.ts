@@ -58,6 +58,7 @@ const TREE = "tools/tear/props/tree.prop.test.ts";
 const TIMERS = "tools/tear/models/timers.tear.ts";
 const INPUT = "tools/tear/models/input.tear.ts";
 const RELOAD = "tools/tear/models/reload.tear.ts";
+const SERVICES = "tools/tear/models/services.tear.ts";
 const EVENTS = "packages/solid/src/events.ts";
 const SESSION = "tools/tear/hosts/session.ts";
 
@@ -80,6 +81,15 @@ export const MODEL_RULES: readonly string[] = [
   "command-ran",
   "backends-agree",
   "reload-leaves-nothing",
+  "service-settles-once",
+  "service-own-session",
+  "service-keeps-order",
+  "service-busy-only-when-held",
+  "service-writes-at-close",
+  "service-wakes",
+  "service-cancelled-never-runs",
+  "service-ids-rise",
+  "service-counts",
 ];
 
 export const PLANTS: readonly Plant[] = [
@@ -192,6 +202,17 @@ export const PLANTS: readonly Plant[] = [
   { name: "paint-clip-radius-of-above", rule: "instances-match-tree", test: TREE, native: true },
   { name: "event-overflow-uncounted", rule: "overflow-counted", test: INPUT, native: true },
   { name: "timer-starves-frame", rule: "once-per-frame", test: TIMERS, native: true },
+  // L1b: the service bridge, one kind of fault each.
+  { name: "service-answers-twice", rule: "service-settles-once", test: SERVICES, native: true },
+  { name: "service-cancel-leaves-promise", rule: "service-settles-once", test: SERVICES, file: "packages/solid/src/service.ts", find: '  call.reject(new ServiceError("cancelled", "the call was cancelled"));', replace: "", needsNative: true },
+  { name: "service-answer-crosses-reload", rule: "service-own-session", test: SERVICES, native: true },
+  { name: "service-swaps-ids", rule: "service-keeps-order", test: SERVICES, native: true },
+  { name: "service-timeout-marks-next", rule: "service-busy-only-when-held", test: SERVICES, native: true },
+  { name: "service-drops-at-close", rule: "service-writes-at-close", test: SERVICES, native: true },
+  { name: "service-lost-wake", rule: "service-wakes", test: SERVICES, native: true },
+  { name: "service-cancelled-runs", rule: "service-cancelled-never-runs", test: SERVICES, native: true },
+  { name: "service-id-reused", rule: "service-ids-rise", test: SERVICES, native: true },
+  { name: "service-counts-timeouts", rule: "service-counts", test: SERVICES, native: true },
 ];
 
 /** The source with the plant's patch applied if `path` is the plant's file; a patch that matches no text, or several places, throws. */

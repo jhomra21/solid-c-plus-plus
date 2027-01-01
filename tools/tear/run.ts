@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -122,9 +122,16 @@ async function tearStep(): Promise<void> {
   await timed("tear gen tests", () => expectZero([process.execPath, "test", join("tools", "tear", "gen")]));
 }
 
-/** The model tests, one `tear test` each (the CI's `models` part); the reload model needs a native build and is left out of a job that has none. */
+/** The models with no host but the native ones: a job that has no native build leaves them out. */
+const NATIVE_MODELS = ["reload.tear.ts", "services.tear.ts"];
+
+function runnableModels(): readonly string[] {
+  return modelFiles().filter((file) => sidesAvailable().native.length > 0 || !NATIVE_MODELS.some((name) => file.endsWith(name)));
+}
+
+/** The model tests, one `tear test` each (the CI's `models` part). */
 async function modelsStep(): Promise<void> {
-  const models = modelFiles().filter((file) => !file.endsWith("reload.tear.ts") || sidesAvailable().native.length > 0);
+  const models = runnableModels();
 
   const strayBefore = strayApps();
 
@@ -134,16 +141,24 @@ async function modelsStep(): Promise<void> {
   });
   const strayAfter = strayApps();
 
-  if (strayAfter > strayBefore) fail(`the models left ${strayAfter - strayBefore} scx-app process(es) running [no-strays-model]`);
+  if (strayAfter > strayBefore) fail(`the models left ${strayAfter - strayBefore} process(es) of ${PROGRAMS.join(" or ")} running [no-strays-model]`);
 }
 
 const stepTimes: Record<string, number> = {};
 
-/** How many scx-app processes run now. */
-function strayApps(): number {
-  const listing = process.platform === "win32" ? Bun.spawnSync(["tasklist", "/FI", "IMAGENAME eq scx-app.exe", "/FO", "CSV", "/NH"]) : Bun.spawnSync(["pgrep", "-x", "scx-app"]);
+/** What the models start. */
+const PROGRAMS = ["scx-app", "scx-services-model"];
 
-  return listing.stdout.toString().split("\n").filter((line) => line.includes("scx-app") || /^\d+$/u.test(line.trim())).length;
+/** How many processes of those programs run now. */
+function strayApps(): number {
+  const running = PROGRAMS.map((name) => {
+    // pgrep compares at most the 15 letters that macOS keeps of a name, so it looks at the command line.
+    const listing = process.platform === "win32" ? Bun.spawnSync(["tasklist", "/FI", `IMAGENAME eq ${name}.exe`, "/FO", "CSV", "/NH"]) : Bun.spawnSync(["pgrep", "-f", `/bin/${name} `]);
+
+    return listing.stdout.toString().split("\n").filter((line) => line.includes(name) || /^\d+$/u.test(line.trim())).length;
+  });
+
+  return running.reduce((sum, count) => sum + count, 0);
 }
 
 /** Runs one part of a step and prints and keeps how long it took ([step-times]). */
@@ -240,7 +255,7 @@ function ruleTitles(): readonly string[] {
     }
   }
 
-  const modelSource = ["input-checks.ts", "reload-checks.ts"].map((file) => readFileSync(join("tools", "tear", "gen", file), "utf8")).join("\n");
+  const modelSource = ["input-checks.ts", "reload-checks.ts", "service-checks.ts"].map((file) => readFileSync(join("tools", "tear", "gen", file), "utf8")).join("\n");
 
   for (const name of MODEL_RULES) {
     if (!modelSource.includes(`"${name}"`)) fail(`MODEL_RULES names "${name}", which the model does not assert`);
@@ -470,14 +485,16 @@ async function proveOnePlant(plant: Plant): Promise<void> {
 }
 
 /**
- * Which plants a run proves: all of them, or one of the CI steps that keep each tear step under 4 minutes: those of the reference
- * rule, those of the instances rule, the other property tests', the models' but the reload one, and the reload model's six, which
- * run on every engine of the machine.
+ * Which plants a run proves: all of them, or one of the CI steps that each stay under 4 minutes: those of the reference rule, those of
+ * the instances rule, the other property tests', those of the reload and of the service model, which run on every engine of the
+ * machine, and the other models'.
  */
-type PlantSet = "all" | "props" | "reference" | "instances" | "models" | "reload";
+type PlantSet = "all" | "props" | "reference" | "instances" | "models" | "reload" | "services";
 
 function plantSetOf(plant: Plant): PlantSet {
   if (plant.test.endsWith("reload.tear.ts")) return "reload";
+
+  if (plant.test.endsWith("services.tear.ts")) return "services";
 
   if (isModel(plant)) return "models";
 
@@ -550,7 +567,7 @@ async function main(mode: string | undefined): Promise<void> {
       await propsStep({ PBT_PROFILE: "nightly", PBT_SEED: nightlySeed() });
       break;
     case "nightly-models":
-      await inPool(modelFiles().filter((file) => !file.endsWith("reload.tear.ts") || sidesAvailable().native.length > 0), PARALLEL, async (model) => {
+      await inPool(runnableModels(), PARALLEL, async (model) => {
         await timed(`nightly model ${model}`, () => expectZero(["bunx", "--bun", "tear", "test", model, "--runs", "2000", "--seed", nightlySeed()]));
       });
       break;
@@ -586,8 +603,11 @@ async function main(mode: string | undefined): Promise<void> {
     case "plant-reload":
       await plantStep(false, "reload");
       break;
+    case "plant-services":
+      await plantStep(false, "services");
+      break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });
