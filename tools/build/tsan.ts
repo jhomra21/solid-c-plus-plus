@@ -11,9 +11,9 @@ import type { Environment } from "./msvc.ts";
 const PRESET = "mac-tsan";
 
 /** The executables the tests below start. */
-const TARGETS = ["scx-race-lab", "scx-hello", "scx-hello-solid"] as const;
+const TARGETS = ["scx-race-lab", "scx-hello", "scx-hello-solid", "scx-app", "scx-services-lab"] as const;
 
-const TESTS = ["tools/e2e/race.test.ts"] as const;
+const TESTS = ["tools/e2e/race.test.ts", "tools/e2e/services.test.ts"] as const;
 
 async function main(): Promise<number> {
   if (process.platform !== "darwin") throw new Error("test:tsan runs on macOS only: MSVC has no thread sanitizer.");

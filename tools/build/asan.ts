@@ -9,8 +9,11 @@ import type { Environment } from "./msvc.ts";
 /**
  * bun run test:asan (Phase 1 M5, D-57 Q6): builds the sanitizer preset and runs the C++-only end-to-end tests against it.
  * The preset is win-asan on Windows (MSVC AddressSanitizer, which has no leak check) and mac-asan on macOS (AddressSanitizer and
- * UBSan, with the leak check where the compiler's runtime has one). The JS executables are not built or run: V8 and JavaScriptCore
- * are prebuilt without the sanitizer, and their engines would drown the report.
+ * UBSan, with the leak check where the compiler's runtime has one). V8 and JavaScriptCore are prebuilt without the sanitizer, so it
+ * sees only our side of them, and the other tests of JS apps do not run here.
+ *
+ * bun run test:asan:services runs the tests of the service bridge instead, on V8: a second thread that outlives a closing window is
+ * where memory is used after it is freed. No leak check there: a call that never returns leaves its memory by design.
  */
 
 /** The executables the tests below start. */
@@ -30,6 +33,10 @@ const TESTS = [
   "tools/e2e/bench.test.ts",
   "tools/e2e/gen.test.ts",
 ] as const;
+
+const SERVICE_TARGETS = ["scx-app", "scx-services-lab"] as const;
+
+const SERVICE_TESTS = ["tools/e2e/services.test.ts"] as const;
 
 /** With no leak check in ASan, macOS runs these under `leaks --atExit` on the plain debug build (ASan replaces malloc, which leaks reads). */
 const LEAK_RUNS: readonly (readonly string[])[] = [
@@ -84,7 +91,18 @@ async function leaksTool(): Promise<number> {
   return 0;
 }
 
+async function services(): Promise<number> {
+  const preset = defaultPreset();
+  const environment = await hostEnvironment();
+  const built = await buildTargets(preset, SERVICE_TARGETS, environment);
+
+  if (built !== 0) return built;
+
+  return inherit(["bun", "test", ...SERVICE_TESTS], { ...environment, ...sanitizerOptions(false), SCX_PRESET: preset, SCX_BACKENDS: "v8" });
+}
+
 async function main(argv: readonly string[]): Promise<number> {
+  if (argv[0] === "--services") return services();
   const preset = argv[0] ?? defaultPreset();
   const environment = await hostEnvironment();
   const built = await buildTargets(preset, TARGETS, environment);
