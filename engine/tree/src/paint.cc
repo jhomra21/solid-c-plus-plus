@@ -814,12 +814,11 @@ class Painter {
     // A planted bug (tear): a border's width stays in points on a scaled device.
     if (planted::active(planted::kPaintBorderUnscaled)) unit /= scale_;
 
-    const float border = border_visible(node) ? std::min({
-                                                    node.props.f32(PropId::kBorderWidth) * unit,
-                                                    rect.width / 2.0F,
-                                                    rect.height / 2.0F,
-                                                })
-                                              : 0.0F;
+    // Not one min of a list: MSVC makes that a library call, for every box.
+    const float half = std::min(rect.width, rect.height) / 2.0F;
+
+    const float border =
+        border_visible(node) ? std::min(node.props.f32(PropId::kBorderWidth) * unit, half) : 0.0F;
 
     gpu::PaintInstance instance{
         .rect = rect,
