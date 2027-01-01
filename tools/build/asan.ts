@@ -40,6 +40,9 @@ const SERVICE_TARGETS = ["scx-app", "scx-services-lab", "scx-hello-solid"] as co
 
 const SERVICE_TESTS = ["tools/e2e/services.test.ts"] as const;
 
+/** A case that runs only these executables, in a file whose other cases need the JS ones: a layout evicted while in use is a read of freed memory. */
+const CASE = ["tools/e2e/text-cache.test.ts", "--test-name-pattern", "cache-keeps-used"] as const;
+
 /** With no leak check in ASan, macOS runs these under `leaks --atExit` on the plain debug build (ASan replaces malloc, which leaks reads). */
 const LEAK_RUNS: readonly (readonly string[])[] = [
   ["scx-hello", "--snap", "artifacts/asan/leaks-hello.png"],
@@ -116,7 +119,8 @@ async function main(argv: readonly string[]): Promise<number> {
   if (process.platform === "darwin") console.log(leaks ? "LeakSanitizer: on" : "LeakSanitizer: not supported by this compiler's runtime, using leaks --atExit");
 
   const environmentForTests: Environment = { ...environment, ...sanitizerOptions(leaks), SCX_PRESET: preset, SCX_BACKENDS: "v8" };
-  const tested = await inherit(["bun", "test", ...TESTS], environmentForTests);
+  const files = await inherit(["bun", "test", ...TESTS], environmentForTests);
+  const tested = files === 0 ? await inherit(["bun", "test", ...CASE], environmentForTests) : files;
 
   if (tested !== 0 || process.platform !== "darwin" || leaks) return tested;
 
