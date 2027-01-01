@@ -26,6 +26,8 @@ const LISTS: readonly (readonly [string, readonly string[]])[] = [
   [join("tools", "e2e", "dev.test.ts"), ["dev.test.ts"]],
   // Phase 3 M0: the cases that need no engine are in schema.test.ts, the rest in text-input.test.ts.
   [join("tools", "e2e", "schema.test.ts"), ["schema.test.ts", "text-input.test.ts"]],
+  // Phase 3 M1: the row about eviction within a frame is a case of text-cache.test.ts, as the design says.
+  [join("tools", "e2e", "text-layout.test.ts"), ["text-layout.test.ts", "text-cache.test.ts"]],
 ];
 
 /** The names in brackets inside the comment lines of a source file. */
