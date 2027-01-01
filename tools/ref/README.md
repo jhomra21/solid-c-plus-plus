@@ -406,6 +406,7 @@ Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-
 | R116 | The first line of a failure holds a node id, a time or a path that changes, so a token never fails "the same way". [stable-line-tree] | The first line holds the rule, the node's place in the tree, the field and both values. | R5 |
 | R117 | A failure can only be seen again by building the app. [replay-tree] | The tree dump and the scene file are kept, and one command compares them with no app and no GPU. | R5 |
 | R118 | A paint plant does not reach this rule, or another rule already catches it, and the new rule proves nothing. [plants-tree] | Each of the four plants must fail this rule and pass every existing rule, each recorded. | R5 |
+| R119 | A `text_input` or one of its props is refused by the model, or a prop with no effect yet changes what the model expects. [inert-element] | A `text_input` is a childless box painted like an empty view. The model names each prop that has no effect yet and reads none of them; a fixed app paints a `text_input` with some of them set. | R5 |
 
 ## The instances against the tree (R5)
 
@@ -433,9 +434,25 @@ Each was answered before `paint.cc` was read. The third column names the documen
 
 ### The rule
 
-`tools/tear/props/tree.prop.test.ts` runs the comparison on the generated apps of the reference rule, at scales 1, 1.5 and 2, and on fixed apps at all three: those of row R110 and one for each row of the difference table below. It adds two kinds of app that the shared generators do not make, or seldom: look apps whose boxes are mirrored and stretched, and a rounded clip inside another. It needs the native build and a GPU adapter, because the scene file comes from a `snap`. A failure keeps `tree.json` and `scene.bin` under `artifacts/tear/tree/`, and `bun tools/ref/tree-check.ts <tree.json> <scene.bin>` judges them again with no app and no GPU.
+`tools/tear/props/tree.prop.test.ts` runs the comparison on the generated apps of the reference rule, at scales 1, 1.5 and 2, and on fixed apps at all three: those of row R110, one for each row of the difference table below and a `text_input` (row R119). It adds three kinds of app that the shared generators do not make, or seldom: look apps whose boxes are mirrored and stretched, a rounded clip inside another, and look apps whose childless boxes are `text_input`s. It needs the native build and a GPU adapter, because the scene file comes from a `snap`. A failure keeps `tree.json` and `scene.bin` under `artifacts/tear/tree/`, and `bun tools/ref/tree-check.ts <tree.json> <scene.bin>` judges them again with no app and no GPU.
 
-On hosted Windows (2027-01-01) all 85 frames of the 40 generated cases and the fixed apps compared equal: 3,504 boxes, 21 shadows and 562 glyphs, with a shadow in 13% of the generated cases and a glyph in 48%. Each of the four plants below failed the rule, replayed by token and from the kept files, and passed without the plant. The coverage floors of row R110 are still 0, and the existing rules have not yet been run with these plants (row R118).
+On hosted Windows (2027-01-01) all 85 frames of the 40 generated cases and the fixed apps compared equal: 3,504 boxes, 21 shadows and 562 glyphs, with a shadow in 13% of the generated cases and a glyph in 48%. Each of the four plants below failed the rule, replayed by token and from the kept files, and passed without the plant. That run had neither a `text_input` nor floors.
+
+The floors of row R110 come from six seeds (1, 2, 3, 20261231, 20270101, 20270102) on the RTX 5070 Ti, 40 cases each. Shares in percent, in seed order:
+
+| Label | Shares | Floor |
+| --- | --- | --- |
+| `box` | 98, 100, 100, 98, 90, 100 | 85 |
+| `shadow` | 15, 15, 23, 25, 15, 18 | 2 |
+| `glyph` | 50, 65, 63, 53, 63, 68 | 30 |
+| `text_input` | 20, 13, 18, 18, 13, 20 | 2 |
+| `scale:1` | 35, 38, 38, 35, 23, 40 | 10 |
+| `scale:1.5` | 30, 35, 28, 25, 35, 35 | 5 |
+| `scale:2` | 35, 28, 35, 40, 43, 25 | 10 |
+
+At the share pooled over the six seeds, a 40-case run misses each floor with a probability below 1e-4 (binomial), except `shadow` (3e-4) and `text_input` (7e-4), whose floor is one case, the lowest that gates at all.
+
+**Open:** the 1,000-case run at seed 20270101 found a case the model and paint disagree on, a glyph 0.09 pixel below the model's bound for where glyphs may be, on a text drawn at 0.875 pixel under `scale(-1000, 0.0625)`.
 
 It has four planted bugs in `paint.cc`, in debug and asan builds only; `tools/tear/release-clean.ts` looks for their names in release executables. Each changes what paint emits and nothing else, so a rule that compares the engine with itself has the fault on both sides, and `picture-equals-reference` draws its reference from the faulty instances.
 

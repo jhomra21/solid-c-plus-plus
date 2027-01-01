@@ -9,7 +9,11 @@ export type DumpProps = Readonly<Record<string, number | string>>;
 
 export type TextNode = { readonly type: "text_node"; readonly text: string };
 
-export type DumpElement = { readonly type: "view" | "text"; readonly rect: DumpRect; readonly props: DumpProps; readonly children: readonly (DumpElement | TextNode)[] };
+export type ElementType = "view" | "text" | "text_input";
+
+export type DumpElement = { readonly type: ElementType; readonly rect: DumpRect; readonly props: DumpProps; readonly children: readonly (DumpElement | TextNode)[] };
+
+const ELEMENT_TYPES: ReadonlySet<string> = new Set<ElementType>(["view", "text", "text_input"]);
 
 /** Props that only move rects, which the dump already holds, or that no instance field depends on. */
 const IN_THE_RECT = [
@@ -27,12 +31,21 @@ const READ = [
   "opacity", "clip", "scale", "scale_x", "scale_y", "origin_x", "origin_y",
 ];
 
-const KNOWN: ReadonlySet<string> = new Set([...IN_THE_RECT, ...READ]);
+/** Props that schema/props.json gives no effect yet. One that gets an effect moves to READ, with a rule for it in the model. */
+const NO_EFFECT_YET = [
+  "text_wrap", "text_align", "max_lines", "text_overflow", "direction", "font_family", "selectable", "selection_scope",
+  "selection_color", "focusable", "value", "value_seq", "placeholder", "placeholder_color", "multiline", "max_length", "read_only",
+  "caret_color", "auto_focus",
+];
+
+const KNOWN: ReadonlySet<string> = new Set([...IN_THE_RECT, ...READ, ...NO_EFFECT_YET]);
 
 function check(node: DumpElement | TextNode): void {
   if (node.type === "text_node") return;
 
-  if (node.type !== "view" && node.type !== "text") throw new Error(`the dump has an element type the model does not know: ${String(node.type)}`);
+  if (!ELEMENT_TYPES.has(node.type)) throw new Error(`the dump has an element type the model does not know: ${String(node.type)}`);
+
+  if (node.type === "text_input" && node.children.length > 0) throw new Error("the dump has a text_input with children");
   const unknown = Object.keys(node.props).find((name) => !KNOWN.has(name));
 
   if (unknown !== undefined) throw new Error(`the dump has a prop the model has no rule for: ${unknown}`);
@@ -44,7 +57,7 @@ export function readDump(json: string): DumpElement {
   // SAFETY: the dump is written by engine/tree/src/dump.cc to the schema named above; what the model depends on is checked here.
   const root = JSON.parse(json) as DumpElement;
 
-  if (root.type !== "view" && root.type !== "text") throw new Error("the dump's root is not an element");
+  if (!ELEMENT_TYPES.has(root.type)) throw new Error("the dump's root is not an element");
   check(root);
 
   return root;
