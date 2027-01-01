@@ -20,6 +20,9 @@ permissions:
 env:
   LLVM_VERSION: 23.1.7
   CMAKE_VERSION: 4.4.4
+  # The last day on which hosted macOS only reports the rule picture-equals-reference and its plants (tools/ref/README.md). The
+  # week starts at the merge of the rule, so whoever merges it sets the day.
+  REF_REPORT_LAST_DAY: "2027-01-07"
 
 jobs:
   # The checks of one commit, in three parts: the debug build with its tests, lint, and the release build. With `split` each part is a
@@ -119,12 +122,14 @@ jobs:
           for preset in ${{ runner.os == 'Windows' && 'win-release' || 'mac-release mac-release-jsc' }}; do
             bun run configure "$preset"
             bun run build "$preset"
+            # No release executable holds a planted bug of the reference rule (tools/ref/README.md, row R87).
+            bun tools/tear/release-clean.ts "build/$preset/bin"
           done
 
   # tear (D-62, D-63, tools/tear/README.md) in its own jobs, so it does not lengthen `check` (owner, 2026-12-21). Every commit still runs
-  # every rule, model test and plant (except the nightly-only ones). Each OS has six jobs that build the same things and split the tear
+  # every rule, model test and plant (except the nightly-only ones). Each OS has seven jobs that build the same things and split the tear
   # steps, so the tear steps of one job stay under 4 minutes: `rules` runs the CLI, generator and the property tests of every file
-  # that reads no picture, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload), `plants` runs the planted-bug proofs of the property tests, `model-plants` those of the models but the reload one, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
+  # that reads no picture, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload), `plants` runs the planted-bug proofs of the property tests, `model-plants` those of the models but the reload one, `ref-plants` the four per-commit plants of the rule picture-equals-reference, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
   # the WebAssembly module are what the rules read; configuring wasm-release replaces the compile database, which nothing here reads.
   tear:
     name: tear ${{ matrix.part }} (${{ inputs.os }})
@@ -132,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rules, pictures, models, plants, model-plants, reload-plants]
+        part: [rules, pictures, models, plants, ref-plants, model-plants, reload-plants]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -182,6 +187,15 @@ jobs:
         if: matrix.part == 'plants'
         run: bun run test:tear:plant:props
 
+      # Hosted macOS only reports the rule picture-equals-reference and its plants up to this day, then gates (D-64, design
+      # section 11): its adapter is paravirtual Metal, which no run had compared with the reference before. tools/tear/run.ts
+      # refuses the variable on another system.
+      - name: tear (planted bugs of the reference rule, replay)
+        if: matrix.part == 'ref-plants'
+        env:
+          SCX_REF_REPORT_UNTIL: ${{ runner.os == 'macOS' && env.REF_REPORT_LAST_DAY || '' }}
+        run: bun run test:tear:plant:ref
+
       - name: tear (planted bugs of the models, replay)
         if: matrix.part == 'model-plants'
         run: bun run test:tear:plant:models
@@ -196,6 +210,8 @@ jobs:
 
       - name: tear (property tests that read pictures)
         if: matrix.part == 'pictures'
+        env:
+          SCX_REF_REPORT_UNTIL: ${{ runner.os == 'macOS' && env.REF_REPORT_LAST_DAY || '' }}
         run: bun run test:props:pictures
 
       - name: Upload tear failures

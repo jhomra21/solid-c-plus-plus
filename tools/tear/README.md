@@ -299,7 +299,8 @@ Written before the code (D-18). This part of T5 deletes nothing: it proves which
 | `bun run test:tear` | `bunx --bun tear --version` (must be 0.4.0) and `bun test tools/tear/gen` |
 | `bun run test:tear:models` | `tear test` over `models/`, 50 runs, seed 1, side by side; the reload model is left out of a machine with no native build |
 | `bun run test:props` | `bun test tools/tear/props`: every rule, 100 cases each, seed 1 |
-| `bun run test:props:pictures`, `test:props:trees` | The same in two halves, for CI: the files that read pictures (`pixels`, `metamorphic`), and every other file |
+| `bun run test:props:pictures`, `test:props:trees` | The same in two halves, for CI: the files that read pictures (`pixels`, `metamorphic`, `reference`), and every other file |
+| `bun run test:tear:plant:ref` | The plants of `picture-equals-reference` that run on every commit (the `ref-plants` job part) |
 | `bun run test:tear:plant` | Each plant: the rule fails with its own name and a token, the token fails the same way, and passes without the plant. A test with no plant fails the script. Output goes to `artifacts/tear/t0/`. |
 | `bun run test:tear:nightly` | The rules with `PBT_PROFILE=nightly` (1,000 cases) and the date as the seed |
 
@@ -321,6 +322,16 @@ A failure a generated test finds is fixed at its cause, and the fixing commit ad
 A model takes no examples, so a reload failure that needs to run on every commit goes in `props/reload-pins.prop.test.ts`: the pin file holds the shrunk pair, and the test runs its actions on the reload rig and checks them with the model's own rules.
 
 Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which import the pins, in the `rules` and `pictures` parts of the CI `tear` job (`native.yml`: Windows on every commit, macOS on a schedule) and in the ubuntu `wasm` job. `gen/pins.test.ts` fails when a pin file is not imported by any rule, so a pin cannot sit unused.
+
+## R4: the picture against the CPU reference (D-64)
+
+The other picture rules compare the engine with itself, so a fault in a shader, the blend state or the read-back is the same on both sides. `picture-equals-reference` (`props/reference.prop.test.ts`) compares the GPU with the CPU reference (`tools/ref`, see "The tear rule" there for the results, the shares and the failure list). Its apps come from the edit and paint generators and from `gen/look-gen.ts`, which draws borders, gradients, blurred shadows, rounded clips and mirrored text; the single-prop apps of the general generator almost never draw them. A run has 40 cases per commit and 1,000 at night.
+
+Ten plants change how the GPU draws (`engine/gpu/src/shaders.cc` swaps one text in the shader, and stops with status 2 unless it is there exactly once). Four run on every commit, six at night. The plant run keeps no compiled shader, and replays the failure from the kept files too.
+
+On this PC (D3D11, 6 cores) the four per-commit plants took 11 to 21 s each and all ten 98 s (WARP: 59 s). Times on hosted runners are pending.
+
+Hosted macOS only reports this rule and its plants, as a warning, up to the day `REF_REPORT_LAST_DAY` in `native.yml`, then gates. `run.ts` refuses the variable on another system.
 
 ## The nightly run
 

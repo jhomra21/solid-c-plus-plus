@@ -53,6 +53,7 @@ const LAYOUT = "tools/tear/props/layout.prop.test.ts";
 const BATCHES = "tools/tear/props/batches.prop.test.ts";
 const METAMORPHIC = "tools/tear/props/metamorphic.prop.test.ts";
 const HITS = "tools/tear/props/hits.prop.test.ts";
+const REFERENCE = "tools/tear/props/reference.prop.test.ts";
 const TIMERS = "tools/tear/models/timers.tear.ts";
 const INPUT = "tools/tear/models/input.tear.ts";
 const RELOAD = "tools/tear/models/reload.tear.ts";
@@ -172,6 +173,17 @@ export const PLANTS: readonly Plant[] = [
   { name: "cycle-check-removed", rule: "edits-equal-fresh", test: EDITS, file: "packages/solid/src/renderer.ts", find: "if (isDescendantOf(parent, node)) throw new Error(\"insertNode: the parent is inside the node\");", replace: "", needsNative: true },
   { name: "refused-chunk-rejects-early", rule: "refused-chunk-drops-one-batch", test: BATCHES, native: true },
   { name: "opacity-parent-unmarked", rule: "retained-equals-full", test: PIXELS, native: true },
+  // R4 (D-64): faults in how the GPU draws, which the other picture rules share on both of their sides. Four run per commit.
+  { name: "shader-edge-full-pixel", rule: "picture-equals-reference", test: REFERENCE, native: true },
+  { name: "shader-glyph-half-texel", rule: "picture-equals-reference", test: REFERENCE, native: true },
+  { name: "pipeline-alpha-twice", rule: "picture-equals-reference", test: REFERENCE, native: true },
+  { name: "shader-one-level-dim", rule: "picture-equals-reference", test: REFERENCE, native: true },
+  { name: "shader-border-fringe", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
+  { name: "shader-gradient-straight", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
+  { name: "shader-clip-radius-zero", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
+  { name: "shader-shadow-wide", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
+  { name: "readback-keeps-bgra", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
+  { name: "upload-first-glyph-twice", rule: "picture-equals-reference", test: REFERENCE, native: true, nightly: true },
   { name: "event-overflow-uncounted", rule: "overflow-counted", test: INPUT, native: true },
   { name: "timer-starves-frame", rule: "once-per-frame", test: TIMERS, native: true },
 ];
