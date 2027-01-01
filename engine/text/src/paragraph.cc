@@ -197,6 +197,25 @@ std::span<const GlyphQuad> Layout::glyphs(const Line& line) const {
 
 bool Layout::truncated() const { return entry_->truncated; }
 
+std::span<const CaretStop> Layout::stops(const Line& line) const {
+  return entry_->owner->stops(*entry_, line);
+}
+
+Caret Layout::hit(std::int32_t x, std::int32_t y) const {
+  return entry_->owner->hit(*entry_, x, y);
+}
+
+PixelRect Layout::caret_rect(Caret caret) const {
+  return entry_->owner->caret_rect(*entry_, caret);
+}
+
+void Layout::selection_rects(std::uint32_t from, std::uint32_t to,
+                             std::vector<PixelRect>& out) const {
+  entry_->owner->selection_rects(*entry_, from, to, out);
+}
+
+std::uint32_t Layout::line_of(Caret caret) const { return caret_line(*entry_, caret); }
+
 Ellipsis ellipsis_of(hb_font_t* font) {
   Ellipsis made;
 
@@ -283,6 +302,8 @@ void Layouter::add_paragraphs(LayoutEntry& entry, std::string_view text) {
   const StyledText whole = entry.identity->key();
   const FaceChain chain = source_->chain_for(whole.style.weight);
   const LineMetrics metrics = metrics_of(chain, whole.style.size_units, entry.spec.line_height_px);
+
+  entry.line_height = metrics.height;
   bool follows = true;
 
   ink_scratch_.clear();
@@ -292,7 +313,12 @@ void Layouter::add_paragraphs(LayoutEntry& entry, std::string_view text) {
     StyledText key = whole;
 
     key.text = text.substr(span.start, span.end - span.start);
-    LayoutPart part{.first_run = static_cast<std::uint32_t>(entry.runs.size())};
+
+    LayoutPart part{
+        .first_run = static_cast<std::uint32_t>(entry.runs.size()),
+        .text_start = static_cast<std::uint32_t>(span.start),
+    };
+
     const ParagraphSpec spec = paragraph_spec(entry.spec, entry.lines.size(), span.broken);
     const bool alone = span.start == 0 && !span.broken;
 
@@ -399,14 +425,20 @@ std::span<const GlyphQuad> Layouter::glyphs(const LayoutEntry& entry, const Line
   return painted.quads;
 }
 
+const LayoutPart& Layouter::part_of(const LayoutEntry& entry, const Line& line) {
+  return *std::prev(
+      std::ranges::upper_bound(entry.parts, line.first_run, {}, &LayoutPart::first_run));
+}
+
+const ShapedParagraph& Layouter::shape_of(const LayoutPart& part) {
+  return shape_of(part.paragraph->key(), part.paragraph->hash(), part.paragraph).shape;
+}
+
 bool Layouter::fill(const LayoutEntry& entry, const Line& line, bool leave_out,
                     std::vector<GlyphQuad>& quads) {
-  const auto after =
-      std::ranges::upper_bound(entry.parts, line.first_run, {}, &LayoutPart::first_run);
-
-  const IdentityPtr& paragraph = std::prev(after)->paragraph;
-  const StyledText key = paragraph->key();
-  const ShapedParagraph& shape = shape_of(key, paragraph->hash(), paragraph).shape;
+  const LayoutPart& part = part_of(entry, line);
+  const StyledText key = part.paragraph->key();
+  const ShapedParagraph& shape = shape_of(part);
   const FaceChain chain = source_->chain_for(key.style.weight);
   bool complete = true;
 
@@ -423,12 +455,11 @@ bool Layouter::fill(const LayoutEntry& entry, const Line& line, bool leave_out,
       std::array<ParagraphGlyph, kMaxEllipsisGlyphs> glyphs;
 
       glyphs.fill({.id = mark.glyph, .advance = mark.advance});
-      complete &= place_run(std::span(glyphs).first(run.glyph_count), chain.primary, run.pen,
+      complete &= place_run(std::span(glyphs).first(run.glyph_count), run, chain.primary,
                             key.style.size_units, leave_out, quads);
     } else {
-      complete &=
-          place_run(std::span(shape.glyphs).subspan(run.first_glyph, run.glyph_count),
-                    nth(shape.runs, run.run).face, run.pen, key.style.size_units, leave_out, quads);
+      complete &= place_run(std::span(shape.glyphs).subspan(run.first_glyph, run.glyph_count), run,
+                            nth(shape.runs, run.run).face, key.style.size_units, leave_out, quads);
     }
 
     if (!complete && !leave_out) return false;
@@ -437,12 +468,15 @@ bool Layouter::fill(const LayoutEntry& entry, const Line& line, bool leave_out,
   return complete;
 }
 
-bool Layouter::place_run(std::span<const ParagraphGlyph> glyphs, std::uint32_t face,
-                         std::int64_t pen, std::int32_t size_units, bool leave_out,
+bool Layouter::place_run(std::span<const ParagraphGlyph> glyphs, const VisualRun& run,
+                         std::uint32_t face, std::int32_t size_units, bool leave_out,
                          std::vector<GlyphQuad>& quads) {
+  const std::size_t count = glyphs.size();
+  std::int64_t pen = run.pen;
   bool complete = true;
 
-  for (const ParagraphGlyph& glyph : glyphs) {
+  for (std::size_t index = 0; index < count; ++index) {
+    const ParagraphGlyph& glyph = nth(glyphs, run.reversed != 0 ? count - 1 - index : index);
     GlyphQuad quad;
     const Placement placed = source_->place(face, glyph.id, size_units, quad);
 
@@ -465,6 +499,12 @@ bool Layouter::place_run(std::span<const ParagraphGlyph> glyphs, std::uint32_t f
 }
 
 void Layouter::begin_frame() {
+  // The clusters of a line of ordinary length. A line of a megabyte is not held for good.
+  constexpr std::size_t kKeptCells = 4096;
+
+  if (cell_scratch_.capacity() > kKeptCells) cell_scratch_ = {};
+
+  if (stop_scratch_.capacity() > kKeptCells) stop_scratch_ = {};
   cache_.begin_frame();
   trim();
 }

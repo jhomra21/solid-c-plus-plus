@@ -16,10 +16,17 @@ struct VisualRun {
   std::uint32_t run = 0;
   /** Index into `ShapedParagraph::glyphs`. */
   std::uint32_t first_glyph = 0;
-  std::uint32_t glyph_count = 0;
+  std::uint32_t glyph_count : 31 = 0;
+  /**
+   * The glyphs are on the line from the last to the first. White space at the end of a line has the
+   * direction of the paragraph (L1 of UAX #9) and may be shaped in the other one.
+   */
+  std::uint32_t reversed : 1 = 0;
   /** The pen where the run starts, in 26.6 units from the line's `x`, within `kMaxPenPixels`. */
   std::int32_t pen = 0;
 };
+
+static_assert(sizeof(VisualRun) == 16, "a layout has at least one for each line of text");
 
 inline constexpr std::uint32_t kEllipsisRun = 0xFFFFFFFFU;
 

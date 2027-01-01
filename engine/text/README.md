@@ -19,10 +19,30 @@ Shapes lines and paragraphs of text and rasterizes their glyphs. FreeType and Ha
 - `FontEngine::layout(utf8, TextStyle, LineSpec, LayoutRef* ref)`: returns a `Layout`, never null and good until the next `begin_frame` or `reset_text`. Sizes are whole pixels and advances are 26.6 integers, so every machine gives the same numbers.
 - `FontEngine::measure(utf8, TextStyle, LineSpec)`: the size of that layout, from the same cache entry.
 - `Layout::glyphs(line)`: a line's quads. Glyphs are rasterized here and not before.
+- `Layout::stops`, `hit`, `caret_rect`, `selection_rects`, `line_of`: carets and selections in pixels (`caret.cc`), made when asked and not kept.
 - `scx/text/segment.h`: grapheme and word boundaries, and UTF-16 offsets.
 - The faces of the engine are one chain. The face nearest to the weight comes first and sets the height of every line; a cluster that it does not cover goes whole to the first face that covers it, and emoji go to a color face first.
 
 The steps and their files: levels (`bidi.cc`), runs of one face, script and level (`itemize.cc`), HarfBuzz (`shape.cc`), line breaks and visual order (`line_break.cc`), places, sizes and quads (`paragraph.cc`).
+
+### Carets
+
+- A caret stop is the edge of a grapheme cluster. A ligature of several clusters is divided evenly; the caret positions a font may have for it are not read.
+- Two clusters next to each other share one stop, which is downstream. At a line wrap, at the end of a paragraph and where the direction changes, the end of the cluster before (upstream) and the start of the one after (downstream) are apart.
+- An offset that no caret can have counts as the start of its cluster; one in text that is left out counts as the end of what is shown.
+- White space that hangs past a line has stops and is part of a selection, so both can be outside the box.
+- An empty line has one stop and no selection rectangle.
+
+What a caret move costs in a text of N bytes, counted in the code and not timed:
+
+| Step | Reads |
+| --- | --- |
+| `FontEngine::layout` with a `LayoutRef` | N bytes, one comparison with the key. Without the ref also a hash of N bytes. A layout that is kept for the frame costs nothing. |
+| `line_of` | a binary search over the lines |
+| `caret_rect`, `stops`, `hit` | the clusters of one line. The paragraph is shaped again if its shape was dropped |
+| `next_grapheme`, `prev_grapheme` | the clusters around the offset, from 64 bytes up |
+| `next_word`, `prev_word` | the paragraph around the offset, and the next one at its end. One allocation of the paragraph's length for each |
+| `utf16_to_byte`, `byte_to_utf16` | everything before the offset |
 
 ### Cache
 

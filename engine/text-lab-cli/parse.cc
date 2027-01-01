@@ -108,9 +108,49 @@ class Reader {
     fail(key, "one of its names");
   }
 
+  /** A list of pairs of whole numbers. */
+  void pairs(std::string_view key, std::vector<Pair>& out) {
+    const json::Value* value = json::member(*from_, key);
+
+    if (value == nullptr) return;
+    const auto* list = std::get_if<json::Array>(&value->data);
+
+    if (list == nullptr) {
+      fail(key, "a list of pairs");
+
+      return;
+    }
+
+    for (const json::Value& item : *list) out.push_back(pair(key, item));
+  }
+
   const std::string& error() const { return error_; }
 
  private:
+  Pair pair(std::string_view key, const json::Value& item) {
+    const auto* both = std::get_if<json::Array>(&item.data);
+
+    if (both == nullptr || both->size() != 2) {
+      fail(key, "a list of pairs");
+
+      return {};
+    }
+
+    return {.first = whole_of(key, both->front()), .second = whole_of(key, both->back())};
+  }
+
+  std::int32_t whole_of(std::string_view key, const json::Value& item) {
+    const auto* number = std::get_if<double>(&item.data);
+
+    if (number == nullptr || std::abs(*number) > std::numeric_limits<std::int32_t>::max()) {
+      fail(key, "pairs of numbers in range");
+
+      return 0;
+    }
+
+    return static_cast<std::int32_t>(*number);
+  }
+
   void fail(std::string_view key, std::string_view wanted) {
     if (error_.empty()) error_ = std::string(key) + " has to be " + std::string(wanted);
   }
@@ -138,6 +178,8 @@ std::expected<Operation, std::string> read(const json::Value& value) {
   reader.choice("overflow", kOverflows, made.spec.overflow);
   reader.choice("detail", kDetails, made.detail);
   reader.number("value", made.value);
+  reader.pairs("points", made.points);
+  reader.pairs("ranges", made.ranges);
 
   if (!reader.error().empty()) return std::unexpected(reader.error());
 

@@ -18,6 +18,9 @@ std::size_t next_grapheme(std::string_view text, std::size_t offset);
 /** The last cluster boundary before `offset`; 0 when there is none. */
 std::size_t prev_grapheme(std::string_view text, std::size_t offset);
 
+/* A word step reads the paragraph around the offset and allocates one byte for each of its bytes.
+ */
+
 /** The first word boundary after `offset` that white space does not follow, or the end. */
 std::size_t next_word(std::string_view text, std::size_t offset);
 
@@ -26,6 +29,8 @@ std::size_t prev_word(std::string_view text, std::size_t offset);
 
 /** False for an offset past the end. */
 bool is_grapheme_boundary(std::string_view text, std::size_t offset);
+
+/* The functions below read the text from its start. */
 
 /** The UTF-16 code units the text takes. */
 std::size_t utf16_length(std::string_view text);

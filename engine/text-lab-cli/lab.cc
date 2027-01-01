@@ -81,6 +81,37 @@ std::string body_of(const text::Layout& layout, Detail detail) {
 
 std::string error_line(const std::string& message) { return R"({"error":")" + message + R"("})"; }
 
+std::string pixel_rect(const PixelRect& box) {
+  return digits(box.x) + "," + digits(box.y) + "," + digits(box.width) + "," + digits(box.height);
+}
+
+std::string caret_of(const text::Caret& caret) {
+  return digits(caret.offset) + (caret.affinity == text::Affinity::kUpstream ? ",0" : ",1");
+}
+
+std::string stops_of(const text::Layout& layout) {
+  return list_of(layout.lines(), [&](const text::Line& line) {
+    return list_of(layout.stops(line), [](const text::CaretStop& stop) {
+      return "[" + caret_of({.offset = stop.offset, .affinity = stop.affinity}) + "," +
+             digits(stop.x) + "]";
+    });
+  });
+}
+
+/** The line and the rectangle of a caret at every offset, two past the end too. */
+std::string offsets_of(const text::Layout& layout, std::uint32_t size, text::Affinity affinity) {
+  std::string out = "[";
+
+  for (std::uint32_t offset = 0; offset <= size + 2; ++offset) {
+    const text::Caret caret{.offset = offset, .affinity = affinity};
+
+    if (offset > 0) out += ',';
+    out += "[" + digits(layout.line_of(caret)) + "," + pixel_rect(layout.caret_rect(caret)) + "]";
+  }
+
+  return out + "]";
+}
+
 /** Every boundary of a text, each found from the one before it, forward and back. */
 std::string segments(std::string_view text) {
   using Step = std::size_t (*)(std::string_view, std::size_t);
@@ -111,11 +142,35 @@ std::string segments(std::string_view text) {
          R"(,"prevWord":)" + back(text::prev_word) + R"(,"boundary":)" +
          list_of(offsets,
                  [&](std::size_t at) { return flag(text::is_grapheme_boundary(text, at)); }) +
+         R"(,"wordAfter":)" +
+         list_of(offsets, [&](std::size_t at) { return digits(text::next_word(text, at)); }) +
+         R"(,"wordBefore":)" +
+         list_of(offsets, [&](std::size_t at) { return digits(text::prev_word(text, at)); }) +
          R"(,"toUtf16":)" +
          list_of(offsets, [&](std::size_t at) { return digits(text::byte_to_utf16(text, at)); }) +
          R"(,"fromUtf16":)" +
          list_of(offsets, [&](std::size_t at) { return digits(text::utf16_to_byte(text, at)); }) +
          R"(,"utf16Length":)" + digits(text::utf16_length(text)) + "}";
+}
+
+/** The steps by word and cluster from one end of a text to the other, and what they allocated. */
+std::string steps(std::string_view text) {
+  const std::uint64_t before = allocation_count();
+  std::size_t words = 0;
+  std::size_t clusters = 0;
+
+  for (std::size_t at = 0; at < text.size(); ++words) at = text::next_word(text, at);
+
+  for (std::size_t at = text.size(); at > 0; ++words) at = text::prev_word(text, at);
+  const std::uint64_t between = allocation_count();
+
+  for (std::size_t at = 0; at < text.size(); ++clusters) at = text::next_grapheme(text, at);
+
+  for (std::size_t at = text.size(); at > 0; ++clusters) at = text::prev_grapheme(text, at);
+
+  return R"({"words":)" + digits(words) + R"(,"clusters":)" + digits(clusters) +
+         R"(,"allocations":[)" + digits(between - before) + "," +
+         digits(allocation_count() - between) + "]}";
 }
 
 float pixels(const Operation& operation) {
@@ -133,6 +188,8 @@ std::string Lab::run(const Operation& operation) {
 
   if (operation.op == "measure") return measure(operation);
 
+  if (operation.op == "carets") return carets(operation);
+
   if (operation.op == "shape") return shape(operation);
 
   if (operation.op == "again") return again(operation);
@@ -140,6 +197,8 @@ std::string Lab::run(const Operation& operation) {
   if (operation.op == "paint") return paint(operation);
 
   if (operation.op == "segment") return segments(operation.text);
+
+  if (operation.op == "steps") return steps(operation.text);
 
   return control(operation);
 }
@@ -160,6 +219,32 @@ std::string Lab::layout(const Operation& operation) {
 
   return "{" + body_of(*kept.layout, operation.detail) + R"(,"allocations":[)" +
          digits(laid_out - before) + "," + digits(painted - laid_out) + "]}";
+}
+
+/** Everything `Layout` says about carets. `detail` below `glyphs` leaves the offsets out. */
+std::string Lab::carets(const Operation& operation) {
+  const text::Layout& layout =
+      *fonts_->layout(operation.text, operation.style, operation.spec, nullptr);
+
+  std::string out = "{" + body_of(layout, Detail::kLines) + R"(,"stops":)" + stops_of(layout) +
+                    R"(,"hits":)" + list_of(operation.points, [&](const Pair& point) {
+                      return "[" + caret_of(layout.hit(point.first, point.second)) + "]";
+                    });
+
+  out += R"(,"selections":)" + list_of(operation.ranges, [&](const Pair& range) {
+           std::vector<PixelRect> rects;
+
+           layout.selection_rects(static_cast<std::uint32_t>(range.first),
+                                  static_cast<std::uint32_t>(range.second), rects);
+
+           return list_of(rects, [](const PixelRect& box) { return "[" + pixel_rect(box) + "]"; });
+         });
+
+  if (operation.detail != Detail::kGlyphs) return out + "}";
+  const auto size = static_cast<std::uint32_t>(operation.text.size());
+
+  return out + R"(,"upstream":)" + offsets_of(layout, size, text::Affinity::kUpstream) +
+         R"(,"downstream":)" + offsets_of(layout, size, text::Affinity::kDownstream) + "}";
 }
 
 std::string Lab::measure(const Operation& operation) {

@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "caret.h"
 #include "face.h"
 #include "layout_cache.h"
 #include "line_break.h"
@@ -59,6 +60,14 @@ class Layouter {
 
   std::span<const GlyphQuad> glyphs(const LayoutEntry& entry, const Line& line);
 
+  // What `Layout` has under the same names (caret.cc). Nothing of it is kept: each call walks the
+  // clusters of the lines it is about.
+  std::span<const CaretStop> stops(const LayoutEntry& entry, const Line& line);
+  Caret hit(const LayoutEntry& entry, std::int32_t x, std::int32_t y);
+  PixelRect caret_rect(const LayoutEntry& entry, const Caret& caret);
+  void selection_rects(const LayoutEntry& entry, std::uint32_t from, std::uint32_t to,
+                       std::vector<PixelRect>& out);
+
   void begin_frame();
   void clear();
   /** Drops what no longer fits after the budget changed. */
@@ -81,13 +90,18 @@ class Layouter {
   const ParagraphLines& break_lines(const StyledText& key, const ParagraphSpec& spec,
                                     std::size_t hash, LayoutPart& part);
   ShapeEntry& shape_of(const StyledText& key, std::size_t hash, IdentityPtr identity);
+  /** The paragraph of a line that has runs, and its shape, made again if it was dropped. */
+  static const LayoutPart& part_of(const LayoutEntry& entry, const Line& line);
+  const ShapedParagraph& shape_of(const LayoutPart& part);
+  /** A line's clusters from left to right, good until the next call. */
+  std::span<const LineCell> cells(const LayoutEntry& entry, const Line& line);
   /**
    * Makes a line's quads. Without `leave_out` it stops at the first glyph that finds the atlas
    * full; with it, it goes on without that glyph. Returns whether every glyph was placed.
    */
   bool fill(const LayoutEntry& entry, const Line& line, bool leave_out,
             std::vector<GlyphQuad>& quads);
-  bool place_run(std::span<const ParagraphGlyph> glyphs, std::uint32_t face, std::int64_t pen,
+  bool place_run(std::span<const ParagraphGlyph> glyphs, const VisualRun& run, std::uint32_t face,
                  std::int32_t size_units, bool leave_out, std::vector<GlyphQuad>& quads);
 
   GlyphSource* source_;
@@ -96,6 +110,8 @@ class Layouter {
   std::vector<DirectionRun> direction_scratch_;
   ParagraphLines lines_scratch_;
   std::vector<PixelRect> ink_scratch_;
+  std::vector<LineCell> cell_scratch_;
+  std::vector<CaretStop> stop_scratch_;
   std::uint64_t hits_ = 0;
   std::uint64_t shaped_ = 0;
 };

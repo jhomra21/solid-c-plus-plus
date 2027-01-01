@@ -15,6 +15,11 @@ namespace scx::text_lab {
 /** How much of a layout is printed. */
 enum class Detail : std::uint8_t { kSize, kLines, kGlyphs };
 
+struct Pair {
+  std::int32_t first = 0;
+  std::int32_t second = 0;
+};
+
 /** One thing to do, as README.md lists them. Fields an operation does not use are ignored. */
 struct Operation {
   std::string op;
@@ -26,6 +31,9 @@ struct Operation {
   /** The bytes of `budget`, the scale of `frame`, and the line of `paint`. */
   double value = 0;
   Detail detail = Detail::kGlyphs;
+  /** Pairs of numbers for `carets`: x and y to hit, and byte offsets to select. */
+  std::vector<Pair> points;
+  std::vector<Pair> ranges;
 };
 
 using Operations = std::vector<Operation>;
@@ -49,6 +57,7 @@ class Lab {
 
   std::string layout(const Operation& operation);
   std::string measure(const Operation& operation);
+  std::string carets(const Operation& operation);
   std::string shape(const Operation& operation);
   std::string again(const Operation& operation);
   std::string paint(const Operation& operation);

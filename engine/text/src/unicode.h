@@ -29,6 +29,9 @@ bool is_emoji_presentation(char32_t point);
 /** The bytes of the hard break at `at` (BK, CR, LF and NL of UAX #14; CR LF is one), or 0. */
 std::size_t hard_break_length(std::string_view text, std::size_t at);
 
+/** The bytes of the hard break that ends at `at`, or 0. */
+std::size_t hard_break_before(std::string_view text, std::size_t at);
+
 /** A paragraph's bytes without its hard break, and where the next one starts. */
 struct ParagraphSpan {
   std::size_t start = 0;

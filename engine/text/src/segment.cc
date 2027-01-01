@@ -79,11 +79,9 @@ std::size_t boundary_after(std::string_view text, std::size_t from, std::size_t 
 
 /** The bytes of the paragraph around `offset`, with its hard break. No word crosses its edges. */
 ParagraphSpan paragraph_around(std::string_view text, std::size_t offset) {
-  ParagraphSpan span = paragraph_at(text, 0);
+  while (offset > 0 && hard_break_before(text, offset) == 0) --offset;
 
-  while (span.broken && span.next <= offset) span = paragraph_at(text, span.next);
-
-  return span;
+  return paragraph_at(text, offset);
 }
 
 /** The word boundaries of one paragraph, as the byte after each. */

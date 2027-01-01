@@ -30,6 +30,7 @@ const TESTS = [
   "tools/e2e/bench.test.ts",
   "tools/e2e/gen.test.ts",
   "tools/e2e/text-layout.test.ts",
+  "tools/e2e/text-caret.test.ts",
 ] as const;
 
 /** A case that runs only these executables, in a file whose other cases need the JS ones: a layout evicted while in use is a read of freed memory. */
