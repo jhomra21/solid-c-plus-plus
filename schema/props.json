@@ -371,7 +371,7 @@
       "min": 0,
       "max": 1,
       "layout": false,
-      "doc": "Paint-only fraction of the element's height that its fill covers, measured from the bottom: a level meter. Default 1.",
+      "doc": "Paint-only fraction of the element's height that its box covers, measured from the bottom: a level meter. Fill, gradient, border and shadow are that much shorter; the clip and the children are not. Default 1.",
       "default": 1
     },
     {
@@ -388,7 +388,7 @@
       "name": "border_color",
       "id": 43,
       "kind": "color",
-      "doc": "Border color, 0xRRGGBBAA. A border is drawn when border_width is above 0 and this is set.",
+      "doc": "Border color, 0xRRGGBBAA. A border is drawn when border_width is above 0 and this is set with alpha above 0.",
       "layout": false
     },
     {
@@ -427,7 +427,7 @@
       "name": "gradient_to",
       "id": 48,
       "kind": "color",
-      "doc": "Turns fill into a two-stop linear gradient: fill is the first stop color and this is the second, 0xRRGGBBAA. Interpolated premultiplied, in the encoded space (D-31).",
+      "doc": "Turns fill into a two-stop linear gradient: fill is the first stop color and this is the second, 0xRRGGBBAA. Needs fill. Interpolated premultiplied, in the encoded space (D-31).",
       "layout": false
     },
     {
@@ -497,7 +497,7 @@
       "name": "shadow_spread",
       "id": 56,
       "kind": "f32",
-      "doc": "Grows (or, when negative, shrinks) the shadow box on every side, in points. Default 0.",
+      "doc": "Grows (or, when negative, shrinks) the shadow box on every side, in points. A rounded corner's radius changes by the same amount, never below 0; a square corner stays square. Default 0.",
       "default": 0,
       "layout": false
     },
