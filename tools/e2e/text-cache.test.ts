@@ -20,6 +20,8 @@
  *     before) the picture still equals a fresh process that starts with the new values, and culling on and off draw the same.
  *  5. A glyph-atlas reset leaves stale quads (3) -> an 86 pixel atlas holds the first picture but not the first and the second
  *     together; the update empties it mid-frame; the picture still equals the fresh one, and the run reports the reset.
+ *  7. A layout is evicted in the frame that uses it, so its pointer reads freed memory (row 16 of tools/e2e/text-layout.test.ts)
+ *     -> [cache-keeps-used]: a layout is read again through its pointer after 400 more passed the budget in the same frame.
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -28,6 +30,7 @@ import { bundleApp } from "../../packages/solid/bundle.ts";
 
 import { comparePixels, ensureDirectory, loadPng, runExecutable } from "./examples.ts";
 import { pixelAt } from "./png.ts";
+import { layoutOf, rawLab, statsOf } from "./text-lab.ts";
 
 import type { Image } from "./png.ts";
 
@@ -217,6 +220,25 @@ describe("text cache and culling", () => {
     expect(small.paints[0]?.atlasResets).toBe(0);
     expect(last(small.paints).atlasResets).toBeGreaterThanOrEqual(1);
     expect(comparePixels(loadPng(`${stem}-after.png`), loadPng(`${stem}-fresh.png`)).bytes).toBe(0);
+  }, TIMEOUT_MS);
+});
+
+describe("layouts in use (Phase 3 M1)", () => {
+  test("[cache-keeps-used] a layout handed out stays as it was for the whole frame, however far the budget is passed", async () => {
+    const budget = 50_000;
+    const frame = { op: "frame", value: 1 };
+    const kept = ["one line", "three short\nparagraphs of\ntext", "a text that wraps over a few lines"].map((text, index) => layoutOf(text, { width: 90, name: `kept${index}` }));
+    const others = Array.from({ length: 400 }, (_, index) => layoutOf(`${index} other`, { width: 90 }));
+    const again = kept.map(({ name }) => ({ op: "again", name: name ?? "" }));
+    const results = await rawLab([{ op: "budget", value: budget }, frame, ...others, frame, ...kept, ...others, { op: "stats" }, ...again, frame, { op: "stats" }]);
+    const bodies = (from: number): string[] => results.slice(from, from + kept.length).map((line) => line.replace(/,"allocations":\[[\d,]*\]/u, ""));
+    const passed = results.length - again.length - 3;
+
+    expect(statsOf(results[passed]).bytes).toBeGreaterThan(budget);
+    expect(statsOf(results[passed]).evictions).toBeGreaterThan(0);
+    expect(bodies(passed + 1)).toEqual(bodies(3 + others.length));
+    // The next frame gives back what this one was let to keep.
+    expect(statsOf(results.at(-1)).bytes).toBeLessThanOrEqual(budget);
   }, TIMEOUT_MS);
 });
 

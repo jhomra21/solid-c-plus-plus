@@ -1,0 +1,25 @@
+# scx-text-lab-cli
+
+Runs text operations on one `FontEngine` and prints what each gave. It uses the public API only, with no GPU and no window, natively and under Bun (`build/wasm-release/bin/scx-text-lab-cli.js`). `tools/e2e/text-layout.test.ts` drives it.
+
+```
+scx-text-lab-cli --font 400:assets/fonts/Inter-Regular.ttf --ops ops.json
+```
+
+- `--font <weight>:<path>`: a face. Repeat it; the order is the order of the fallback chain.
+- `--ops <file>`: a JSON array of operations. They run in order on the same engine.
+- `--atlas-side <pixels>`: the side of the glyph atlas.
+- `--locale <name>`: calls `setlocale` first, to show that no layout reads it.
+
+Each operation prints one line of JSON. A bad command line or list exits with code 2 and prints nothing.
+
+| `op` | Members | Does |
+| --- | --- | --- |
+| `layout` | `text`, `size_units`, `weight`, `direction`, `width`, `line_height`, `max_lines`, `wrap`, `align`, `overflow`, `name`, `detail` | `FontEngine::layout`, and the quads of every line. `name` keeps the `LayoutRef` for the next call with that name. `allocations` is the calls of `operator new` in `layout` and in `glyphs`. |
+| `measure` | the same | `FontEngine::measure` |
+| `again` | `name`, `detail` | Reads the named layout through the pointer it got earlier in the frame. |
+| `shape` | `text`, `size_units`, `weight` | The one-line `FontEngine::shape` |
+| `segment` | `text` | Every function of `segment.h`, at every offset |
+| `frame`, `retry`, `reset`, `budget`, `stats` | `value`: the scale of `frame`, the bytes of `budget` | The engine call of that name, then the cache counters |
+
+`detail` is `size`, `lines` or `glyphs` (the default). Sizes are in 26.6 units, so 16 pixels are 1024. A glyph is its rectangle around the pen and then its rectangle in the atlas, which tells glyphs apart: a glyph of a face and size has one place there.
