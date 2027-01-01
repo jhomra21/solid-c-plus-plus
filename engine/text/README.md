@@ -37,13 +37,19 @@ The steps and their files: levels (`bidi.cc`), runs of one face, script and leve
 | quads | the layout | glyph quads, made again when the atlas was emptied |
 
 - Entries of one text share its key (`TextIdentity`), so its bytes are stored once. A lookup compares the caller's text and copies nothing; a hit allocates nothing.
-- Shapes and quads are dropped before lines and layouts, because a layout can be measured without them and they can be made again from the key.
-- An entry used in this frame stays for the whole frame, even past the budget, and the next `begin_frame` gives the excess back. One exception: shapes and lines (never layouts) are dropped within a frame that is more than `kMaxFrameOverdraftBytes` over.
+- Over the budget, entries go in this order, each group oldest first:
+  1. Lines and layouts that were left behind, a layout with its quads. When a text gets a layout it did not have in use (a new `LineSpec`, or an old one again), its layouts that this frame did not use are left behind. A window resize leaves one for each text and width, and nothing asks for them again. Without this rule they pushed out the shapes, and every frame of a resize shaped every text again.
+  2. Shapes and quads, because a layout can be measured without them and they can be made again from the key.
+  3. Other lines and layouts. A text that is not asked for, because nothing changed or it is off the screen, keeps its layout until here.
+- A left layout that is asked for again is like any other from then on. Two nodes that show one text at two widths keep both layouts, as long as one frame asks for both.
+- Dropping an entry takes the same time however many there are: the left ones are in a list of their own, and a text's versions are in a chain in order of use, so none is searched for. This costs 32 bytes in each lines and layout entry (a flag and three pointers) and one record for each text (40 bytes and its map node); 96 bytes for each entry are counted for the record.
+- An entry used in this frame stays for the whole frame, even past the budget, and the next `begin_frame` gives the excess back. One exception: shapes and lines (never layouts) are dropped within a frame that is more than `kMaxFrameOverdraftBytes` over. The shape used last stays then too, because the next line painted is most likely from it.
+- A single paragraph whose shape, layout and painted quads do not fit the budget together is shaped again in each frame that paints a line not painted before, such as while scrolling through it. With the default budget, 16 px text and a width of 600 px this starts at about 370,000 bytes of Latin and 345,000 bytes of Hebrew (190,000 letters).
 - The lines of `shape` and these lists share the one budget (`set_cache_budget`). Either may use all of it while the other is empty, and each can always have half.
 
 ### Limits
 
-`scx/text/limits.h` has the numbers. Text past 1 MiB is left out at a cluster boundary and the layout says `truncated()`. A paragraph over 64 KiB is shaped in pieces, cut between clusters, with the text around each piece given to HarfBuzz as context. A glyph that cannot be in the atlas is left out and keeps its advance.
+`scx/text/limits.h` has the numbers. Text past 1 MiB is left out at a cluster boundary and the layout says `truncated()`. A paragraph over 64 KiB is shaped in pieces, cut between clusters, with the text around each piece given to HarfBuzz as context. A glyph that cannot be in the atlas is left out and keeps its advance. Positions in a line are 32-bit numbers of 1/64 px, so everything more than 33,554,431 px from the start of its line is drawn at that place (`kMaxPenPixels`).
 
 The ways this can fail, each with its test, are listed in `tools/e2e/text-layout.test.ts`; the tests run `scx-text-lab-cli` (engine/text-lab-cli/README.md).
 

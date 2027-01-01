@@ -16,6 +16,28 @@ std::size_t mixed(std::size_t seed, std::size_t value) {
   return seed ^ (value + kHashMix + (seed << 6U) + (seed >> 2U));
 }
 
+// A line spec is part of the index hash, so a text with the layouts of many widths is not walked.
+
+std::size_t hash_with(std::size_t seed, const LineSpec& spec, bool cut) {
+  seed = mixed(seed, static_cast<std::uint32_t>(spec.width_px));
+  seed = mixed(seed, static_cast<std::uint32_t>(spec.line_height_px));
+  seed = mixed(seed, spec.max_lines);
+  seed = mixed(seed, static_cast<std::size_t>(spec.wrap));
+  seed = mixed(seed, static_cast<std::size_t>(spec.align));
+  seed = mixed(seed, static_cast<std::size_t>(spec.overflow));
+
+  return mixed(seed, static_cast<std::size_t>(cut));
+}
+
+std::size_t hash_with(std::size_t seed, const ParagraphSpec& spec) {
+  seed = mixed(seed, static_cast<std::uint32_t>(spec.width_px));
+  seed = mixed(seed, spec.max_lines);
+  seed = mixed(seed, static_cast<std::size_t>(spec.wrap));
+  seed = mixed(seed, static_cast<std::size_t>(spec.overflow));
+
+  return mixed(seed, static_cast<std::size_t>(spec.text_follows));
+}
+
 }  // namespace
 
 std::size_t hash_of(const StyledText& key) {
@@ -44,23 +66,40 @@ ShapeEntry* LayoutCache::find_shape(const StyledText& key, std::size_t hash) {
   return used(shapes_.find(hash, [&](const ShapeEntry& entry) { return entry.identity->is(key); }));
 }
 
+template <typename Entry>
+Entry* LayoutCache::used(VersionedList<Entry>& list, Entry* entry) {
+  if (entry == nullptr) return nullptr;
+  entry->used = ++clock_;
+  list.touch(*entry, frame_);
+
+  return entry;
+}
+
+template <typename Entry>
+Entry& LayoutCache::added(VersionedList<Entry>& list, Entry& entry) {
+  used(entry);
+  list.leave_older(entry);
+
+  return entry;
+}
+
 LinesEntry* LayoutCache::find_lines(const StyledText& key, const ParagraphSpec& spec,
                                     std::size_t hash) {
-  return used(lines_.find(hash, [&](const LinesEntry& entry) {
+  return used(lines_, lines_.find(hash_with(hash, spec), [&](const LinesEntry& entry) {
     return entry.spec == spec && entry.identity->is(key);
   }));
 }
 
 LayoutEntry* LayoutCache::find_layout(const StyledText& key, const LineSpec& spec, bool cut,
                                       std::size_t hash) {
-  return used(layouts_.find(hash, [&](const LayoutEntry& entry) {
+  return used(layouts_, layouts_.find(hash_with(hash, spec, cut), [&](const LayoutEntry& entry) {
     return entry.spec == spec && entry.cut == cut && entry.identity->is(key);
   }));
 }
 
 LayoutEntry* LayoutCache::find_ref(const LayoutRef& ref, const StyledText& key,
                                    const LineSpec& spec, bool cut) {
-  return used(layouts_.find(ref.hash, [&](const LayoutEntry& entry) {
+  return used(layouts_, layouts_.find(ref.hash, [&](const LayoutEntry& entry) {
     return entry.id == ref.id && entry.spec == spec && entry.cut == cut && entry.identity->is(key);
   }));
 }
@@ -70,12 +109,42 @@ PaintEntry* LayoutCache::find_paint(std::uint64_t layout_id) {
       paints_.find(static_cast<std::size_t>(layout_id), [](const PaintEntry&) { return true; }));
 }
 
-LayoutEntry& LayoutCache::add_layout(std::size_t hash) {
-  LayoutEntry& made = used(layouts_.add(hash));
+LinesEntry& LayoutCache::add_lines(const ParagraphSpec& spec, std::size_t hash) {
+  LinesEntry& made = added(lines_, lines_.add(hash_with(hash, spec), hash));
 
-  made.id = ++last_id_;
+  made.spec = spec;
 
   return made;
+}
+
+LayoutEntry& LayoutCache::add_layout(const LineSpec& spec, bool cut, std::size_t hash) {
+  LayoutEntry& made = added(layouts_, layouts_.add(hash_with(hash, spec, cut), hash));
+
+  made.id = ++last_id_;
+  made.spec = spec;
+  made.cut = cut;
+
+  return made;
+}
+
+PaintEntry& LayoutCache::add_paint(const LayoutEntry& layout) {
+  PaintEntry& made = used(paints_.add(static_cast<std::size_t>(layout.id)));
+
+  made.lines.resize(layout.lines.size());
+  count(made, sizeof(PaintEntry) + kNodeBytes + (made.lines.capacity() * sizeof(PaintedLine)));
+
+  return made;
+}
+
+void LayoutCache::repaint(PaintEntry& entry, const PaintedLine& line, std::size_t before) {
+  count(entry,
+        entry.bytes + (line.quads.capacity() * sizeof(GlyphQuad)) - (before * sizeof(GlyphQuad)));
+}
+
+IdentityPtr LayoutCache::find_identity(const StyledText& key, std::size_t hash) const {
+  const LayoutEntry* newest = layouts_.newest(hash);
+
+  return newest != nullptr && newest->identity->is(key) ? newest->identity : nullptr;
 }
 
 IdentityPtr LayoutCache::make_identity(const StyledText& key, std::size_t hash) {
@@ -94,45 +163,84 @@ void LayoutCache::resize(ShapeEntry& entry) {
 }
 
 void LayoutCache::resize(LinesEntry& entry) {
-  count(entry, sizeof(LinesEntry) + kNodeBytes + entry.lines.bytes());
+  count(entry, sizeof(LinesEntry) + kNodeBytes + kVersionsBytes + entry.lines.bytes());
 }
 
 void LayoutCache::resize(LayoutEntry& entry) {
-  count(entry, sizeof(LayoutEntry) + kNodeBytes + (entry.lines.capacity() * sizeof(Line)) +
+  count(entry, sizeof(LayoutEntry) + kNodeBytes + kVersionsBytes +
+                   (entry.lines.capacity() * sizeof(Line)) +
                    (entry.runs.capacity() * sizeof(VisualRun)) +
                    (entry.parts.capacity() * sizeof(LayoutPart)));
 }
 
-void LayoutCache::resize(PaintEntry& entry) {
-  std::size_t bytes =
-      sizeof(PaintEntry) + kNodeBytes + (entry.lines.capacity() * sizeof(PaintedLine));
+void LayoutCache::forget(const CacheEntry& entry) {
+  entry_bytes_ -= entry.bytes;
+  ++evictions_;
+}
 
-  for (const PaintedLine& line : entry.lines) bytes += line.quads.capacity() * sizeof(GlyphQuad);
-  count(entry, bytes);
+void LayoutCache::drop(ShapeEntry& entry) {
+  forget(entry);
+  shapes_.drop(entry);
+}
+
+void LayoutCache::drop(LinesEntry& entry) {
+  forget(entry);
+  lines_.drop(entry);
+}
+
+void LayoutCache::drop(LayoutEntry& entry) {
+  if (PaintEntry* paint = find_paint(entry.id); paint != nullptr) drop(*paint);
+  forget(entry);
+  layouts_.drop(entry);
+}
+
+void LayoutCache::drop(PaintEntry& entry) {
+  forget(entry);
+  paints_.drop(entry);
 }
 
 template <typename A, typename B>
-bool LayoutCache::drop_older(EntryList<A>& a, EntryList<B>& b, bool even_if_used) {
-  constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
+bool LayoutCache::drop_older(A& a, B& b, bool even_if_used) {
+  auto* const from_a = a.oldest();
+  auto* const from_b = b.oldest();
 
   // The oldest entry of a list was used in this frame only when all of them were.
-  const auto age = [&](const CacheEntry* entry) {
-    return entry != nullptr && (even_if_used || entry->frame != frame_) ? entry->used : kNever;
+  const auto may_go = [&](const CacheEntry* entry, std::size_t count) {
+    return entry != nullptr && (entry->frame != frame_ || (even_if_used && count > 1));
   };
 
-  const std::uint64_t age_a = age(a.oldest());
-  const std::uint64_t age_b = age(b.oldest());
+  const bool a_may = may_go(from_a, a.size());
+  const bool b_may = may_go(from_b, b.size());
 
-  if (age_a == kNever && age_b == kNever) return false;
-  entry_bytes_ -= age_a < age_b ? a.drop_oldest() : b.drop_oldest();
-  ++evictions_;
+  if (!a_may && !b_may) return false;
+
+  if (a_may && (!b_may || from_a->used < from_b->used)) {
+    drop(*from_a);
+  } else {
+    drop(*from_b);
+  }
+
+  return true;
+}
+
+bool LayoutCache::drop_left() {
+  LinesEntry* const lines = lines_.oldest_left();
+  LayoutEntry* const layout = layouts_.oldest_left();
+
+  if (lines == nullptr && layout == nullptr) return false;
+
+  if (lines != nullptr && (layout == nullptr || lines->used < layout->used)) {
+    drop(*lines);
+  } else {
+    drop(*layout);
+  }
 
   return true;
 }
 
 void LayoutCache::trim(std::size_t room) {
-  while (bytes() > room &&
-         (drop_older(shapes_, paints_, false) || drop_older(lines_, layouts_, false))) {
+  while (bytes() > room && (drop_left() || drop_older(shapes_, paints_, false) ||
+                            drop_older(lines_, layouts_, false))) {
   }
 
   while (bytes() > room + kMaxFrameOverdraftBytes && drop_older(shapes_, lines_, true)) {

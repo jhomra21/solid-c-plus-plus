@@ -16,6 +16,13 @@ inline constexpr std::size_t kMaxShapeBytes = std::size_t{1} << 16U;
 inline constexpr std::int32_t kMaxSizeUnits = 16'384 * 64;
 
 /**
+ * The farthest a glyph can be from the start of its line: what 32 bits of 26.6 hold. Everything
+ * past it is drawn at this place. Only a line that is not wrapped, of text in a huge size, gets
+ * there.
+ */
+inline constexpr std::int32_t kMaxPenPixels = 33'554'431;
+
+/**
  * How far past the cache budget the shapes and paragraph lines one frame uses may go. Beyond it
  * the oldest of them are dropped within the frame, so one hostile text of a hundred thousand
  * short paragraphs cannot hold hundreds of megabytes. A layout handed out is never dropped.

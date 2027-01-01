@@ -211,6 +211,51 @@ describe("the line of one Latin text", () => {
   }, TIMEOUT_MS);
 });
 
+describe("sizes and ranges", () => {
+  test("[capped-line-keeps-break] the last line under a cap ends after its hard break, unless the ellipsis cut it", async () => {
+    const samples: readonly (readonly [string, Style, number])[] = [
+      ["a\nb", { max_lines: 1 }, 2],
+      ["a\r\nb", { max_lines: 1 }, 3],
+      ["a\u2028b", { max_lines: 1 }, 4],
+      ["\nb", { max_lines: 1 }, 1],
+      ["a\n\nb", { max_lines: 2 }, 3],
+      ["a\n", { max_lines: 1 }, 2],
+      ["ab cd\nef", { max_lines: 2, width: 25 }, 6],
+      // The cap is inside the paragraph, so its break is not on the line.
+      ["ab cd\nef", { max_lines: 1, width: 25 }, 3],
+      ["a\nb", { max_lines: 1, overflow: "ellipsis" }, 1],
+      ["a\nb", { max_lines: 2, overflow: "ellipsis" }, 3],
+    ];
+
+    for (const [text, style, end] of samples) {
+      const layout = await layoutText(text, style);
+
+      expect(nth(layout.lines, -1).end, `${JSON.stringify(text)} ${JSON.stringify(style)}`).toBe(end);
+      // The empty line after a final break is left out too.
+      expect(layout.truncated).toBe(end < bytesOf(text) || text === "a\n");
+    }
+  }, TIMEOUT_MS);
+
+  test("[zero-size-draws-nothing] a size that rounds to 0 draws no glyph, also after the face was used at another size", async () => {
+    const [, none] = await layouts([layoutOf("abc"), layoutOf("abc", { size_units: 0 })]);
+
+    expect(nth(none?.lines ?? [], 0).glyphs).toEqual([]);
+    expect(none?.size).toEqual([0, 0]);
+  }, TIMEOUT_MS);
+
+  test("[again-after-drop] the lab tool does not read a layout after the frame it is good for", async () => {
+    const start: Operation[] = [{ op: "frame", value: 1 }, layoutOf("some text", { name: "kept" })];
+
+    for (const drop of [{ op: "reset" }, { op: "frame", value: 2 }, { op: "frame", value: 1 }]) {
+      for (const read of [{ op: "again", name: "kept" }, { op: "paint", name: "kept", value: 0 }]) {
+        const outcome = await rawLab([...start, drop, read]).then(() => "read", String);
+
+        expect(outcome, `${drop.op} ${drop.value ?? ""}, ${read.op}`).toContain("nothing is kept under that name");
+      }
+    }
+  }, TIMEOUT_MS);
+});
+
 describe("breaking lines", () => {
   test("[lines-fit-width] no line of more than one cluster is wider than the width", async () => {
     for (const [name, text] of TEXTS) {
@@ -545,6 +590,19 @@ describe("faces and shaping", () => {
   }, TIMEOUT_MS);
 });
 
+/** Checks that each text, cut in the same way, has its ellipsis first (0) or last (-1) on the line, and more than some bytes before it. */
+async function expectSignAt(style: Style, cases: readonly (readonly [string, number, number])[]): Promise<void> {
+  for (const [text, at, shown] of cases) {
+    // One process, so the sign has one place in the atlas.
+    const pair = await layouts([layoutOf(text, { ...style, overflow: "ellipsis" }), layoutOf("\u2026")], { fonts: [FONTS.tinos] });
+    const [cut, mark] = pair.map((layout) => nth(layout.lines, 0));
+
+    expect(place(cut?.glyphs.at(at))).toBe(place(mark?.glyphs.at(0)));
+    expect(cut?.end).toBeGreaterThan(shown);
+    expect(cut?.width).toBeLessThanOrEqual(style.width ?? 0);
+  }
+}
+
 describe("leaving text out", () => {
   test("[ellipsis-fits] a cut line with its ellipsis fits the box, ends at a cluster, and is there only when text is left out", async () => {
     const samples: readonly (readonly [string, string, readonly string[]])[] = [
@@ -580,13 +638,10 @@ describe("leaving text out", () => {
     }
 
     // At the end of the text: on the right of a left-to-right line, on the left of a right-to-left one.
-    for (const [text, at] of [["abcdefgh", -1], ["\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5\u05D6\u05D7", 0]] as const) {
-      // One process, so the sign has one place in the atlas.
-      const pair = await layouts([layoutOf(text, { width: 50, max_lines: 1, overflow: "ellipsis" }), layoutOf("\u2026")], { fonts: [FONTS.tinos] });
-      const [cut, mark] = pair.map((layout) => nth(layout.lines, 0).glyphs);
-
-      expect(place(cut?.at(at))).toBe(place(mark?.at(0)));
-    }
+    await expectSignAt({ width: 50, max_lines: 1 }, [["abcdefgh", -1, 0], ["\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5\u05D6\u05D7", 0, 0]]);
+    // By the paragraph's direction alone, as CSS text-overflow has it: an override left open before the cut does not move the sign.
+    // Some of the text after the override is shown.
+    await expectSignAt({ width: 60, wrap: "none" }, [["ab \u202Ecdefghijkl", -1, 6], ["\u05D0\u05D1 \u202Dabcdefghijkl", 0, 8]]);
 
     const stops = nth((await layoutText("some words", { width: 50, wrap: "none", overflow: "ellipsis" }, { fonts: [FONTS.molengo] })).lines, 0).glyphs.slice(-3);
 
@@ -945,6 +1000,138 @@ describe("the cache", () => {
     const made = JSON.parse(nth(results, 2)) as Layout;
 
     expect(placed(made)).toEqual(placed(await layoutText(edited.join("\n"), { width: 120 })));
+  }, TIMEOUT_MS);
+});
+
+describe("the cache while a window is resized", () => {
+  const frame: Operation = { op: "frame", value: 1 };
+  const stats: Operation = { op: "stats" };
+  const label = (index: number): string => `Label ${index}: a sentence of about sixty characters that wraps.`;
+
+  /** The counters that each `stats` of a list printed. */
+  async function counters(operations: readonly Operation[]): Promise<Stats[]> {
+    const lines = await rawLab(operations);
+
+    return lines.filter((_, index) => operations[index]?.op === "stats").map(statsOf);
+  }
+
+  const allocationsOf = (line: string): readonly number[] => {
+    // SAFETY: it is called with the lines of layouts only (engine/text-lab-cli/lab.cc).
+    const layout = JSON.parse(line) as Layout;
+
+    return layout.allocations;
+  };
+
+  /** Every text at a width no frame had before; with `twice`, measured at another one first, as Yoga does. */
+  const resize = (texts: readonly string[], frames: number, twice: boolean): Operation[] =>
+    Array.from({ length: frames }, (_, index) => [
+      frame,
+      ...texts.flatMap((text) => [
+        ...(twice ? [{ ...layoutOf(text, { width: 2000 + index }), op: "measure" }] : []),
+        layoutOf(text, { width: 100 + index }),
+      ]),
+      stats,
+    ]).flat();
+
+  test("[resize-shapes-once] a resize shapes every text in its first frame and never again", async () => {
+    for (const [count, frames] of SANITIZED ? [[200, 90]] as const : [[50, 400], [200, 120], [1000, 20]] as const) {
+      const texts = Array.from({ length: count }, (_, index) => label(index));
+
+      for (const twice of [false, true]) {
+        const seen = await counters(resize(texts, frames, twice));
+        const name = `${count} texts, ${twice ? "two widths" : "one width"}`;
+
+        expect(seen.map((entry) => entry.misses), name).toEqual(seen.map(() => count));
+        // Without an eviction the budget was never reached, and the case shows nothing.
+        expect(seen.at(-1)?.evictions, name).toBeGreaterThan(0);
+        expect(Math.max(...seen.map((entry) => entry.bytes)), name).toBeLessThanOrEqual(nth(seen, 0).budgetBytes);
+      }
+    }
+  }, 4 * TIMEOUT_MS);
+
+  test("[resize-shapes-once-paragraphs] a resize of texts with several paragraphs shapes each once and keeps one copy of the text", async () => {
+    const texts = Array.from({ length: 50 }, (_, index) => [0, 1, 2, 3].map((part) => label((index * 4) + part)).join("\n"));
+    const seen = await counters(resize(texts, 120, false));
+
+    expect(seen.map((entry) => entry.misses)).toEqual(seen.map(() => 200));
+    expect(seen.at(-1)?.evictions).toBeGreaterThan(0);
+
+    const long = Array.from({ length: 20 }, (_, index) => `${index} ${"word ".repeat(1000)}`).join("\n");
+    const [one, two] = await counters([{ op: "budget", value: 1e9 }, layoutOf(long, { width: 4000, detail: "size" }), stats, layoutOf(long, { width: 4001, detail: "size" }), stats]);
+
+    expect((two?.bytes ?? Infinity) - (one?.bytes ?? 0)).toBeLessThan(bytesOf(long));
+  }, TIMEOUT_MS);
+
+  test("[quiet-layouts-stay] layouts nobody asks for while others are resized are still there afterwards", async () => {
+    const quiet = Array.from({ length: 200 }, (_, index) => layoutOf(`quiet ${label(index)}`, { width: 150 }));
+    const moving = Array.from({ length: 50 }, (_, index) => label(index));
+    const operations = [frame, ...quiet, ...resize(moving, 400, false), frame, stats, ...quiet, stats];
+    const lines = await rawLab(operations);
+    const seen = lines.filter((_, index) => operations[index]?.op === "stats").map(statsOf);
+
+    expect(seen.at(-1)?.evictions).toBeGreaterThan(0);
+    expect(seen.at(-1)?.misses).toBe(250);
+    expect(seen.at(-1)?.hits).toBe((seen.at(-2)?.hits ?? 0) + quiet.length);
+
+    // Their quads too: nothing was made again.
+    for (const line of lines.slice(-1 - quiet.length, -1)) expect(allocationsOf(line)).toEqual([0, 0]);
+  }, TIMEOUT_MS);
+
+  test("[left-layout-comes-back] a layout left behind and asked for again is kept like any other", async () => {
+    const text = "one text that two nodes show, each at a width of its own";
+    const others = Array.from({ length: 400 }, (_, index) => layoutOf(`${index} other`, { width: 90 }));
+    const body = (line: string | undefined): string | undefined => line?.replace(/,"allocations":\[[\d,]*\]/u, "");
+
+    const back = await rawLab([
+      { op: "budget", value: 50_000 }, frame, layoutOf(text, { width: 100 }), frame, layoutOf(text, { width: 101 }),
+      frame, layoutOf(text, { width: 100, name: "back" }), ...others, stats, { op: "again", name: "back" },
+    ]);
+
+    expect(statsOf(back.at(-2)).evictions).toBeGreaterThan(0);
+    expect(body(back.at(-1))).toBe(body(back[6]));
+
+    const pair = [layoutOf(text, { width: 100 }), layoutOf(text, { width: 200 })];
+    const moving = Array.from({ length: 50 }, (_, index) => label(index));
+    const steps = Array.from({ length: 300 }, (_, index) => [frame, ...pair, ...moving.map((other) => layoutOf(other, { width: 100 + index }))]);
+    const lines = await rawLab([...steps.flat(), stats]);
+
+    expect(statsOf(lines.at(-1)).evictions).toBeGreaterThan(0);
+
+    for (let at = nth(steps, 0).length; at < lines.length - 1; at += nth(steps, 0).length) {
+      for (const line of lines.slice(at + 1, at + 3)) expect(allocationsOf(line)).toEqual([0, 0]);
+    }
+  }, TIMEOUT_MS);
+
+  /** A million lines of one letter: far over what a frame may keep beyond the budget. */
+  const huge = layoutOf("i".repeat(MAX_BYTES), { width: 0, detail: "size", name: "huge" });
+  const paint = (line: number): Operation => ({ op: "paint", name: "huge", value: line });
+
+  test("[painted-shape-stays] painting lines of a layout far over the budget shapes its paragraph at most once more", async () => {
+    const lines = Array.from({ length: 50 }, (_, index) => paint(index * 20_000));
+    const [before, after] = await counters([frame, huge, stats, ...lines, stats]);
+
+    expect((after?.misses ?? Infinity) - (before?.misses ?? 0)).toBeLessThanOrEqual(1);
+  }, 4 * TIMEOUT_MS);
+
+  test("[painted-bytes-counted] painted lines are counted right, without a walk over the lines of the layout", async () => {
+    const text = Array.from({ length: 60 }, (_, index) => "abcdefghij ".repeat(1 + (index % 7))).join("\n");
+    const kept = layoutOf(text, { width: 90, detail: "lines", name: "huge" });
+    const lines = (await layoutText(text, { width: 90 })).lines;
+    const order = lines.map((_, index) => paint(index));
+    const QUAD_BYTES = 32;
+
+    // A quad has room for each glyph of its line, and each character of these lines but the hard break is one.
+    const glyphs = (from: number): number => lines.slice(from).reduce((sum, { start, end }) => sum + sliceBytes(text, start, end).replace("\n", "").length, 0);
+
+    for (const split of [1, 7, lines.length - 1]) {
+      const [some, all, twice] = await counters([frame, kept, ...order.slice(0, split), stats, ...order.slice(split).toReversed(), stats, ...order, stats]);
+
+      expect((all?.bytes ?? 0) - (some?.bytes ?? 0), `from line ${split}`).toBe(glyphs(split) * QUAD_BYTES);
+      expect(twice?.bytes).toBe(all?.bytes ?? 0);
+    }
+
+    // A walk over the million lines for each painted one does not end within the test's time.
+    await rawLab([frame, huge, ...Array.from({ length: 4000 }, (_, index) => paint(index * 250))]);
   }, TIMEOUT_MS);
 });
 
