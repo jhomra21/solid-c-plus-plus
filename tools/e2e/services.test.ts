@@ -63,6 +63,28 @@
  *     accepted by a window or a C++ app. [services-flag]
  * 26. A browser page that calls a service throws or hangs. [service-unsupported]
  * 27. The test services are in a release build. [service-test-never-release]
+ *
+ * Found by the two reviews of the first version (stage 2):
+ *
+ * 28. A call runs out of time and ends by itself at that moment, and the healthy call that starts next is marked as the one that is
+ *     over its time: every later call is refused as `busy` until it ends. Only steps in a fixed order reach it.
+ *     [rule:service-busy-only-when-held]
+ * 29. An answer that is there when the frame thread looks, after the deadline, is thrown away or counted as late.
+ *     [service-answer-in-time]
+ * 30. The service thread has said that it is done, and what runs after that (destructors of thread_local objects, the thread-detach
+ *     code of DLLs) never ends, so the process waits for it without a limit. [service-slow-thread-end]
+ * 31. The host takes an id that was used before, so the answer of a cancelled call settles the call that came after it.
+ *     [service-id-reused]
+ * 32. The fixture holds more waiting answers than the bridge does, so a script passes headless and fails in a window.
+ *     [service-fixture-full]
+ * 33. A text that JS could send is over the limit when it is printed again, because a line break became six bytes.
+ *     [service-short-escapes]
+ * 34. A number that no integer holds reaches a cast in a test service, which is undefined. [service-bad-arguments]
+ * 35. A hung call holds the process for longer than the limit, and a test that allows half a minute does not see it.
+ *     [service-hung-exit]
+ * 36. The test of the turn's order passes although two of its three things were served in different turns. [turn-order]
+ * 37. A turn that changes nothing asks for a frame that then draws nothing, and the count of drawn frames does not show it.
+ *     [turn-without-frame]
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";

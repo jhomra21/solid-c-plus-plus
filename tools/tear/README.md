@@ -608,3 +608,24 @@ The first CI runs showed two jobs over or near their 4 minutes, which local runs
 - `writer-float-bits` and `writer-utf8-surrogate`: only the comparison with the C++ builder sees them.
 - `overflow-counted` runs on the native host only, because the web host does not report dropped events.
 - The thinnest new shares are `edit:refused-anchor`, `edit:refused-dead` and the `bundle-gone` reload (3%, 5% and 3% required). About one app in seven makes a bad anchor, so a seed can draw none in 27 cases, as seed 5 did.
+
+## Step L1b: the service bridge (`service-settles-once`)
+
+Written before the code (D-18). `models/services.tear.ts` runs random calls, cancels, timeouts, reloads, broken batches and shutdowns against the real `Bridge`, its real thread and real JS (`scx-services-model`, in builds with planted bugs only). The failures of the bridge itself are in the header of `tools/e2e/services.test.ts`; the rows here are what the model, its plants and the sanitizer runs can miss.
+
+| # | How it can prove nothing | Check |
+| --- | --- | --- |
+| S1 | The two threads run freely, so a seed gives another run each time and a token does not replay. [one-thread-moves] | The program lets one thread move at a time. The service thread stops at named points and goes on when a step says so. |
+| S2 | The orders that matter are never reached: a service thread that answers between the two halves of a timeout, a cancel, a closed session or a shutdown. [inside-steps] | The engine names a point between those halves, and a step says how far the service thread gets there. `cover` has a share for each. |
+| S3 | A promise hides a second settle. [below-the-promise] | The app script counts what the host delivers for each id and whether anybody waited for it. |
+| S4 | The model copies the code, and both are wrong in the same way. [rules-not-code] | The checks read what happened (calls made, methods begun and ended, answers delivered, promises settled) and hold the promises of the design against it. They hold no queue of their own for the order of events. |
+| S5 | A wake is lost and nothing says so, because the program takes a turn anyway. [only-when-woken] | A turn runs only when the loop would run one. An answer that waits with no wake is a failure. |
+| S6 | The time of the real clock decides whether a call is over its time. [own-clock] | The bridge takes its clock from the program, and a step moves it. |
+| S7 | A run ends before the calls are settled, and an open promise looks like one that still waits. [drained] | Every run ends with a drain: the service thread runs on, the clock passes every limit, and then no call of a living script is open. |
+| S8 | The service thread is stuck when the process ends, and the next run inherits it. [one-process-per-run] | One process per run. It ends through the same `finish()` as the app, and the host counts the ones that do not. |
+| S9 | A plant is caught by another rule, or only at seed 1. [plant-fails-its-rule] | `proveModelPlant` wants the rule's own name. The other seeds are in the results. |
+| S10 | A plant is in a release build. [plants-not-released] | `release-clean.ts` reads the names that begin with `service-` too. |
+| S11 | The thread sanitizer sees no race because the points that keep the order also order the memory. [free-threads] | The sanitizer runs the service tests, where both threads run freely, and not the model. |
+| S12 | The sanitizer does not watch our bridge. [planted-race] | A plant leaves one lock of the bridge out, and the run must report it in the outbox. |
+| S13 | A sanitizer report is lost: the hung cases end without the exit code of the sanitizer. [report-is-read] | The tests read stderr for a report as well as the exit code. |
+| S14 | A suppression written for V8 or Metal hides a race of ours. [no-suppression] | There is none. One that is needed is agreed first and names the library. |
