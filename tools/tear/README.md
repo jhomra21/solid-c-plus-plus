@@ -329,7 +329,9 @@ The other picture rules compare the engine with itself, so a fault in a shader, 
 
 Ten plants change how the GPU draws (`engine/gpu/src/shaders.cc` swaps one text in the shader, and stops with status 2 unless it is there exactly once). Four run on every commit, six at night. The plant run keeps no compiled shader, and replays the failure from the kept files too.
 
-On this PC (D3D11, 6 cores) the four per-commit plants took 11 to 21 s each and all ten 98 s (WARP: 59 s). Times on hosted runners are pending.
+On this PC (D3D11, 6 cores) the four per-commit plants took 11 to 21 s each and all ten 98 s (WARP: 59 s).
+
+Tear steps on hosted Windows (CI run 53059989139): `rules` 201 s (generator 7 s, property tests 194 s), `pictures` 108 s (the reference file 42 s of it, 43 pictures at 860 ms to draw and 53 ms in the reference), `plants` 140 s, `ref-plants` 35 s (12 to 27 s a plant), `model-plants` 155 s, `reload-plants` 60 s, `models` 47 s. All are under 240 s. The ubuntu `wasm` job skips the rule and its plants, and says so.
 
 Hosted macOS only reports this rule and its plants, as a warning, up to the day `REF_REPORT_LAST_DAY` in `native.yml`, then gates. `run.ts` refuses the variable on another system.
 
