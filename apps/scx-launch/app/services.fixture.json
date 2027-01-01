@@ -1,0 +1,37 @@
+{
+  "apps": {
+    "list": {
+      "answer": [
+        { "id": "calculator", "name": "Calculator", "alternates": [], "installed": 1760000000000 },
+        { "id": "calendar", "name": "Calendar", "alternates": ["iCal"], "installed": 1760000000000 },
+        { "id": "cafe", "name": "Café Notes", "alternates": [], "installed": 1780000000000 },
+        { "id": "code", "name": "Visual Studio Code", "alternates": ["Code"], "installed": 1790000000000 },
+        { "id": "terminal", "name": "Terminal", "alternates": [], "installed": 0 },
+        { "id": "terminal-two", "name": "Terminal", "alternates": [], "installed": 0 },
+        { "id": "removed", "name": "Removed App", "alternates": [], "installed": 1700000000000 },
+        { "id": "refused", "name": "Needs Permission", "alternates": [], "installed": 1700000000000 },
+        { "id": "damaged", "name": "Damaged App", "alternates": [], "installed": 1700000000000 }
+      ]
+    },
+    "open": [
+      { "arguments": ["calculator"], "answer": null },
+      { "arguments": ["calendar"], "answer": null },
+      { "arguments": ["cafe"], "answer": null },
+      { "arguments": ["code"], "answer": null },
+      { "arguments": ["terminal"], "answer": null },
+      { "arguments": ["terminal-two"], "answer": null },
+      { "arguments": ["refused"], "error": { "code": "refused", "message": "the permission to open the app was refused" } },
+      { "arguments": ["damaged"], "error": { "code": "open_failed", "message": "the system could not open the app" } },
+      { "error": { "code": "not_found", "message": "the app is not installed any more" } }
+    ]
+  },
+  "storage": {
+    "read": [
+      { "arguments": ["settings"], "answer": null },
+      { "arguments": ["usage"], "answer": null },
+      { "arguments": ["apps"], "answer": null },
+      { "error": { "code": "unknown_name", "message": "storage has no such name" } }
+    ],
+    "write": { "answer": null }
+  }
+}

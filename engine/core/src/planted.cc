@@ -102,6 +102,11 @@ std::expected<void, std::string> check_environment() {
       kServiceCountsTimeouts,
       kServiceIdReused,
       kServiceEmptyUnlocked,
+      kLaunchOpensAnyId,
+      kLaunchKeepsCancelledList,
+      kLaunchListIgnoresCancel,
+      kLaunchWriteInPlace,
+      kLaunchDiskFull,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

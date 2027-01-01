@@ -10,7 +10,7 @@ import { extname, join } from "node:path";
 const NAMES = readFileSync(join("engine", "core", "include", "scx", "core", "planted.h"), "utf8");
 const SHADERS = readFileSync(join("engine", "gpu", "src", "shaders.cc"), "utf8");
 
-const PLANT = /"((?:paint|shader|pipeline|readback|upload|service)-[a-z0-9-]+)"/gu;
+const PLANT = /"((?:paint|shader|pipeline|readback|upload|service|launch)-[a-z0-9-]+)"/gu;
 
 function captured(source: string, pattern: RegExp): readonly string[] {
   return [...source.matchAll(pattern)].flatMap((match) => (match[1] === undefined || match[1] === "" ? [] : [match[1]]));

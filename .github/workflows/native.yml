@@ -114,6 +114,14 @@ jobs:
         if: matrix.part == 'all' || matrix.part == 'check'
         run: bun run test:e2e
 
+      # Scx-launch's services: every planted bug is caught by its row, and the E5 script (does an opened app come to the front?) runs once.
+      - name: Scx-launch services (planted bugs)
+        if: matrix.part == 'all' || matrix.part == 'check'
+        run: bun run test:e2e:launch:plants
+      - name: Scx-launch services (E5, one round)
+        if: matrix.part == 'all' || matrix.part == 'check'
+        run: bun run test:e2e:launch:front --now --rounds 1
+
       - name: Upload E2E screenshots
         if: always() && (matrix.part == 'all' || matrix.part == 'check')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -280,6 +288,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bun run test:asan:services
 
+      - name: Address sanitizer (Scx-launch services)
+        if: ${{ !cancelled() }}
+        run: bun run test:asan:launch
+
       # A step and not a job, because hosted macOS runners are scarce. The sanitizer presets link the same downloads.
       - name: Thread sanitizer (macOS)
         if: ${{ !cancelled() && runner.os == 'macOS' }}
@@ -291,6 +303,10 @@ jobs:
       - name: Thread sanitizer (service bridge, macOS)
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: bun run test:tsan:services
+
+      - name: Thread sanitizer (Scx-launch services, macOS)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: bun run test:tsan:launch
 
       - name: Upload sanitizer artifacts
         if: always()
