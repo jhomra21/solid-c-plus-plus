@@ -23,6 +23,7 @@ int run(const JsAppSpec& spec, int argc, char** argv) {
   config.string_bytes = spec.string_bytes;
   config.update_function = spec.update_function;
   config.bundle = spec.bundle;
+  config.services = spec.services;
   config.make_driver = [&spec, &config](const detail::DriverContext& context) {
     std::vector<std::pair<std::string, js::Value>> launch;
 

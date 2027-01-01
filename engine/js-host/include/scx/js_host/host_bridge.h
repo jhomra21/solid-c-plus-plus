@@ -10,6 +10,7 @@
 
 #include "scx/js/runtime.h"
 #include "scx/runtime/globals.h"
+#include "scx/services/provider.h"
 #include "scx/tree/document.h"
 #include "scx/tree/event_buffer.h"
 
@@ -31,6 +32,8 @@ struct BridgeHooks {
   std::function<void()> layout;
   /** Asks for a frame: the window's invalidate(), so JS changes get drawn. */
   std::function<void()> request_frame;
+  /** The app's services, which outlive the bridge. Null: every call is refused. */
+  services::Provider* services = nullptr;
 };
 
 /** The name of the global object the bridge installs. */
@@ -61,6 +64,12 @@ inline constexpr std::size_t kScratchBroken = 9;
  *   hitTest(x, y)    the id of the topmost node at the point, or 0
  *   onDispatch(fn)   keeps the event callback; the session calls it once per frame that has
  *                    records waiting, and it reads the `events` words itself
+ *   serviceCall(id, service, method, json)
+ *                    asks a service (scx/services/provider.h): 0, or a services::Refusal
+ *   serviceCancel(id)  JS no longer waits for that call
+ *   onAnswers(fn)    keeps the callback for answers; the session calls it at most once per turn,
+ *                    with four plain arguments for each: "answer" (or later "event"), the id, 1 or
+ *                    0 for a value or a failure, and the JSON
  *
  * measure and hitTest first apply the committed ops (hooks.apply) and lay out (hooks.layout), so
  * they see every write. flushChunk and discardChunks apply and never lay out, as on WebAssembly.
@@ -110,6 +119,13 @@ class HostBridge {
   bool has_dispatch() const { return dispatch_ != nullptr; }
   const Object& dispatch_callback() const { return dispatch_; }
 
+  /** Whether take_answers() has something to do. */
+  bool answers_ready() const { return services_ != nullptr && services_->ready(); }
+  /** What the services have for this script since the last call, in order. */
+  std::vector<services::Item> take_answers();
+  /** The callback JS gave onAnswers, or null: a script that calls no service gives none. */
+  const Object& answers_callback() const { return answers_; }
+
   /** The count JS left in scratch of records it dropped, which is set back to 0. */
   std::uint32_t take_events_dropped();
   /** Tells JS the engine refused a batch: scratch[kScratchBroken] becomes 1. */
@@ -145,6 +161,9 @@ class HostBridge {
   double measure_node(std::uint32_t id);
   double hit_at(double x, double y);
   Result<Value> on_dispatch(std::span<const Value> args);
+  Result<Value> service_call(std::span<const Value> args);
+  Result<Value> service_cancel(std::span<const Value> args);
+  Result<Value> on_answers(std::span<const Value> args);
   Result<Object> view_of(std::span<std::byte> memory, Object& cache);
   void detach_views();
 
@@ -163,6 +182,11 @@ class HostBridge {
   Object events_view_;
   const std::uint32_t* events_data_ = nullptr;
   Object dispatch_;
+  services::Provider* services_;
+  /** This script among all that the process runs: a reload makes another bridge. */
+  services::SessionId service_session_ = 0;
+  Object answers_;
+  bool broken_ = false;
   bool busy_ = false;
   /** Host functions hold a weak copy, so a call after the bridge is destroyed is an Error. */
   std::shared_ptr<HostBridge*> anchor_;

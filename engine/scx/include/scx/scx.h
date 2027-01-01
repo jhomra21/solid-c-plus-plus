@@ -17,6 +17,10 @@
 #include "scx/core/color.h"
 #include "scx/tree/builder.h"
 
+namespace scx::services {
+class Registry;
+}  // namespace scx::services
+
 namespace scx {
 
 /** A size in logical points. */
@@ -110,6 +114,9 @@ struct AppConfig {
   std::string update_function;
   /** The app script that sits next to the executable; --bundle overrides it. */
   std::filesystem::path bundle;
+  /** Adds a JS app's services (JsAppSpec::services). */
+  // PERF: std::function is fine here: one call per run.
+  std::function<void(services::Registry&)> services;
   // PERF: std::function is fine here: one call per run.
   std::function<std::expected<std::unique_ptr<Driver>, std::string>(const DriverContext&)>
       make_driver;

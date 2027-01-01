@@ -13,6 +13,10 @@
 #include "scx/tree/document.h"
 #include "scx/tree/pointer_router.h"
 
+namespace scx::services {
+class Provider;
+}  // namespace scx::services
+
 namespace scx::detail {
 
 struct Flags;
@@ -42,6 +46,8 @@ struct DriverContext {
   TraceWriter* trace = nullptr;
   const Flags* flags = nullptr;
   std::string scene;
+  /** What answers a JS app's service calls. Null: the app has no services. */
+  services::Provider* services = nullptr;
 };
 
 /**

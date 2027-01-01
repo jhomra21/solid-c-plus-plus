@@ -80,8 +80,9 @@ class JsDriver final : public Driver {
 
   Outcome settle() override {
     dispatch_pending();
+    app_->deliver_answers();
 
-    // As a window frame does (JsApp::frame): dispatched records and requestFrame() want a pump, and
+    // As a window turn does (JsApp::frame): dispatched records and requestFrame() want a pump, and
     // input that did neither enters JS zero times.
     if (app_->frame_wanted()) trace_batch(app_->pump());
 
@@ -266,6 +267,7 @@ std::expected<std::unique_ptr<Driver>, std::string> make_js_driver(
       .launch = std::move(launch),
       .name = config.name,
       .watchdog_ms = watchdog_limit(flags),
+      .services = context.services,
   };
 
   if (options.bundle.empty()) {

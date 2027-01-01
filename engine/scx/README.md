@@ -158,6 +158,10 @@ The script is run by one state machine, `scx::script::ScriptMachine` (`scx/scrip
 
 The native windowed runner has no `--script` (failure 21 refuses it): a window gets real clicks, so it has no script to share. The same `examples/hello/tap.json` runs through the headless runner and the browser page with no edits.
 
+### Service answers from a file (`--services FILE`)
+
+A headless run calls no C++ service (`engine/services`): each call fails with the code `unavailable`, or is answered by the file. It is an object of services, each an object of methods, each one answer or a list of them: `{"test": {"echo": [{"arguments": ["a"], "answer": 1}, {"error": {"code": "no-disk", "message": "..."}}]}}`. The first entry whose `arguments` equal the call's is used, and one without `arguments` fits every call; a call that none fits fails with `no_fixture`. The answer comes before the clock next moves (`--at`, a script's `wait`), never inside the call. A file that is missing or wrong exits 2.
+
 ### Failure list: `--drive` and the planted bugs (tear T1, D-63)
 
 Written before the code (D-18). Each is a case in `tools/e2e/drive.test.ts` (`[drive-...]`) or a step of `bun run test:tear:plant`.

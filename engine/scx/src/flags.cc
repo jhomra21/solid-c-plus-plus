@@ -295,6 +295,12 @@ Applied set_after_tree(Flags& flags, std::string_view value) {
   return {};
 }
 
+Applied set_services(Flags& flags, std::string_view value) {
+  flags.services = std::filesystem::path(value);
+
+  return {};
+}
+
 Applied set_bold_font(Flags& flags, std::string_view value) {
   flags.bold_font = std::filesystem::path(value);
 
@@ -475,6 +481,7 @@ constexpr auto kFlagTable = std::to_array<FlagDef>({
     {.name = "--cull", .takes_value = true, .windowed_only = false, .apply = set_cull},
     {.name = "--atlas-side", .takes_value = true, .windowed_only = false, .apply = set_atlas_side},
     {.name = "--bold-font", .takes_value = true, .windowed_only = false, .apply = set_bold_font},
+    {.name = "--services", .takes_value = true, .windowed_only = false, .apply = set_services},
     {.name = "--drive", .takes_value = false, .windowed_only = false, .apply = set_drive},
     {.name = "--dev", .takes_value = false, .windowed_only = false, .apply = set_dev},
     {.name = "--dev-parent", .takes_value = true, .windowed_only = true, .apply = set_dev_parent},
@@ -579,6 +586,7 @@ Applied check_js_only(const Flags& flags, const AppConfig& config) {
       {"--bench-updates", flags.bench_updates != 0},
       {"--update-after-ms", flags.update_after_ms != 0},
       {"--update-after-frames", flags.update_after_frames != 0},
+      {"--services", flags.services.has_value()},
       {"--dev", flags.dev},
       {"--dev-parent", flags.dev_parent.has_value()},
       {"--dev-snaps", flags.dev_snaps.has_value()},
@@ -637,6 +645,11 @@ Applied check_clock_and_scale(const Flags& flags) {
   if (flags.at && !flags.headless()) {
     return std::unexpected(
         "--at applies to --snap, --tree, --hit and --script only: a window uses the real clock");
+  }
+
+  if (flags.services && !flags.headless()) {
+    return std::unexpected(
+        "--services applies to headless runs only: a window calls the app's real services");
   }
 
   return {};

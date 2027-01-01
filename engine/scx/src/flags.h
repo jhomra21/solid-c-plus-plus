@@ -73,6 +73,8 @@ struct Flags {
   /** --after-snap, --after-tree: call the update after the first outputs and write these. */
   std::optional<std::filesystem::path> after_snap;
   std::optional<std::filesystem::path> after_tree;
+  /** --services FILE: the answers of the app's services in a headless run. */
+  std::optional<std::filesystem::path> services;
   /** --bench-updates N: headless, call the update N times, one per frame, and print the timings. */
   std::uint32_t bench_updates = 0;
   /** --update-after-ms, --update-after-frames: windowed, call the update once. Zero: never. */

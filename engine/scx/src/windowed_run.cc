@@ -20,6 +20,7 @@
 #include "scx/gpu/renderer.h"
 #include "scx/image/png.h"
 #include "scx/platform/run_loop.h"
+#include "scx/services/bridge.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/reason.h"
 #include "trace.h"
@@ -80,7 +81,8 @@ class WindowedApp final : public platform::FrameHandler {
   WindowedApp(const AppConfig& config, Flags flags, std::unique_ptr<gpu::Renderer> renderer,
               text::FontEngine font, std::unique_ptr<tree::Document> document,
               const DocumentSizes& sizes, const SystemClock* clock, MadeDriver made,
-              std::unique_ptr<TraceWriter> trace, std::unique_ptr<DevWatch> dev)
+              std::unique_ptr<TraceWriter> trace, std::unique_ptr<DevWatch> dev,
+              services::Bridge* services)
       : config_(config),
         flags_(std::move(flags)),
         renderer_(std::move(renderer)),
@@ -92,6 +94,7 @@ class WindowedApp final : public platform::FrameHandler {
         made_(std::move(made)),
         trace_(std::move(trace)),
         dev_(std::move(dev)),
+        services_(services),
         runtime_(made_.driver.get()),
         frames_(document_, &font_, renderer_.get()) {
     if (dev_) dev_next_ = Clock::now() + DevWatch::kPoll;
@@ -100,7 +103,16 @@ class WindowedApp final : public platform::FrameHandler {
     edit_ = BenchEdit(edit_mode(flags_), edit_count(flags_));
   }
 
-  /** Wires tree changes and requested frames to the window; the app is already mounted. */
+  WindowedApp(const WindowedApp&) = delete;
+  WindowedApp& operator=(const WindowedApp&) = delete;
+  WindowedApp(WindowedApp&&) = delete;
+  WindowedApp& operator=(WindowedApp&&) = delete;
+  /** A run that an exception ends has not closed the window, which goes right after this. */
+  ~WindowedApp() override {
+    if (services_ != nullptr) services_->shutdown();
+  }
+
+  /** Wires tree changes and service answers to the window; the app is already mounted. */
   void ready(platform::Window& window) {
     const platform::WindowMetrics metrics = window.metrics();
 
@@ -116,6 +128,9 @@ class WindowedApp final : public platform::FrameHandler {
     invalidate_ = invalidate;
     document_->set_change_listener(invalidate);
     runtime_->use_turns();
+
+    // Answers that came before there was a window are found by the first turn.
+    if (services_ != nullptr) services_->set_waker([&window] { window.wake(); });
 
     const Clock::time_point start = Clock::now();
 
@@ -144,7 +159,7 @@ class WindowedApp final : public platform::FrameHandler {
   void on_event(platform::Window& window, const platform::Event& event) override {
     switch (event.kind) {
       case platform::EventKind::kCloseRequested:
-        window.request_close();
+        close(window);
         break;
       case platform::EventKind::kResized:
         ++resizes_;
@@ -284,6 +299,8 @@ class WindowedApp final : public platform::FrameHandler {
 
     if (dev_) consider(dev_next_);
 
+    if (services_ != nullptr) consider(services_->next_due());
+
     if (const auto timer = runtime_->next_timer()) consider(clock_.at(*timer));
 
     return earliest;
@@ -311,15 +328,33 @@ class WindowedApp final : public platform::FrameHandler {
     exit_at_.reset();
     std::cout
         << std::format(
-               R"({{"type":"stats","frames":{},"appFrames":{},"resized":{},"exposed":{},"wakes":{},"timedWakes":{},"deadlines":{},"jsEntries":{}}})",
+               R"({{"type":"stats","frames":{},"appFrames":{},"resized":{},"exposed":{},"wakes":{},"timedWakes":{},"deadlines":{},"jsEntries":{}{}}})",
                frames_drawn_, app_frames_, resizes_, exposes_, wakes_, timed_wakes_, deadlines_,
-               config_.js ? runtime_->js_entries() : 0)
+               config_.js ? runtime_->js_entries() : 0, service_stats())
         << '\n'
         << std::flush;
-    window.request_close();
+    close(window);
   }
 
  private:
+  /**
+   * The one way this app closes its window. The services end first: a setting saved just before is
+   * written, and no other thread is waking the window while it goes.
+   */
+  void close(platform::Window& window) const {
+    if (services_ != nullptr) services_->shutdown();
+    window.request_close();
+  }
+
+  /** What the run did with services, for an app that has some. */
+  std::string service_stats() const {
+    if (services_ == nullptr) return {};
+    const services::BridgeStats stats = services_->stats();
+
+    return std::format(R"(,"services":{{"thread":{},"calls":{},"late":{}}})", stats.thread,
+                       stats.calls, stats.late);
+  }
+
   static std::uint64_t allocated(AllocationCounter counter) {
     return counter != nullptr ? counter() : 0;
   }
@@ -346,7 +381,7 @@ class WindowedApp final : public platform::FrameHandler {
    */
   bool check_dev(platform::Window& window) {
     if (dev_->parent_gone()) {
-      window.request_close();
+      close(window);
 
       return false;
     }
@@ -461,7 +496,7 @@ class WindowedApp final : public platform::FrameHandler {
       exit_code_ = kExitFailed;
     }
 
-    window.request_close();
+    close(window);
   }
 
   /** A run limited to N frames keeps asking for the next one, then closes. */
@@ -469,7 +504,7 @@ class WindowedApp final : public platform::FrameHandler {
     if (flags_.frames == 0) return;
 
     if (frames_drawn_ >= flags_.frames) {
-      window.request_close();
+      close(window);
     } else {
       window.invalidate();
     }
@@ -529,7 +564,7 @@ class WindowedApp final : public platform::FrameHandler {
     }
 
     write_perf(window);
-    window.request_close();
+    close(window);
   }
 
   void write_perf(platform::Window& window) {
@@ -567,7 +602,7 @@ class WindowedApp final : public platform::FrameHandler {
   void stop(platform::Window& window, const std::string& message) {
     std::cerr << config_.name << ": " << one_line(message) << '\n';
     exit_code_ = kExitFailed;
-    window.request_close();
+    close(window);
   }
 
   void log_frame(const platform::WindowMetrics& metrics) const {
@@ -596,6 +631,8 @@ class WindowedApp final : public platform::FrameHandler {
   MadeDriver made_;
   std::unique_ptr<TraceWriter> trace_;
   std::unique_ptr<DevWatch> dev_;
+  /** Null for an app without services. */
+  services::Bridge* services_;
   Driver* runtime_;
   FrameRenderer frames_;
   std::optional<Bench> bench_;
@@ -642,9 +679,8 @@ std::unique_ptr<DevWatch> make_dev_watch(const AppConfig& config, const Flags& f
   return std::make_unique<DevWatch>(flags.bundle.value_or(config.bundle), flags.dev_parent);
 }
 
-}  // namespace
-
-int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
+int run_window(const AppConfig& config, const Flags& flags, const RunPlan& plan,
+               services::Bridge* services) {
   // The GPU driver takes about 100 ms to load: start it before anything else, join it before
   // painting (D-42). Only --window-snap reads the window back, so only it asks for a surface that
   // can be copied from (D-54: Metal keeps a framebufferOnly drawable otherwise).
@@ -680,6 +716,7 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
                                       .trace = trace.get(),
                                       .flags = &flags,
                                       .scene = plan.scene,
+                                      .services = services,
                                   });
 
   if (!made) return fail(config, one_line(made.error()), kExitFailed);
@@ -714,7 +751,7 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
             << adapter.backend << ")\n";
 
   WindowedApp app(config, flags, std::move(*renderer), std::move(*font), std::move(document), sizes,
-                  &clock, std::move(*made), std::move(trace), std::move(dev));
+                  &clock, std::move(*made), std::move(trace), std::move(dev), services);
 
   app.ready(**window);
 
@@ -727,6 +764,23 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
   platform::run(**window, app);
 
   return app.exit_code();
+}
+
+}  // namespace
+
+int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& plan) {
+  if (!config.services) return run_window(config, flags, plan, nullptr);
+  services::Registry registry;
+
+  config.services(registry);
+  // Around everything else of the run, and ended last: a call that never returns ends the process
+  // here, when the app's own output is complete.
+  services::Bridge services(std::move(registry));
+  const int code = run_window(config, flags, plan, &services);
+
+  services.shutdown();
+
+  return services.finish(code);
 }
 
 }  // namespace scx::detail

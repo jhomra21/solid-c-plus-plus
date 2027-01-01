@@ -1,5 +1,6 @@
 import type { Host, HostBuffers } from "../../../packages/solid/src/host.ts";
 
+import { UNSUPPORTED } from "../../../packages/solid/src/service.ts";
 import { APPLY, STAT } from "./scx-module.ts";
 import type { ScxModule } from "./scx-module.ts";
 
@@ -103,6 +104,10 @@ export class WasmEngine {
       onDispatch: (callback) => {
         this.dispatchCallback = callback;
       },
+      // The services are C++ on the desktop: in a browser every call fails at once, and no answer ever comes.
+      serviceCall: () => UNSUPPORTED,
+      serviceCancel: () => undefined,
+      onAnswers: () => undefined,
     };
   }
 

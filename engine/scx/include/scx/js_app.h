@@ -18,6 +18,8 @@
 #include "scx/js/runtime.h"
 #include "scx/js_host/session.h"
 #include "scx/scx.h"
+#include "scx/services/provider.h"
+#include "scx/services/service.h"
 #include "scx/tree/document.h"
 
 namespace scx {
@@ -56,6 +58,12 @@ struct JsAppSpec {
    * Empty: the app has none, and those flags are refused.
    */
   std::string update_function;
+  /**
+   * Adds the app's C++ services (scx/services/service.h), which its JS calls with service() of
+   * @scx/solid. Called once at the start of a windowed run; a headless run takes its answers from
+   * --services. Null: the app has none, and pays nothing for them.
+   */
+  std::function<void(services::Registry&)> services;
 };
 
 /** Runs a JS app the way its flags say (engine/scx/README.md). Returns the process exit code. */
@@ -86,6 +94,8 @@ struct JsAppOptions {
    * ended with an error. Zero: no watchdog. V8 only.
    */
   std::size_t watchdog_ms = 0;
+  /** What answers the script's service calls; it must outlive the app. Null: every call fails. */
+  services::Provider* services = nullptr;
 };
 
 /**
@@ -156,7 +166,11 @@ class JsApp {
   /** Applies what JS committed and lays out, so what comes next sees the writes of JS. */
   void sync();
 
-  /** A turn after its events: runs the timers due now, then pump() when anything wants it. */
+  /** Gives JS the answers of its service calls that wait (Session::deliver_answers). */
+  void deliver_answers() { session_->deliver_answers(); }
+
+  /** A turn after its events: gives JS the service answers that wait, runs the timers due now, then
+   * pump() when anything wants it. */
   void frame(Millis now);
   /** Whether a turn at `now` would enter JS: dispatch_events() or frame() has something to do. */
   bool turn_due(Millis now) const { return session_->turn_due(now); }

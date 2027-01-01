@@ -31,6 +31,10 @@ export { hitTest } from "./hit-test.ts";
 
 export { pressCount } from "./events.ts";
 
+export { ServiceError, service } from "./service.ts";
+
+export type { JsonValue, ServiceCall } from "./service.ts";
+
 export type { PressHandler } from "./events.ts";
 
 export type { Host, HostBuffers } from "./host.ts";
