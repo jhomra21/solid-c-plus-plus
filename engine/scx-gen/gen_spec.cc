@@ -3,15 +3,13 @@
 #include <cmath>
 #include <format>
 
-#include "../scx/src/json.h"
+#include "scx/core/json.h"
 #include "scx/core/nth.h"
 #include "scx/tree/schema_info.h"
 
 namespace scx::gen {
 
 namespace {
-
-namespace json = scx::detail::json;
 
 using Result = std::expected<void, std::string>;
 

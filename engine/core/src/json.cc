@@ -1,12 +1,15 @@
-#include "json.h"
+#include "scx/core/json.h"
 
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <optional>
 
 #include "scx/core/nth.h"
+#include "scx/core/utf8.h"
 
-namespace scx::detail::json {
+namespace scx::json {
 
 namespace {
 
@@ -343,7 +346,130 @@ class Parser {
   std::size_t at_ = 0;
 };
 
+class Printer {
+ public:
+  explicit Printer(std::size_t limit) : limit_(limit) {}
+
+  std::expected<std::string, PrintProblem> run(const Value& value) {
+    if (print_value(value, 0)) return std::move(out_);
+
+    return std::unexpected(problem_);
+  }
+
+ private:
+  /** Every print function returns false once there is a problem, and nothing is printed after it.
+   */
+  bool fail(PrintProblem problem) {
+    problem_ = problem;
+
+    return false;
+  }
+
+  bool put(std::string_view text) {
+    if (text.size() > limit_ - out_.size()) return fail(PrintProblem::kTooLong);
+    out_ += text;
+
+    return true;
+  }
+
+  bool print_value(const Value& value, int depth) {
+    if (depth > kMaxDepth) return fail(PrintProblem::kTooDeep);
+
+    if (const auto* flag = std::get_if<bool>(&value.data)) return put(*flag ? "true" : "false");
+
+    if (const auto* number = std::get_if<double>(&value.data)) return print_number(*number);
+
+    if (const auto* text = std::get_if<std::string>(&value.data)) return print_string(*text);
+
+    if (const auto* items = std::get_if<Array>(&value.data)) return print_array(*items, depth);
+
+    if (const auto* members = std::get_if<Object>(&value.data))
+      return print_object(*members, depth);
+
+    return put("null");
+  }
+
+  bool print_number(double number) {
+    if (!std::isfinite(number)) return fail(PrintProblem::kBadNumber);
+    // The longest shortest form of a double has 24 characters.
+    std::array<char, 32> digits{};
+    const auto written = std::to_chars(digits.data(), digits.data() + digits.size(), number);
+
+    return put({digits.data(), written.ptr});
+  }
+
+  bool print_string(std::string_view text) {
+    // Before it is looked at: a string over the limit is not worth a pass.
+    if (text.size() > limit_) return fail(PrintProblem::kTooLong);
+
+    if (!is_valid_utf8(text)) return fail(PrintProblem::kBadText);
+
+    return put("\"") && put_escaped(text) && put("\"");
+  }
+
+  static bool needs_escape(char letter) {
+    return letter == '"' || letter == '\\' || static_cast<unsigned char>(letter) < 0x20;
+  }
+
+  bool put_escaped(std::string_view text) {
+    std::size_t plain = 0;
+
+    for (std::size_t at = 0; at < text.size(); ++at) {
+      const char letter = nth(text, at);
+
+      if (!needs_escape(letter)) continue;
+
+      if (!put(text.substr(plain, at - plain)) || !put_escape(letter)) return false;
+      plain = at + 1;
+    }
+
+    return put(text.substr(plain));
+  }
+
+  bool put_escape(char letter) {
+    if (letter == '"') return put(R"(\")");
+
+    if (letter == '\\') return put(R"(\\)");
+
+    return put(std::format("\\u{:04x}", static_cast<unsigned char>(letter)));
+  }
+
+  bool print_array(const Array& items, int depth) {
+    std::string_view before = "[";
+
+    for (const Value& item : items) {
+      if (!put(before) || !print_value(item, depth + 1)) return false;
+      before = ",";
+    }
+
+    return put(items.empty() ? "[]" : "]");
+  }
+
+  bool print_object(const Object& members, int depth) {
+    std::string_view before = "{";
+
+    for (const Member& member : members) {
+      if (!put(before) || !print_string(member.key) || !put(":") ||
+          !print_value(member.value, depth + 1)) {
+        return false;
+      }
+
+      before = ",";
+    }
+
+    return put(members.empty() ? "{}" : "}");
+  }
+
+  std::size_t limit_;
+  std::string out_;
+  PrintProblem problem_ = PrintProblem::kTooLong;
+};
+
 }  // namespace
+
+std::expected<std::string, PrintProblem> print(const Value& value, std::size_t limit) {
+  return Printer(limit).run(value);
+}
 
 std::expected<Value, ParseError> parse(std::string_view text) { return Parser(text).run(); }
 
@@ -359,4 +485,4 @@ const Value* member(const Value& object, std::string_view key) {
   return nullptr;
 }
 
-}  // namespace scx::detail::json
+}  // namespace scx::json

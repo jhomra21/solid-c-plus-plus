@@ -91,6 +91,11 @@ inline constexpr std::string_view kPaintClipRadiusOfAbove = "paint-clip-radius-o
 inline constexpr std::string_view kShaderFindMissing = "shader-find-missing";
 inline constexpr std::string_view kShaderFindTwice = "shader-find-twice";
 
+// The service bridge (tools/e2e/services.test.ts): the first and last answer of a turn change
+// places, and a service thread that cannot start, which no test can bring about from outside.
+inline constexpr std::string_view kServiceSwapsIds = "service-swaps-ids";
+inline constexpr std::string_view kServiceNoThread = "service-no-thread";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

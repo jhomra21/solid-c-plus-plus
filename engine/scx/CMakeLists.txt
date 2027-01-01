@@ -12,7 +12,7 @@ scx_target_defaults(scx-frame)
 
 # The script machine: the one interpreter of --script steps. The native runner and the WebAssembly module both loop it, so it
 # links against the tree only (no window, no JS engine).
-add_library(scx-script STATIC src/json.cc src/script_parse.cc src/script_machine.cc)
+add_library(scx-script STATIC src/script_parse.cc src/script_machine.cc)
 add_library(scx::script ALIAS scx-script)
 target_include_directories(scx-script PUBLIC include)
 target_link_libraries(scx-script PUBLIC scx::core scx::tree)
@@ -26,7 +26,7 @@ add_library(scx-runner STATIC src/run.cc src/flags.cc src/headless_run.cc src/wi
   src/js_app.cc src/js_driver.cc src/js_run.cc src/dev_watch.cc src/dev_reload.cc src/reload_handoff.cc)
 add_library(scx::runner ALIAS scx-runner)
 target_link_libraries(scx-runner PUBLIC scx::script scx::frame scx::core scx::platform scx::native_platform
-  scx::gpu scx::text scx::image scx::tree scx::js scx::js_host scx::js_backend scx::runtime)
+  scx::gpu scx::text scx::image scx::tree scx::js scx::js_host scx::js_backend scx::runtime scx::services)
 target_compile_definitions(scx-runner PRIVATE SCX_FONT_DIR="${CMAKE_SOURCE_DIR}/assets/fonts")
 if(MSVC)
   # getenv is fine here: SCX_WATCHDOG_MS is read once per run, on the main thread.

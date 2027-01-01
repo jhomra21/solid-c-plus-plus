@@ -91,6 +91,8 @@ std::expected<void, std::string> check_environment() {
       kPaintClipRadiusOfAbove,
       kShaderFindMissing,
       kShaderFindTwice,
+      kServiceSwapsIds,
+      kServiceNoThread,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

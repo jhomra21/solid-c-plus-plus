@@ -30,6 +30,13 @@ export const CONCURRENCY_ALLOW_LIST: readonly Allowed[] = [
   { file: "engine/js-jsc/src/jsc_runtime_mac.cc", decision: "D-44: JavaScriptCore host registry and counters" },
   { file: "engine/js-jsc/src/memory_watchdog_mac.h", decision: "D-44: the memory watchdog thread" },
   { file: "engine/js-jsc/src/memory_watchdog_mac.cc", decision: "D-44: the memory watchdog thread" },
+  { file: "engine/services/include/scx/services/bridge.h", decision: "D-74: the one service thread of an app" },
+  { file: "engine/services/src/bridge.cc", decision: "D-74: the one service thread of an app" },
+  { file: "engine/services/include/scx/services/outbox.h", decision: "D-74: the mutex of the answers the service thread puts in" },
+  { file: "engine/services/src/outbox.cc", decision: "D-74: the mutex of the answers the service thread puts in" },
+  { file: "engine/services/src/call_queue.h", decision: "D-74: the mutex of the calls the service thread takes, and the wait for a cancel" },
+  { file: "engine/services/src/call_queue.cc", decision: "D-74: the mutex of the calls the service thread takes, and the wait for a cancel" },
+  { file: "engine/services/lab/test_services.cc", decision: "D-74: lets a test put the steps of two threads in order (debug and sanitizer builds only)" },
   { file: "engine/services/race-lab/main.cc", decision: "D-74: a race on purpose, to see that the thread sanitizer reports one (debug and sanitizer builds only)" },
 ];
 

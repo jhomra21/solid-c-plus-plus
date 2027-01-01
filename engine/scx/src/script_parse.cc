@@ -2,13 +2,11 @@
 #include <format>
 #include <set>
 
-#include "json.h"
+#include "scx/core/json.h"
 #include "scx/script_machine.h"
 #include "scx/tree/schema_info.h"
 
 namespace scx::script {
-
-namespace json = ::scx::detail::json;
 
 namespace {
 
