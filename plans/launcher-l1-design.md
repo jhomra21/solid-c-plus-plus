@@ -1,6 +1,6 @@
 # Scx-launch, step L1: design
 
-Status: the owner answered section 9 on 2026-12-31 (D-74). Fable reviews sections 4 and 7 before the service bridge is built. Written by the parent agent.
+Status: ready to build. The owner answered section 9 on 2026-12-31 (D-74). Written by the parent agent; Fable reviewed sections 4 and 7 the same day, and section 11 lists what changed.
 Plan: `plans/launcher.md` (D-71). Engine parts: `plans/phase-3-design.md` section 4.9 (D-73).
 References read: Switchblade (`anomalyco/switchblade`, 6aa7c66, MIT) and Rune (`anomalyco/rune`, fe9b5cfd).
 
@@ -66,51 +66,94 @@ D-17 says that desktop features are typed C++ services. None exists yet, and the
 ```cpp
 // engine/services/include/scx/services/service.h
 namespace scx::services {
-/** What crosses the bridge: null, bool, number, string, bytes, array, object. */
-class Value;
-
+/** A JSON value: null, bool, number, string, array, object. */
+using Value = json::Value;                                   // moved from engine/scx/src/json.h
 struct Failure { std::string code; std::string message; };   // code: a stable name for the app
 using Reply = std::expected<Value, Failure>;
 
-/** Runs on the service thread. It may block. It must not touch the tree, JS or the window. */
+/** Where a service's methods run. App code does not see it, so more can be added later. */
+enum class Lane : std::uint8_t { kFrame, kWorker };
+
+/** On kWorker it may block, and it must not touch the tree, JS or the window. */
 using Method = std::function<Reply(std::span<const Value> args, const CancelToken&)>;
 
 class Registry {
  public:
-  void add(std::string_view service, std::string_view method, Method);
+  void add_service(std::string_view service, Lane);
+  void add(std::string_view service, std::string_view method, Method, std::chrono::seconds deadline = 10s);
+};
+
+/** The only way anything reaches JS from another thread. One mutex. */
+class Outbox {
+ public:
+  void answer(SessionId, CallId, Reply);   // a second answer to one call is dropped and counted
+  std::vector<Item> take();                // frame thread. Item is an answer or, later, an event
+  void close();                            // after it returns, the waker is never called again
 };
 }
 ```
 
 ```ts
 // @scx/solid
-export function service<T>(name: string): T;   // every method returns a promise
+export type ServiceCall<T> = Promise<T> & { cancel(): void };
+export class ServiceError extends Error { readonly code: string }
+export function service<T>(name: string, methods: readonly (keyof T & string)[]): T;
+
+// packages/solid/src/host.ts, added to Host
+serviceCall(id: number, service: string, method: string, argsJson: string): number;   // 0, or why it was refused
+onAnswers(callback: (answers: readonly (readonly [id: number, ok: 0 | 1, json: string])[]) => void): void;
 ```
 
-- A call never blocks the frame. JS gets a promise at once. The work runs on the service thread. The answer is put in a queue and the window is woken (`Window::wake()` may be called from any thread on both platforms: `win32_window.cc`, `cocoa_window.mm`).
-- **Frame order:** input, the event buffer, **service answers**, timers, Solid's flush, microtasks, apply. All waiting answers go to JS in one call, so many answers cost one entry. A frame without answers enters JS no more often than today.
-- **Order:** answers arrive in the order of the calls, because there is one thread and one queue.
-- **Types:** the app writes a TypeScript type for each service, and each method checks its arguments in C++. L1 has two services, so no generator yet. The generator is worth it when the DAW brings more, and it needs its own design.
-- **Limits:** at most 1,024 waiting calls and 16 MiB for one answer. Above that the promise fails with a named code.
+The array in `onAnswers` stands for whatever the JS runtime can build: it has no arrays today (`runtime.h`), so the first version may call the function with three plain arguments per answer, inside one entry.
+
+- **A call never blocks the frame.** JS gets a promise at once.
+- **Turn, not frame.** Answers are delivered in the turn of the window loop that finds them, whether or not a frame is drawn and whether or not the window is visible. Order of a turn: input, the event buffer, **service answers**, timers, Solid's flush, microtasks, apply. A frame follows only when the tree changed. This needs a small change in `run_loop.cc`: today JS runs only inside `on_frame`, and a hidden window draws no frame, so answers would wait for the next shortcut.
+- **Waking.** The worker puts the answer in the outbox, then wakes the loop. The loop looks in the outbox before and after every wait, so a wake that a system dialog swallowed costs nothing. `Window::wake()` is protected today and becomes public. On Windows, `wait_events` also gets the guard that macOS has (`if (!pending_.empty()) return poll_events();`), which closes the open item in `plans/handoff.md`.
+- **Order.** Calls to one service run one at a time, in call order, and their answers reach JS in that order. Nothing is promised between two services. This stays true if a service gets its own thread one day.
+- **Text on the wire.** Arguments and answers cross as JSON text. The worker parses and prints; JS uses `JSON.parse`. Our JS runtime has no arrays and no way to list an object's keys, so a structured `Value` would need new code in both JS backends for no gain in L1.
+- **An explicit list of methods.** `service()` does not return a proxy that answers every name. Such an object would have a `then`, so `await`ing it would call a service method named "then".
+- **Cancelling.** A call that has not started is removed. A running one sees its token. Either way the promise fails with `cancelled`. In Solid: `onCleanup(() => call.cancel())` inside the memo that made the call.
+- **Deadline.** Each method has one, 10 seconds unless it says otherwise. When it passes, the promise fails with `timeout`, and further calls to that lane fail at once with `busy` until the worker is free. So a hung call gives a message, not silence. Opening an app gets 60 seconds, because Windows may be waiting for the user to allow it.
+- **Every promise settles exactly once**, unless its script is gone.
+- **Types.** The app writes a TypeScript type for each service, and each method checks its arguments in C++. What a method returns is not checked in JS. L1 has two services, so no generator yet; it is worth it when the DAW brings more, and needs its own design.
+- **Limits.** 1,024 waiting calls, 1 MiB for the arguments of a call and for an answer, 16 MiB for all waiting answers. The size is checked before anything is copied.
+
+**Later, without replacing this:**
+
+- *Events from a service* (a shortcut fired, a device was unplugged). M11 needs the first one. The outbox item and the JS side are tagged `answer` or `event` from the first version, and `on(name, handler)` is reserved.
+- *Large binary data.* A buffer that moves into an `ArrayBuffer` without a copy. What is drawn never crosses: waveform data goes from a service to a buffer in the engine, and JS holds a handle.
+- *More threads.* A new lane, with its own owner decision (D-74).
+- *The browser.* `service()` asks for a provider written in JS first, so storage can come to the web with no change in app code. In L1 every call there fails with `unsupported`.
 
 ### 4.2 The thread
 
-D-58 H asks for a decision before any new thread. Listing the apps takes 316 ms on the owner's PC (187 entries, through the shell's AppsFolder, one run). On the frame thread that would freeze the window for dozens of frames.
+D-58 H asks for a decision before any new thread; D-74 is that decision. Listing the apps takes 316 ms on the owner's PC (187 entries, through the shell's AppsFolder, one run). On the frame thread that would freeze the window for dozens of frames.
 
-- One thread per app, started on the first call, asleep when there is nothing to do.
-- Two queues (calls and answers), each with one mutex. Nothing lock-free.
-- Only `Value`s cross, moved and never shared. The thread has no pointer to the tree, the runtime or the window except `wake()`.
-- Windows: the thread joins a single-threaded COM apartment, which the shell needs.
-- **Open point for the review:** with one thread, `open` waits for a running `list`, and a call that hangs blocks every later one. Rune avoids this with more than one thread. The owner approved one thread; if the review finds that one is not enough, the owner decides again. are dropped and the running one is asked to stop. If it does not end in 1 second the process ends without it, so a hung shell extension cannot keep the app alive.
+- One thread per app, started on the first call, asleep when there is nothing to do. If it cannot be started, every call fails with `unavailable`.
+- Two queues (calls and answers), each with one mutex. Nothing lock-free. Both are owned jointly with the worker, so a worker that outlives the app's shutdown never touches freed memory.
+- The thread has no pointer to the tree, the runtime or the window. It wakes the window only through the outbox.
+- Code that crosses threads is the same on both platforms, so the thread sanitizer on macOS covers it. Today `Win32Window::wake()` reads `hwnd_` while `request_close()` may be writing it; `Outbox::close()` runs before the window closes, under the mutex that a wake also takes.
+- Windows: the thread joins a single-threaded COM apartment, which the shell needs. It therefore waits with `MsgWaitForMultipleObjectsEx` and handles messages. macOS: each call gets an autorelease pool.
+- A C++ exception in a method becomes the code `internal`. The thread goes on.
 
-### 4.3 Reload, scripts and tests
+**Is one thread enough?** Yes for L1, with two rules in the app, because `open` must not wait for a running `list`: the list is not read while the launcher is in use (5.1), and opening an app first cancels a `list` that runs. `list` looks at its token between two entries. Rune has more threads for the general case; the DAW will show whether we need them.
 
-- After a reload (`scx dev`) answers for the old script are dropped. Each call carries the number of the script that made it.
-- Headless and in tests, services come from a fixture file (`--services apps.json`), answer on the next frame, and use no thread. So a script gives the same picture every time, and no test lists or opens real apps.
-- The browser has no services in L1: each call fails with `unsupported`.
+**Shutdown.**
+
+1. The bridge takes no new calls (`closing`).
+2. Calls that are queued still run, for at most 1 second together, so a setting saved just before "Quit" reaches the disk.
+3. `Outbox::close()`, then the window closes.
+4. If the worker has not ended, the process flushes its own output and ends at once: `TerminateProcess` on itself on Windows, `_exit` on macOS. Microsoft's page for `ExitProcess` names this case: "if you do not know the state of all threads in your process, it is better to call TerminateProcess". A normal return from `main` could hang on a lock that the stuck thread holds.
+
+### 4.3 Reload, a broken app, scripts and tests
+
+- **Reload.** Each JS session has an id that is never used again, and a call carries it. An answer is delivered only to the session it belongs to, while that session is the live one. When a session is destroyed, its calls that have not started are removed. A failed reload destroys only the new session, so the calls of the old script, which goes on running, still settle. The table of promises lives in JS and dies with its session.
+- **Broken app** (the decoder refused a batch, D-61 Q5): answers are dropped without entering JS, and `serviceCall` refuses.
+- **An uncaught failure** is an unhandled rejection, which the engine reports and counts as an error. The launcher catches every service failure and shows it.
+- **Scripts.** Headless, services come from a fixture file (`--services apps.json`), answer in the next turn and use no thread. So a script gives the same picture every time, and no test lists or opens real apps.
+- **Tests of the bridge itself** cannot use fixtures, because those have no thread. They run a windowed test host with a real worker and the service `test` (`sleep(ms)`, `hang()`, `throws()`, `echo(value)`), which exists in debug and asan builds only, like the planted bugs.
 
 Rune needs no bridge, because its app code is Rust. It does run slow work off the interface thread (`crates/rune-core/src/task.rs`): `task::spawn` uses a shared group of threads that keeps up to two ready, starts another when none is free, and ends them when they are idle; `task::serve` gives a long-lived service a thread of its own, which takes its messages in order. Switchblade puts an interface per area in front of its native code, with a live and a demo version (`src/host/apps_service.blood`). The fixture follows that.
-
 ## 5. The two services
 
 ### 5.1 `apps`
@@ -122,7 +165,7 @@ type Apps = { list(): Promise<App[]>; open(id: string): Promise<void> };
 
 **Windows, listing.** The shell's AppsFolder (`FOLDERID_AppsFolder`), which holds what the Start menu shows, desktop and Store apps alike. On the owner's PC: 187 entries, 44 of them packaged apps and 6 web links. Web links are left out. Switchblade also reads the Start menu's shortcut files, which gives it the target path and extra names; L1 does not need those.
 
-**Windows, opening.** `ShellExecuteExW` on `shell:AppsFolder\<id>`. The id must come from the last list; any other id is refused, so the bridge cannot be used to start an arbitrary command.
+**Windows, opening.** `ShellExecuteExW` on `shell:AppsFolder\<id>`. The id must come from the last list that C++ made itself, never from the stored one, which JS writes. Any other id is refused with `not_found`, so the bridge cannot be used to start an arbitrary command. An id from the stored list that is used before the first `list` has answered waits for that answer. Web links are left out in C++, or their ids could be opened.
 
 **macOS, listing.** Folders, as Switchblade does: `/Applications` to depth 3, `/System/Applications` and its `Utilities` to depth 2, `~/Applications`, and Finder. The name is the localized display name; the name in `Info.plist` and the file name are alternates.
 
@@ -130,12 +173,12 @@ type Apps = { list(): Promise<App[]>; open(id: string): Promise<void> };
 
 **Coming to the front.** Microsoft's page for `SetForegroundWindow` allows it to a process that "was started by the foreground process". So the app is opened first and the launcher hides after that. An app that already runs is the harder case, because it was not started by us. Experiment E5 covers both.
 
-**When the list is read.** At the start, and again when the window is shown and the list is older than 60 seconds. The old list is used until the new one is there. The list is also stored, so the first use after a start does not wait. No file watcher: it would be a second thread, and this costs nothing while hidden.
+**When the list is read.** At the start; again after the window hides, when the list is older than 60 seconds; and when a typed text finds no app, at most once in 10 seconds, so that an app installed a moment ago is found. Not when the window is shown: with one thread, Return would then wait for the list, and that is how a launcher is used. The old list is used until the new one is there. The list is also stored, so the first use after a start does not wait. No file watcher: it would be a second thread, and this costs nothing while hidden.
 
 ### 5.2 `storage`
 
 ```ts
-type Storage = { read(name: string): Promise<string | undefined>; write(name: string, text: string): Promise<void> };
+type Storage = { read(name: string): Promise<string | null>; write(name: string, text: string): Promise<void> };
 ```
 
 - Names are fixed in C++ (`settings`, `usage`, `apps`), so a name can never leave the folder. At most 1 MiB each.
@@ -183,31 +226,37 @@ An answer row appears only when the whole text is a question and has an answer. 
 
 Each row becomes a check before the code it concerns (D-18). Scripts use fixture services; rows marked R run on a real desktop on both machines.
 
-**Service bridge**
+**Service bridge** (on the windowed test host of 4.3; most of it needs no real desktop)
 
 | # | Failure | Check |
 | --- | --- | --- |
-| 1 | A slow call freezes the window. | `[service-does-not-block]`: a method that sleeps 500 ms; typing still draws the next frame. |
-| 2 | An answer arrives while the window sleeps and is seen only at the next key. | `[service-wakes]` |
-| 3 | Answers come back in the wrong order or to the wrong promise. | `[service-order]`: 1,000 calls, mixed methods. |
-| 4 | An answer reaches the script of before a reload. | `[service-reload]` |
+| 1 | A slow call freezes the window. | `[service-does-not-block]`: `sleep(500)`; an input during it still draws the next frame. |
+| 2 | An answer is seen only at the next key. | `[service-wakes]`: it arrives while the window sleeps, while it is hidden, during a frame, and before the window exists. |
+| 3 | An answer goes to the wrong promise, or the calls of one service run out of order. | `[service-order]`: 1,000 calls to two services. A planted bug that swaps two ids fails it. |
+| 4 | An answer reaches the wrong script after a reload. | `[service-reload]`: a good reload; and a failed one, after which the old script's calls still settle and the dead script's do not. |
 | 5 | The process does not end because a call hangs. | `[service-hung-exit]`: gone within 2 seconds. |
-| 6 | A method throws, or returns a wrong or huge value. | `[service-bad-answer]`: a failed promise with a code, and the app lives on. |
-| 7 | JS floods the queue. | `[service-flood]` |
-| 8 | Two threads touch the same data. | The service tests under a thread sanitizer on macOS (E7 checks that it works with our build). |
-| 9 | An idle app with services enters JS or uses the CPU. | `[idle-no-js]`, extended |
-
+| 5b | A setting saved just before "Quit" is lost. | `[service-exit-writes]`: a write queued behind a slow call is on the disk, and the exit code is 0. |
+| 6 | A method throws or its answer is too large. | `[service-bad-answer]`: a failed promise with a code; the next call works; the error count stays 0 when the app catches it. |
+| 7 | JS floods the queue. | `[service-flood]`: too many calls, arguments too large, too many waiting answers. |
+| 8 | Two threads touch the same data. | The rows above under a thread sanitizer on macOS (E7 checks that it works with our build). |
+| 9 | An idle app with services enters JS or uses the CPU. | `[idle-no-js]`, extended; also hidden, after a call that ended while it was hidden. |
+| 9b | A promise settles twice or never. | tear model `service-settles-once`: random calls, cancels, reloads and shutdowns. |
+| 9c | A hung call gives silence. | `[service-timeout]`, and `[service-busy]` for the calls after it. |
+| 9d | An unknown service or method, or a thread that cannot start, hangs the app. | `[service-unknown]`, `[service-unavailable]`: a code each. |
+| 9e | `await`ing the service object calls a method. | `[service-then]` |
+| 9f | Answers enter JS after the engine refused a batch. | `[service-broken]` |
 **Apps and storage**
 
 | # | Failure | Check |
 | --- | --- | --- |
 | 10 | An installed app is missing, or listed twice. | R `[apps-complete]`: against `Get-StartApps` on Windows and a list of the folders on macOS. |
 | 11 | The opened app stays behind other windows. | R, E5 |
-| 12 | The app was removed since the list was read. | `[open-gone]`: a message in the bottom line; the list is read again. |
-| 13 | An id that is not in the list starts something. | `[open-unknown-id]`: refused. |
+| 12 | The app was removed since the list was read. | `[open-gone]`: the code `not_found`, a message in the bottom line; the list is read again. |
+| 13 | An id that is not in the list starts something. | `[open-unknown-id]`: refused; and an id from the stored list, used before the first `list` answers, opens after it. |
 | 14 | A crash or a full disk while saving loses the settings. | `[storage-atomic]`: killed during 200 writes; the file is always the old or the new one. |
 | 15 | A broken file stops the start. | `[storage-broken]` |
-| 16 | A second copy starts and both answer the shortcut. | `[one-copy]`: the second one shows the first one's window and ends. |
+| 16 | A second copy starts and both answer the shortcut. | `[one-copy]`: the second one shows the first one's window and ends. The engine does it, like `kToggleWindow`, without the bridge. |
+| 16b | Return waits for the app list. | `[open-before-list]`: `open` during a slow `list` cancels it and runs within 50 ms. |
 
 **Window and keys**
 
@@ -242,8 +291,8 @@ Row 21 follows from 4.5 of the phase 3 design: the letters are in the field befo
 | Step | Needs | Content |
 | --- | --- | --- |
 | L1a | nothing | `core/`: matching, learning, answers, the zone table. Rows 24 to 32. |
-| L1b | the owner's answer to Q1 | The service bridge in the engine. Rows 1 to 9. |
-| L1c | L1b | The two services on both platforms. Rows 10 and 12 to 15, E5. |
+| L1b | M0 merged (both change `packages/solid`) | The service bridge in the engine, and the loop change. Rows 1 to 9f. |
+| L1c | L1b | The two services on both platforms. Rows 10, 12 to 15 and 16b, E5. |
 | L1d | M8, M11, L1a, L1c | The UI and the executable. All other rows. |
 | L1e | L1d | Measurements, a day of use on each machine, a short report. |
 
@@ -280,3 +329,20 @@ Limits. The plan says they are set after measuring, so these are goals until L1e
 3. That the thread sanitizer works with our toolchain on macOS (E7).
 4. The comment about the crash on Windows 11 26H2 is one person's report.
 5. 316 ms for the app list is one run on one PC, through PowerShell. The C++ version is measured in L1c.
+7. That `ShellExecuteExW` blocks while Windows asks the user for permission (from memory; L1c checks it).
+8. That Solid ignores the rejection of a call whose memo run was replaced (L1b checks it; if it does not, the wrapper swallows `cancelled`).
+
+## 11. Changes after Fable's review (2026-12-31)
+
+Checked against the code before they were taken over:
+
+1. Answers belong to a turn of the loop, not to a frame. Before, they were stuck while the launcher was hidden.
+2. The list is no longer read when the window is shown, and `open` cancels a running `list`. Before, opening an app would often have waited for the list.
+3. The order is promised inside one service only.
+4. Queued writes still run when the app quits; a stuck thread cannot block the exit; calls have a deadline.
+5. Calls belong to a session, so a failed reload does not lose the running script's answers.
+6. JSON text crosses the bridge, and `service()` takes a list of methods.
+7. Cancelling is defined, and events have a reserved place.
+8. Eight rows for failures that were missing, and a test host with a real thread.
+
+Not taken over: leaving a stuck process with `ExitProcess`. Microsoft's page recommends `TerminateProcess` for that case. Added here: the list is also read when a text finds nothing, because otherwise a newly installed app would be missing on the first try.
