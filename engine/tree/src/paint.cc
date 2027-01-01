@@ -693,7 +693,7 @@ class Painter {
   }
 
   /** The gradient direction for an angle in degrees (0 up, 90 right, 180 down), as a unit vector,
-   * mirrored with the box. */
+   * mirrored and turned with the box. */
   static gpu::Float4 gradient_of(const Node& node, const View& view) {
     constexpr float kExact = 1.0E-7F;
 
@@ -708,8 +708,21 @@ class Painter {
 
     const float from = std::clamp(node.props.f32(PropId::kGradientFromStop), 0.0F, 1.0F);
     const float to = std::clamp(node.props.f32(PropId::kGradientToStop), from, 1.0F);
-    const float x = clean(std::sin(angle));
-    const float y = clean(-std::cos(angle));
+    double across = std::sin(angle);
+    double down = -std::cos(angle);
+    const double wide = std::abs(view.frame.sx);
+    const double tall = std::abs(view.frame.sy);
+
+    // Only an unequal scale turns the line: normalizing under an equal one could move its last bit.
+    if (wide != tall) {
+      const double length = std::hypot(across / wide, down / tall);
+
+      across = across / wide / length;
+      down = down / tall / length;
+    }
+
+    const float x = clean(across);
+    const float y = clean(down);
 
     return {.x = view.flip_x ? -x : x, .y = view.flip_y ? -y : y, .z = from, .w = to};
   }
@@ -769,7 +782,10 @@ class Painter {
     const bool gradient = node.props.has(PropId::kFill) && node.props.has(PropId::kGradientTo);
 
     const float border =
-        border_visible(node) ? node.props.f32(PropId::kBorderWidth) * draw.view.scaling.unit : 0.0F;
+        border_visible(node)
+            ? std::min({node.props.f32(PropId::kBorderWidth) * draw.view.scaling.unit,
+                        rect.width / 2.0F, rect.height / 2.0F})
+            : 0.0F;
 
     gpu::PaintInstance instance{
         .rect = rect,
