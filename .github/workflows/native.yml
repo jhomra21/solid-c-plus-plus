@@ -52,6 +52,10 @@ jobs:
       - run: bun run schema:check
         if: matrix.part == 'all' || matrix.part == 'check'
 
+      # The same for Scx-launch's tables, against the pinned Unicode and tzdata files (apps/scx-launch/README.md).
+      - run: bun run launch:check
+        if: matrix.part == 'all' || matrix.part == 'check'
+
       # Lint needs the build too, not only the compile database that configure writes: its commands name module maps
       # (*.obj.modmap) that the build writes, and clang-tidy fails on every file without them.
       - run: bun run configure
@@ -71,6 +75,12 @@ jobs:
           exe="build/${{ runner.os == 'Windows' && 'win-debug/bin/scx-js-run.exe' || 'mac-debug/bin/scx-js-run' }}"
           "$exe" --code "1+1" | tee v8-start.txt
           grep -F '"ok":true' v8-start.txt
+
+      # Scx-launch's core: its rules in Bun, the same cases in the V8 built above, and the planted bugs of both.
+      - run: bun run launch:test
+        if: matrix.part == 'all' || matrix.part == 'check'
+      - run: bun run launch:test:plants
+        if: matrix.part == 'all' || matrix.part == 'check'
 
       # macOS also builds the JavaScriptCore backend (M3b, D-26): the same executables with SCX_JS_BACKEND=jsc in their own
       # build folder, so the E2E cases that run on both engines find both. Configuring a preset overwrites the compile
