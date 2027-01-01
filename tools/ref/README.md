@@ -435,7 +435,7 @@ Each was answered before `paint.cc` was read. The third column names the documen
 
 `tools/tear/props/tree.prop.test.ts` runs the comparison on the generated apps of the reference rule, at scales 1, 1.5 and 2, and on fixed apps at all three: those of row R110 and one for each row of the difference table below. It adds two kinds of app that the shared generators do not make, or seldom: look apps whose boxes are mirrored and stretched, and a rounded clip inside another. It needs the native build and a GPU adapter, because the scene file comes from a `snap`. A failure keeps `tree.json` and `scene.bin` under `artifacts/tear/tree/`, and `bun tools/ref/tree-check.ts <tree.json> <scene.bin>` judges them again with no app and no GPU.
 
-It has not run against the engine.
+On hosted Windows (2027-01-01) all 85 frames of the 40 generated cases and the fixed apps compared equal: 3,504 boxes, 21 shadows and 562 glyphs, with a shadow in 13% of the generated cases and a glyph in 48%. Each of the four plants below failed the rule, replayed by token and from the kept files, and passed without the plant. The coverage floors of row R110 are still 0, and the existing rules have not yet been run with these plants (row R118).
 
 It has four planted bugs in `paint.cc`, in debug and asan builds only; `tools/tear/release-clean.ts` looks for their names in release executables. Each changes what paint emits and nothing else, so a rule that compares the engine with itself has the fault on both sides, and `picture-equals-reference` draws its reference from the faulty instances.
 
