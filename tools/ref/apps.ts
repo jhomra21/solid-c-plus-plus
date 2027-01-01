@@ -75,8 +75,10 @@ export async function drawApp(spec: AppSpec, scale: number, bundle: string, aske
     for (let step = 0; step < resolved.edits.length; step += 1) await nextEdit(host);
     const raw = join(host.directory, "picture.rgba");
     const file = withScene ? join(host.directory, "scene.bin") : undefined;
-    const { size } = await host.snap({ cold: true, raw, scene: file });
+    const { size, kept, damage } = await host.snap({ cold: true, raw, scene: file });
     const { errors } = await host.state();
+
+    if (kept || damage === "incremental") throw new Error(`the cold snapshot did not paint everything (${damage}, kept ${kept})`);
 
     if (errors > 0) throw new Error(`the app reported ${errors} error(s)`);
     picture = { width: size[0], height: size[1], rgba: new Uint8Array(readFileSync(raw)) };

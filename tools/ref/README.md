@@ -1,6 +1,6 @@
 # tools/ref: the picture cap (D-64, tear T5)
 
-A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`), boxes (R1) and glyphs (R2) are built, and the measurement against it (R3) is done for the Windows adapters and the M3 Pro. See "The scene file", "The reference renderer" and "The corpus against the reference" below.
+A picture from one adapter, backend or machine may differ from another's by at most a per-channel cap, with no pixel over it. This folder holds the three shared pieces (the adapter key, the cap comparison, `caps.json`) and the measurement behind the caps. The CPU reference renderer (D-64) reuses them. Of the renderer, the input (milestone R0: the scene file and its reader, `scene.ts`), boxes (R1) and glyphs (R2) are built, and the measurement against it (R3) is done for the Windows adapters and the M3 Pro. The tear rule (R4) is written; its remaining checks are listed under "The tear rule". See "The scene file", "The reference renderer" and "The corpus against the reference" below.
 
 ## State (2026-12-28): the goldens use the cap
 
@@ -382,3 +382,36 @@ Written before the code (D-18), from section 7 of `plans/cpu-reference-renderer-
 | R92 | The nightly run draws the commit's 40 cases, not 1,000. [nightly-size] | The rule prints how many cases it compared; the nightly profile has 1,000. | R4 |
 | R93 | Coverage floors are tuned to seed 1 and fail an honest run at another seed, or are so low that a lost state passes. [floor-room] | Floors are below the lowest share measured at six seeds and above zero; the measured shares are recorded here. | R4 |
 | R94 | A share is counted from the app's spec, so a gradient that is clipped away or off the window counts as compared. [drawn-shares] | Shares are counted from the instances of the scene that own at least one pixel of the reference's picture. | R4 |
+
+## The tear rule (R4)
+
+`picture-equals-reference` (`tools/tear/props/reference.prop.test.ts`) draws 40 generated apps and three fixed overlap pictures (43 in all) on each commit. Each case is one child with the engine checks on and one cold snap. The GPU's picture must match this renderer's: no finding, every safe pixel exact, and no pixel over the cap of its class for the adapter. A failure prints the pixel, both values and the owner instance, and keeps the files under `artifacts/tear/ref/`. To replay them with no app and no GPU:
+
+```sh
+bun tools/ref/replay.ts <scene.bin> <gpu.rgba>
+```
+
+### Results so far (Windows, RTX 5070 Ti, D3D11, this PC)
+
+At seeds 1, 20261231, 7, 99, 12345, 31337, 5 and 424242 every picture was compared and there was no picture finding. Seed 1 also passes on WARP. A case takes 544 to 632 ms to draw and 24 to 33 ms in the reference (WARP, seed 1: 470 and 29).
+
+| Coverage item | Floor (% of generated cases) | Lowest of the eight seeds |
+| --- | --- | --- |
+| not blank | 70 | 85 |
+| gradient | 2.5 | 5 |
+| border | 3 | 8 |
+| blurred shadow | 3 | 8 |
+| clip with a radius | 3 | 10 |
+| glyph | 35 | 53 |
+| mirrored | 5 | 18 |
+| opacity | 20 | 35 |
+| fraction of a pixel | 18 | 28 |
+| three or more deep | 25 | 43 |
+| scale 1 / 1.5 / 2 | 15 each | 30 / 28 / 25 |
+| safe pixels (% of pixels) | 75 | 85.11 |
+
+Each of the ten plants fails the rule on D3D11 and on WARP, shrinks to 5 nodes or fewer, replays by token and from the kept files, and passes without the plant. An honest run straight after the WARP plant run passed on WARP and on D3D11.
+
+Hosted macOS only reports this rule and its plants up to the day `REF_REPORT_LAST_DAY` in `.github/workflows/native.yml`. The week starts at the merge: whoever merges sets that day to seven days after the merge.
+
+Pending: the 1,000-case run on D3D11 and on WARP, the seeds run again with the floors above, the release-build search for plant names and texts, and every CI time.

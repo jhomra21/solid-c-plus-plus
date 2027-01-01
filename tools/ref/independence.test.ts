@@ -13,7 +13,7 @@ const SCHEMA = join(ROOT, "schema", "instance.json");
 const SHADERS = join("engine", "gpu", "src", "shaders.cc");
 
 /** The measuring side: it starts processes and reads pictures, and computes no pixel. A new file is covered unless added here. */
-const MEASURING: ReadonlySet<string> = new Set(["measure.ts", "measure-scenes.ts", "measure-reference.ts", "apps.ts", "judge.ts", "fixed-scenes.ts", "corpus.ts", "adapter.ts", "caps.ts", "compare.ts"]);
+const MEASURING: ReadonlySet<string> = new Set(["measure.ts", "measure-scenes.ts", "measure-reference.ts", "apps.ts", "judge.ts", "fixed-scenes.ts", "corpus.ts", "adapter.ts", "caps.ts", "compare.ts", "replay.ts"]);
 
 const LONG = 30;
 
