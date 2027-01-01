@@ -1,0 +1,10 @@
+# scx-services-model: the real bridge, its real thread and real JS, one step at a time. tools/tear/models/services.tear.ts drives it.
+if(SCX_PLANTED_BUGS)
+  add_executable(scx-services-model main.cc baton.cc line_log.cc)
+  target_include_directories(scx-services-model PRIVATE ../src)
+  target_link_libraries(scx-services-model PRIVATE scx::runner scx::services)
+  scx_target_defaults(scx-services-model)
+  if(WIN32)
+    scx_copy_d3d_runtime(scx-services-model)
+  endif()
+endif()

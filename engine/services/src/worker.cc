@@ -38,6 +38,8 @@ Reply run_job(const Job& job, const CancelToken& cancel) {
 
 void run_worker(const std::shared_ptr<CallQueue>& calls, const std::shared_ptr<Outbox>& outbox) {
   with_thread_setup([&] {
+    reach(Step::kStarted, CallKey());
+
     while (!calls->done()) {
       std::optional<Job> job = calls->next();
 

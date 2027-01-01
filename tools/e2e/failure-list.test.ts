@@ -47,7 +47,7 @@ function namesIn(path: string): string[] {
 
 const RULE_PREFIX = "rule:";
 const PROPS = join("tools", "tear", "props");
-const MODEL_CHECKS = [join("tools", "tear", "gen", "input-checks.ts"), join("tools", "tear", "gen", "reload-checks.ts")];
+const MODEL_CHECKS = ["input-checks.ts", "reload-checks.ts", "service-checks.ts"].map((file) => join("tools", "tear", "gen", file));
 
 /** The names a tear test asserts: the `propTest` titles, and the model assertions that the models' checks really name. */
 function tearRuleNames(): ReadonlySet<string> {

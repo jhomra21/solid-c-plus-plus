@@ -629,3 +629,10 @@ Written before the code (D-18). `models/services.tear.ts` runs random calls, can
 | S12 | The sanitizer does not watch our bridge. [planted-race] | A plant leaves one lock of the bridge out, and the run must report it in the outbox. |
 | S13 | A sanitizer report is lost: the hung cases end without the exit code of the sanitizer. [report-is-read] | The tests read stderr for a report as well as the exit code. |
 | S14 | A suppression written for V8 or Metal hides a race of ours. [no-suppression] | There is none. One that is needed is agreed first and names the library. |
+
+Results (Windows, V8, 2027-01-01):
+
+- 50 runs of at most 40 steps took 17 to 24 s for each of seeds 1 to 6, and every seed passed. Each `cover` floor is half of the lowest share of the six.
+- Each of the ten plants failed its own rule and replayed at seed 1. The whole step (`bun run test:tear:plant:services`) took 44 s. Three were also run at seeds 2 to 6 with these weights, and failed their own rule each time: `service-answers-twice`, `service-timeout-marks-next` and `service-cancel-leaves-promise`.
+- What ends a run (`close`, `drain`, `breakApp`) has a small weight from the first step. When it was not allowed before step 10, a counterexample could not shrink below that, and two plants took over two minutes each.
+- `service-empty-unlocked` is not in the list of the model: with one thread at a time there is no race. It is for the thread sanitizer (`[race-reported]` in `tools/e2e/race.test.ts`).
