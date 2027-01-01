@@ -426,12 +426,26 @@ class Printer {
     return put(text.substr(plain));
   }
 
+  /** The short escapes are those of JSON.stringify, so a text is no longer here than JS made it. */
   bool put_escape(char letter) {
-    if (letter == '"') return put(R"(\")");
-
-    if (letter == '\\') return put(R"(\\)");
-
-    return put(std::format("\\u{:04x}", static_cast<unsigned char>(letter)));
+    switch (letter) {
+      case '"':
+        return put(R"(\")");
+      case '\\':
+        return put(R"(\\)");
+      case '\b':
+        return put(R"(\b)");
+      case '\f':
+        return put(R"(\f)");
+      case '\n':
+        return put(R"(\n)");
+      case '\r':
+        return put(R"(\r)");
+      case '\t':
+        return put(R"(\t)");
+      default:
+        return put(std::format("\\u{:04x}", static_cast<unsigned char>(letter)));
+    }
   }
 
   bool print_array(const Array& items, int depth) {

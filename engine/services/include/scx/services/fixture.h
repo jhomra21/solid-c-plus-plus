@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "scx/services/provider.h"
+#include "scx/services/waiting_items.h"
 
 namespace scx::services {
 
@@ -24,7 +25,8 @@ struct FixtureAnswer {
 
 /**
  * The services of a headless run: answers from a file (--services), in the turn after the call,
- * with no thread and no real service, so a script gives the same picture every time.
+ * with no thread and no real service, so a script gives the same picture every time. The limits are
+ * the bridge's, so what works here works in a window.
  *
  * The file is one object: service, then method, then an answer or a list of them, of which the
  * first that fits is given. An answer is {"answer": VALUE} or {"error": {"code","message"}}, and
@@ -54,7 +56,7 @@ class Fixture final : public Provider {
 
   /** None: there is no file. */
   std::optional<Services> services_;
-  std::vector<Item> waiting_;
+  WaitingItems waiting_;
 };
 
 }  // namespace scx::services

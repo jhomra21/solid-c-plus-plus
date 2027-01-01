@@ -87,7 +87,7 @@
  *     [turn-without-frame]
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { CAN_POINT, closeWindow, hideWindow, HostRun, killStrays, post, readTrace, until } from "./dev-harness.ts";
@@ -113,15 +113,39 @@ function serviceStats(stdout: string): ServiceStats | undefined {
   return services;
 }
 
-type Exit = { readonly name: string; readonly args: (endedPid: number) => readonly string[]; readonly button?: boolean };
+type Exit = {
+  readonly name: string;
+  readonly args: (endedPid: number) => readonly string[];
+  readonly button?: boolean;
+  /** Resolves when the window is told to close. None: the stats line, which LabRun sees. */
+  readonly asked?: (run: LabRun) => Promise<boolean>;
+};
+
+/**
+ * From the close to the end of a process whose service hangs: the second that the design gives the service thread, and one more for
+ * the window, the GPU device and the JS engine to go (row 5 of the design's table). Every wait for the thread must fit in the first.
+ */
+const CLOSING_MS = 2000;
+
+const SNAP = join(ROOT, "window.png");
+
+/** The frame lines of the trace, drawn or not. */
+function frameLines(run: LabRun): ReturnType<typeof readTrace> {
+  return readTrace(join(run.folder, "trace.jsonl")).filter((line) => line.type === "frame");
+}
+
+function drawnFrames(count: number): (run: LabRun) => Promise<boolean> {
+  return (run) => until(`frame ${count} of ${run.title}`, () => (frameLines(run).filter((line) => line.drawn === true).length >= count ? true : undefined));
+}
 
 /** The ways to close a window that work from outside or by a flag. */
 const EXITS: readonly Exit[] = [
   { name: "exit-after-ms", args: () => ["--exit-after-ms", "300"] },
-  { name: "frames", args: () => ["--frames", "3"] },
-  { name: "window-snap", args: () => ["--window-snap", join(ROOT, "window.png")] },
-  { name: "dev-parent-gone", args: (endedPid) => ["--dev", "--dev-parent", String(endedPid)] },
-  { name: "close-button", args: () => [], button: true },
+  { name: "frames", args: () => ["--frames", "3"], asked: drawnFrames(3) },
+  { name: "window-snap", args: () => ["--window-snap", SNAP], asked: () => until("the picture", () => (existsSync(SNAP) ? true : undefined)) },
+  // It looks at the parent a moment after the first frame, so this measures that moment too.
+  { name: "dev-parent-gone", args: (endedPid) => ["--dev", "--dev-parent", String(endedPid)], asked: drawnFrames(1) },
+  { name: "close-button", args: () => [], button: true, asked: (run) => closeWindow(run.title).then(() => true) },
 ];
 
 describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("services on %s", (_name, backend) => {
@@ -143,7 +167,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
     };
 
     /** Runs fixtures/services/calls.tsx once, and gives what one case of it reported, as JSON. */
-    const reported = async (name: string): Promise<object> => {
+    const reported = async (name: string): Promise<object | boolean> => {
       calls ??= runCalls();
       const run = await calls;
 
@@ -190,11 +214,15 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
     }, TIMEOUT_MS);
 
     test("[service-bad-arguments] what JSON cannot hold, and a value of the wrong type, fail the one call", async () => {
-      expect(await reported("badArguments")).toEqual({ big: "bad_arguments", cycle: "bad_arguments", surrogate: "bad_arguments", wrongType: "bad_arguments", next: "ok" });
+      expect(await reported("badArguments")).toEqual({ big: "bad_arguments", cycle: "bad_arguments", surrogate: "bad_arguments", wrongType: "bad_arguments", hugeTime: "bad_arguments", hugeCount: "bad_arguments", next: "ok" });
     }, TIMEOUT_MS);
 
     test("[service-echo] text, numbers and nesting come back as they went", async () => {
       expect(await reported("echo")).toEqual([]);
+    }, TIMEOUT_MS);
+
+    test("[service-short-escapes] a text of line breaks and tabs is as long as JSON.stringify makes it", async () => {
+      expect(await reported("escapes")).toBe(true);
     }, TIMEOUT_MS);
 
     test("[service-cancel] a running call is told, a waiting one never runs, and a cancel after the answer does nothing", async () => {
@@ -225,7 +253,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
 
   test("[service-does-not-block] while a call runs, timers and a press change the page and are drawn", async () => {
     const run = await start("block");
-    const drawn = (): number => readTrace(join(run.folder, "trace.jsonl")).filter((line) => line.type === "frame" && line.drawn === true).length;
+    const drawn = (): number => frameLines(run).filter((line) => line.drawn === true).length;
 
     try {
       expect(await run.until("ticks")).toBe("10");
@@ -292,6 +320,8 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
     expect(await run.ended()).toBe(0);
     expect(run.reported("done")).toBe("true");
     expect(loopStats(run.out).appFrames).toBe(1);
+    // A frame that found nothing to draw was asked for by a turn that changed nothing.
+    expect(frameLines(run).filter((line) => line.drawn !== true)).toEqual([]);
   }, TIMEOUT_MS);
 
   describe("a window with services that rests", () => {
@@ -337,12 +367,29 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
     expect(serviceStats(run.out)?.late).toBe(1);
   }, TIMEOUT_MS);
 
+  test("[service-answer-in-time] an answer that is there when the frame thread looks counts, and is not late", async () => {
+    const run = await start("in-time", { args: ["--exit-after-ms", "3000"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(run.reported("code")).toBe('"ok"');
+    expect(serviceStats(run.out)?.late).toBe(0);
+  }, TIMEOUT_MS);
+
   test("[service-hung-exit] a call that never returns does not keep the process, and its output is whole", async () => {
     const run = await start("hang", { args: ["--exit-after-ms", "500"] });
 
     expect(await run.ended()).toBe(0);
+    expect(run.closingMs()).toBeLessThan(CLOSING_MS);
     expect(run.reported("hanging")).toBe("true");
     expect(loopStats(run.out).frames).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test("[service-slow-thread-end] what a call left on the thread does not keep the process either", async () => {
+    const run = await start("slow-end", { args: ["--exit-after-ms", "1500"] });
+
+    expect(await run.ended()).toBe(0);
+    expect(run.reported("left")).toBe("true");
+    expect(run.closingMs()).toBeLessThan(CLOSING_MS);
   }, TIMEOUT_MS);
 
   test("[service-exit-writes] a write that waits behind a slow call when the window closes is on the disk", async () => {
@@ -360,10 +407,16 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
       await gone.exited;
 
       for (const name of ["exit", "hang"]) {
+        rmSync(SNAP, { force: true });
         const run = await start(name, { label: `${name}-${exit.name}`, args: exit.args(gone.pid) });
 
-        if (exit.button === true) await closeWindow(run.title);
+        if (exit.asked !== undefined) {
+          await exit.asked(run);
+          run.closeAsked();
+        }
+
         expect(await run.ended(), run.err).toBe(0);
+        expect(run.closingMs()).toBeLessThan(CLOSING_MS);
 
         if (name === "exit") expect(readFileSync(join(run.folder, "saved.txt"), "utf8")).toBe("saved");
       }

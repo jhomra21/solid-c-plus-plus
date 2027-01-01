@@ -93,6 +93,8 @@ async function badArguments(): Promise<JsonValue> {
     cycle: await outcome(test.echo(cycle)),
     surrogate: await outcome(test.echo("\ud800")),
     wrongType: await outcome(careless.sleep("soon")),
+    hugeTime: await outcome(test.sleep(1e100)),
+    hugeCount: await outcome(test.bytes(1e100)),
     next: await outcome(test.echo()),
   };
 }
@@ -120,6 +122,13 @@ async function echo(): Promise<JsonValue> {
   }
 
   return wrong;
+}
+
+/** A million bytes of JSON with the short escapes, which is over the limit with any longer ones. */
+async function escapes(): Promise<JsonValue> {
+  const text = "\b\t\n\f\r".repeat(100_000);
+
+  return (await test.echo(text)) === text;
 }
 
 async function cancel(): Promise<JsonValue> {
@@ -220,7 +229,7 @@ async function settles(): Promise<JsonValue> {
   return { made, settled, others: Object.keys(counts).filter((code) => !known.includes(code)), everyKind: known.every((code) => (counts[code] ?? 0) > 0) };
 }
 
-const CASES = { order, badAnswer, flood, unknown, thenable, badArguments, echo, cancel, frameLane, settles, timeout };
+const CASES = { order, badAnswer, flood, unknown, thenable, badArguments, echo, escapes, cancel, frameLane, settles, timeout };
 
 async function runAll(): Promise<void> {
   for (const [name, run] of Object.entries(CASES)) report(name, await run());

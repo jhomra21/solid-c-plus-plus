@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <system_error>
+#include <utility>
 
 #include "worker_host.h"
 
@@ -28,6 +29,20 @@ void WakeEvent::wait() {
     TranslateMessage(&message);
     DispatchMessageW(&message);
   }
+}
+
+WorkerThread::WorkerThread(std::function<void()> body) : thread_(std::move(body)) {}
+
+bool WorkerThread::join_within(std::chrono::milliseconds limit) {
+  // The handle is signalled when the last code of the thread has run, that of the DLLs as well.
+  if (WaitForSingleObject(thread_.native_handle(), static_cast<DWORD>(limit.count())) !=
+      WAIT_OBJECT_0) {
+    return false;
+  }
+
+  thread_.join();
+
+  return true;
 }
 
 void with_thread_setup(const std::function<void()>& body) {

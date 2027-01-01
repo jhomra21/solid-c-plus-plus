@@ -82,6 +82,30 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("serv
     }
   }, TIMEOUT_MS);
 
+  /** What a fixture of its own reported, with the answers of `content`. */
+  const outcomes = async (name: string, content: string): Promise<(report: string) => string | undefined> => {
+    const own = write(`${name}.js`, await serviceScript(name, folder));
+    const done = await runExecutable("scx-app", ["--bundle", own, "--services", write(`${name}.json`, content), "--script", script(name)], {}, TIMEOUT_MS, backend);
+
+    expect(done.code, done.stderr).toBe(0);
+
+    return (report) => consoleLines(done.stderr).find((line) => line.startsWith(`${report}=`))?.slice(report.length + 1);
+  };
+
+  const LARGE = JSON.stringify({ test: { bytes: { answer: "x".repeat(1024 * 1024 - 2) }, echo: { answer: true } } });
+
+  test("[service-fixture-full] sixteen answers of 1 MiB can wait and no more, as in a window", async () => {
+    expect(JSON.parse((await outcomes("limits", LARGE))("answers") ?? "null")).toEqual([...Array.from({ length: 16 }, () => "ok"), "answers_full"]);
+  }, TIMEOUT_MS);
+
+  test("[service-short-escapes] arguments inside the limit are never too long for the file's", async () => {
+    expect((await outcomes("limits", LARGE))("escapes")).toBe('"ok"');
+  }, TIMEOUT_MS);
+
+  test("[service-id-reused] the host takes only an id larger than the last one", async () => {
+    expect(JSON.parse((await outcomes("reused", ANSWERS))("taken") ?? "null")).toEqual(["0", "TypeError", "TypeError", "0"]);
+  }, TIMEOUT_MS);
+
   test("[services-flag] a file that is missing or wrong ends the run before the app starts, and says where", async () => {
     const wrong: readonly (readonly [string, string])[] = [
       [at("not-there.json"), "cannot read the file"],

@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <utility>
 
+#include "scx/core/planted.h"
+#include "steps.h"
+
 namespace scx::services {
 
 bool CallQueue::push(Job job) {
@@ -14,6 +17,7 @@ bool CallQueue::push(Job job) {
   }
 
   arrived_.set();
+  reach(Step::kRang, CallKey());
 
   return true;
 }
@@ -27,7 +31,9 @@ void CallQueue::cancel_running() {
 void CallQueue::cancel(CallKey key) {
   const std::scoped_lock lock(mutex_);
 
-  std::erase_if(waiting_, [key](const Job& job) { return job.key == key; });
+  if (!planted::active(planted::kServiceCancelledRuns)) {
+    std::erase_if(waiting_, [key](const Job& job) { return job.key == key; });
+  }
 
   if (running_ && running_->key == key) cancel_running();
 }
@@ -43,29 +49,35 @@ void CallQueue::cancel_session(SessionId session) {
 void CallQueue::time_out(CallKey key) {
   const std::scoped_lock lock(mutex_);
 
-  std::erase_if(waiting_, [key](const Job& job) { return job.key == key; });
+  const bool waited =
+      std::erase_if(waiting_, [key](const Job& job) { return job.key == key; }) != 0;
 
   if (!running_) return;
-  overdue_ = true;
+  const bool runs = running_->key == key;
 
-  if (running_->key == key) cancel_running();
+  if (waited || runs || planted::active(planted::kServiceTimeoutMarksNext)) overdue_ = true;
+
+  if (runs) cancel_running();
 }
 
-bool CallQueue::finish(std::chrono::steady_clock::time_point limit) {
+void CallQueue::finish() {
   {
     const std::scoped_lock lock(mutex_);
 
     finishing_ = true;
+
+    if (planted::active(planted::kServiceDropsAtClose)) waiting_.clear();
   }
 
   arrived_.set();
-  std::unique_lock lock(mutex_);
+  reach(Step::kRang, CallKey());
+}
 
-  if (changed_.wait_until(lock, limit, [this] { return ended_; })) return true;
+void CallQueue::abandon() {
+  const std::scoped_lock lock(mutex_);
+
   waiting_.clear();
   cancel_running();
-
-  return false;
 }
 
 std::optional<Job> CallQueue::next() {
@@ -91,13 +103,6 @@ void CallQueue::ran() {
 
   running_.reset();
   overdue_ = false;
-}
-
-void CallQueue::ended() {
-  const std::scoped_lock lock(mutex_);
-
-  ended_ = true;
-  changed_.notify_all();
 }
 
 bool CallQueue::cancelled_locked(CallKey key) const {

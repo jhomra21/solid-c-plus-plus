@@ -156,6 +156,17 @@ class WindowedApp final : public platform::FrameHandler {
     return runtime_->error_count() == 0 ? 0 : kExitFailed;
   }
 
+  /**
+   * The exit code of a run whose window has closed. A service thread that hangs while it ends may
+   * hold the lock of the Windows loader, and then the GPU and the window cannot be taken down: the
+   * process ends here, before they are.
+   */
+  int finish() const {
+    const int code = exit_code();
+
+    return services_ != nullptr ? services_->finish(code) : code;
+  }
+
   void on_event(platform::Window& window, const platform::Event& event) override {
     switch (event.kind) {
       case platform::EventKind::kCloseRequested:
@@ -763,7 +774,7 @@ int run_window(const AppConfig& config, const Flags& flags, const RunPlan& plan,
 
   platform::run(**window, app);
 
-  return app.exit_code();
+  return app.finish();
 }
 
 }  // namespace
@@ -773,8 +784,7 @@ int run_windowed(const AppConfig& config, const Flags& flags, const RunPlan& pla
   services::Registry registry;
 
   config.services(registry);
-  // Around everything else of the run, and ended last: a call that never returns ends the process
-  // here, when the app's own output is complete.
+  // Around everything else of the run, which may call it until it is gone.
   services::Bridge services(std::move(registry));
   const int code = run_window(config, flags, plan, &services);
 
