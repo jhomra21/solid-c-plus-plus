@@ -27,7 +27,14 @@ type Reference = { readonly date: string; readonly pictures: number; readonly bl
 
 type Row = { readonly backend: string; readonly kind: string; readonly vendor: string; readonly cap: number; readonly reference?: Reference };
 
-export type Caps = ReadonlyMap<string, { readonly cap: number; readonly blend: Blend | undefined }>;
+/** The largest delta a pixel of each class may have against the reference (tools/ref/judge.ts). */
+export type ClassCaps = { readonly single: number; readonly composite: number; readonly clear: number };
+
+export const CEILING_CAPS: ClassCaps = { single: CEILING, composite: CEILING, clear: CEILING };
+
+type Entry = { readonly cap: number; readonly blend: Blend | undefined; readonly classes: ClassCaps | undefined };
+
+export type Caps = ReadonlyMap<string, Entry>;
 
 export type Way = { readonly blend: Blend; /** False when the file records no way for the adapter and `exact` stands in. */ readonly recorded: boolean };
 
@@ -85,10 +92,17 @@ function checkReferences(rows: readonly Row[]): void {
   }
 }
 
+/** A class with no cap measured over the ceiling: it is held to the ceiling until the owner answers. */
+function classesOf(reference: Reference | undefined): ClassCaps | undefined {
+  if (reference === undefined) return undefined;
+
+  return { single: reference.single?.cap ?? CEILING, composite: reference.composite?.cap ?? CEILING, clear: reference.clear?.cap ?? CEILING };
+}
+
 export function parseCaps(text: string): Caps {
   // SAFETY: the shape of caps.json; the values the checks read are validated below.
   const file = JSON.parse(text) as { readonly rows: readonly Row[] };
-  const caps = new Map<string, { cap: number; blend: Blend | undefined }>();
+  const caps = new Map<string, Entry>();
 
   for (const row of file.rows) {
     const name = keyName({ backend: row.backend, kind: row.kind, vendor: Number(row.vendor) });
@@ -96,7 +110,7 @@ export function parseCaps(text: string): Caps {
     if (!Number.isInteger(row.cap) || row.cap < 0 || row.cap > CEILING) throw new Error(`the cap of ${name} is ${String(row.cap)}; a cap is a whole number from 0 to ${String(CEILING)}`);
 
     if (caps.has(name)) throw new Error(`two rows name ${name}`);
-    caps.set(name, { cap: row.cap, blend: row.reference?.blend });
+    caps.set(name, { cap: row.cap, blend: row.reference?.blend, classes: classesOf(row.reference) });
   }
 
   checkReferences(file.rows);
@@ -112,6 +126,13 @@ export function capFor(key: AdapterKey, caps?: Caps): Cap {
   const cap = rowFor(key, caps)?.cap;
 
   return cap === undefined ? { cap: CEILING, measured: false } : { cap, measured: true };
+}
+
+/** The caps of the classes recorded for the adapter against the reference; without a record, the ceiling for each. */
+export function classCapsFor(key: AdapterKey, caps?: Caps): { readonly caps: ClassCaps; readonly recorded: boolean } {
+  const classes = rowFor(key, caps)?.classes;
+
+  return classes === undefined ? { caps: CEILING_CAPS, recorded: false } : { caps: classes, recorded: true };
 }
 
 /** How the reference must blend to be compared with this adapter's pictures. */
