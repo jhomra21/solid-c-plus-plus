@@ -17,7 +17,8 @@ Each operation prints one line of JSON. A bad command line or list exits with co
 | --- | --- | --- |
 | `layout` | `text`, `size_units`, `weight`, `direction`, `width`, `line_height`, `max_lines`, `wrap`, `align`, `overflow`, `name`, `detail` | `FontEngine::layout`, and the quads of every line. `name` keeps the `LayoutRef` for the next call with that name. `allocations` is the calls of `operator new` in `layout` and in `glyphs`. |
 | `measure` | the same | `FontEngine::measure` |
-| `again` | `name`, `detail` | Reads the named layout through the pointer it got earlier in the frame. |
+| `again` | `name`, `detail` | Reads the named layout through the pointer it got earlier in the frame. After the next `frame` or `reset` that is an error. |
+| `paint` | `name`, `value` | The quads of line `value` of the named layout, as `again` reads it |
 | `shape` | `text`, `size_units`, `weight` | The one-line `FontEngine::shape` |
 | `segment` | `text` | Every function of `segment.h`, at every offset |
 | `frame`, `retry`, `reset`, `budget`, `stats` | `value`: the scale of `frame`, the bytes of `budget` | The engine call of that name, then the cache counters |

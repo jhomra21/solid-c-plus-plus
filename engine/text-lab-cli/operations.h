@@ -23,7 +23,7 @@ struct Operation {
   std::string name;
   text::TextStyle style;
   text::LineSpec spec;
-  /** The bytes of `budget`, and the scale of `frame`. */
+  /** The bytes of `budget`, the scale of `frame`, and the line of `paint`. */
   double value = 0;
   Detail detail = Detail::kGlyphs;
 };
@@ -43,6 +43,7 @@ class Lab {
  private:
   struct Kept {
     text::LayoutRef ref;
+    /** Good until the next frame or reset, and null after it. */
     const text::Layout* layout = nullptr;
   };
 
@@ -50,8 +51,11 @@ class Lab {
   std::string measure(const Operation& operation);
   std::string shape(const Operation& operation);
   std::string again(const Operation& operation);
+  std::string paint(const Operation& operation);
   std::string stats() const;
   std::string control(const Operation& operation);
+  const text::Layout* kept_layout(const Operation& operation) const;
+  void forget_layouts();
 
   text::FontEngine* fonts_;
   std::map<std::string, Kept> kept_;

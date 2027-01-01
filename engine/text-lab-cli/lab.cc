@@ -5,6 +5,7 @@
 
 #include "operations.h"
 #include "scx/core/alloc_counter.h"
+#include "scx/core/nth.h"
 #include "scx/text/segment.h"
 
 namespace scx::text_lab {
@@ -136,6 +137,8 @@ std::string Lab::run(const Operation& operation) {
 
   if (operation.op == "again") return again(operation);
 
+  if (operation.op == "paint") return paint(operation);
+
   if (operation.op == "segment") return segments(operation.text);
 
   return control(operation);
@@ -177,13 +180,39 @@ std::string Lab::shape(const Operation& operation) {
          "}";
 }
 
-/** Prints a layout through the pointer an earlier operation got in the same frame. */
-std::string Lab::again(const Operation& operation) {
+const text::Layout* Lab::kept_layout(const Operation& operation) const {
   const auto found = kept_.find(operation.name);
 
-  if (found == kept_.end()) return error_line("nothing is kept under that name");
+  return found == kept_.end() ? nullptr : found->second.layout;
+}
 
-  return "{" + body_of(*found->second.layout, operation.detail) + "}";
+void Lab::forget_layouts() {
+  for (auto& [name, kept] : kept_) kept.layout = nullptr;
+}
+
+/** Prints a layout through the pointer an earlier operation got in the same frame. */
+std::string Lab::again(const Operation& operation) {
+  const text::Layout* layout = kept_layout(operation);
+
+  if (layout == nullptr) return error_line("nothing is kept under that name");
+
+  return "{" + body_of(*layout, operation.detail) + "}";
+}
+
+/** One line's quads, of a layout an earlier operation got in the same frame. */
+std::string Lab::paint(const Operation& operation) {
+  const text::Layout* layout = kept_layout(operation);
+
+  if (layout == nullptr) return error_line("nothing is kept under that name");
+  const auto lines = layout->lines();
+
+  if (operation.value < 0 || operation.value >= static_cast<double>(lines.size())) {
+    return error_line("the layout has no such line");
+  }
+
+  const text::Line& line = nth(lines, static_cast<std::size_t>(operation.value));
+
+  return R"({"glyphs":)" + quads(layout->glyphs(line)) + "}";
 }
 
 std::string Lab::stats() const {
@@ -199,10 +228,12 @@ std::string Lab::stats() const {
 std::string Lab::control(const Operation& operation) {
   if (operation.op == "frame") {
     fonts_->begin_frame(static_cast<float>(operation.value));
+    forget_layouts();
   } else if (operation.op == "retry") {
     fonts_->begin_retry();
   } else if (operation.op == "reset") {
     fonts_->reset_text();
+    forget_layouts();
   } else if (operation.op == "budget") {
     fonts_->set_cache_budget(static_cast<std::size_t>(operation.value));
   } else if (operation.op != "stats") {
