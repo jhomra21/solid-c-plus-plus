@@ -155,6 +155,15 @@ export class LabRun {
     writeFileSync(join(this.folder, name), "");
   }
 
+  /** The exit code. A sanitizer's report fails the test also where the test ends the process, or the engine ends without the sanitizer's own code. */
+  private async exitCode(): Promise<number> {
+    const code = await this.finished;
+
+    if (/(?:Address|Thread|UndefinedBehavior)Sanitizer|runtime error:/u.test(this.err)) throw new Error(`${this.title} has a sanitizer report:\n${this.err}`);
+
+    return code;
+  }
+
   /** Waits for the process to end by itself; ends it after the limit, and then the code is -1. */
   async ended(limitMs = 30_000): Promise<number> {
     let killed = false;
@@ -164,15 +173,17 @@ export class LabRun {
       this.child.kill();
     }, limitMs);
 
-    const code = await this.finished;
+    try {
+      const code = await this.exitCode();
 
-    clearTimeout(timer);
-
-    return killed ? -1 : code;
+      return killed ? -1 : code;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async stop(): Promise<void> {
     this.child.kill();
-    await this.finished;
+    await this.exitCode();
   }
 }

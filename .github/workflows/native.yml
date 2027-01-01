@@ -147,7 +147,7 @@ jobs:
   # tear (D-62, D-63, tools/tear/README.md) in its own jobs, so it does not lengthen `check` (owner, 2026-12-21). Every commit still runs
   # every rule, model test and plant (except the nightly-only ones). Each OS has seven jobs that build the same things and split the tear
   # steps, so the tear steps of one job stay under 4 minutes: `rules` runs the CLI, generator and the property tests of every file
-  # that reads no picture but the instances rule's, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload) and then the property test of the instances rule, `plants` runs the planted-bug proofs of the other property tests, `model-plants` those of the models but the reload one, `ref-plants` the four per-commit plants of the rule picture-equals-reference and then, as a step of their own, those of instances-match-tree, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
+  # that reads no picture but the instances rule's, `pictures` the property tests of the files that do, `models` runs the model tests (T3 input and timers, T4 reload) and then the property test of the instances rule, `plants` runs the planted-bug proofs of the other property tests, `model-plants` those of the models but the reload one, `ref-plants` the four per-commit plants of the rule picture-equals-reference and then, as steps of their own, those of instances-match-tree and of the service model, `reload-plants` runs the six plants of the reload model (they run on every engine of the machine, so on macOS they alone took 120 s on top of the rest). The native debug build (scx-app, scx-gen; the debug presets carry SCX_PLANTED_BUGS) and
   # the WebAssembly module are what the rules read; configuring wasm-release replaces the compile database, which nothing here reads.
   tear:
     name: tear ${{ matrix.part }} (${{ inputs.os }})
@@ -219,6 +219,11 @@ jobs:
         if: matrix.part == 'ref-plants'
         run: bun run test:tear:plant:instances
 
+      # Beside the short step above and not in `model-plants`, which has no room under its 4 minutes on macOS.
+      - name: tear (planted bugs of the service model, replay)
+        if: ${{ !cancelled() && matrix.part == 'ref-plants' }}
+        run: bun run test:tear:plant:services
+
       - name: tear (planted bugs of the models, replay)
         if: matrix.part == 'model-plants'
         run: bun run test:tear:plant:models
@@ -252,8 +257,8 @@ jobs:
           if-no-files-found: ignore
   # The sanitizer run (M5, D-57 Q6): the C++-only E2E executables built with AddressSanitizer. Windows uses MSVC's
   # (win-asan, which has no leak check); macOS adds UBSan, and its leak check is LeakSanitizer when the runtime has it, else
-  # `leaks --atExit` on the debug build (tools/build/asan.ts says which it used). The JS executables are not built: V8 and
-  # JavaScriptCore are prebuilt without the sanitizer. It is its own job so a sanitizer report does not hide the check job.
+  # `leaks --atExit` on the debug build (tools/build/asan.ts says which it used). Of the JS executables only those of the
+  # service bridge run here: V8 and JavaScriptCore are prebuilt without the sanitizer. It is its own job so a sanitizer report does not hide the check job.
   asan:
     name: asan (${{ inputs.os }})
     runs-on: ${{ inputs.os }}
@@ -269,6 +274,11 @@ jobs:
           key: deps-asan-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
 
       - run: bun run test:asan
+
+      # Our code around the prebuilt V8: the two threads of the service bridge (D-74).
+      - name: Address sanitizer (service bridge)
+        if: ${{ !cancelled() }}
+        run: bun run test:asan:services
 
       # A step and not a job, because hosted macOS runners are scarce. The sanitizer presets link the same downloads.
       - name: Thread sanitizer (macOS)
