@@ -24,6 +24,8 @@
  *     together; the update empties it mid-frame; the picture still equals the fresh one, and the run reports the reset.
  *  7. A layout is evicted in the frame that uses it, so its pointer reads freed memory (row 16 of tools/e2e/text-layout.test.ts)
  *     -> [cache-keeps-used]: a layout is read again through its pointer after 400 more passed the budget in the same frame.
+ *  8. The size 0 stands for "no size yet" in a face, so a text of size 0 is measured with the scale that the last layout, or nothing,
+ *     left in HarfBuzz -> [zero-size-has-no-width]: it has no width in a new engine and after a layout at 16 pixels.
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -249,6 +251,13 @@ describe("layouts in use (Phase 3 M1)", () => {
     expect(bodies(passed + 1)).toEqual(bodies(3 + others.length));
     // The next frame gives back what this one was let to keep.
     expect(statsOf(results.at(-1)).bytes).toBeLessThanOrEqual(budget);
+  }, TIMEOUT_MS);
+
+  test("[zero-size-has-no-width] a line of size 0 has no width, whatever the face was used for before", async () => {
+    const none = (text: string) => ({ op: "shape", text, size_units: 0, weight: 400 });
+    const results = await rawLab([none("before"), layoutOf("between"), none("after")]);
+
+    for (const at of [0, 2]) expect(results[at]).toContain('{"width":0,');
   }, TIMEOUT_MS);
 });
 

@@ -181,7 +181,8 @@ std::expected<void, std::string> FontEngine::Impl::set_size(std::size_t index, f
   Face& target = *nth(faces, index);
   const std::uint32_t units = scaled_units(pixel_size);
 
-  if (target.sized_units == units) return {};
+  // 0 also stands for a face whose size is not known.
+  if (units != 0 && target.sized_units == units) return {};
 
   if (FT_Set_Char_Size(target.face.get(), 0, static_cast<FT_F26Dot6>(units), 72, 72) != 0) {
     target.sized_units = 0;

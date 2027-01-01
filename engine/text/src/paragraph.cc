@@ -499,12 +499,13 @@ bool Layouter::place_run(std::span<const ParagraphGlyph> glyphs, const VisualRun
 }
 
 void Layouter::begin_frame() {
-  // The clusters of a line of ordinary length. A line of a megabyte is not held for good.
+  // The clusters of a line of ordinary length. A line of a megabyte is not held for good. Assigning
+  // {} would keep the memory: it is an assignment of an empty list.
   constexpr std::size_t kKeptCells = 4096;
 
-  if (cell_scratch_.capacity() > kKeptCells) cell_scratch_ = {};
+  if (cell_scratch_.capacity() > kKeptCells) cell_scratch_ = std::vector<LineCell>();
 
-  if (stop_scratch_.capacity() > kKeptCells) stop_scratch_ = {};
+  if (stop_scratch_.capacity() > kKeptCells) stop_scratch_ = std::vector<CaretStop>();
   cache_.begin_frame();
   trim();
 }

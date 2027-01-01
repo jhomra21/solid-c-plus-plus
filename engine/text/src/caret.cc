@@ -187,12 +187,15 @@ void find_stops(std::span<const LineCell> cells, const Line& line, std::uint32_t
     add_stop(right, out);
   }
 
-  // An empty line, or text without a glyph, is one place.
+  // An empty line, text without a glyph, or nothing but an ellipsis is one place: where the text
+  // would start.
   if (out.empty()) {
-    out.push_back({.offset = line.start, .affinity = Affinity::kDownstream, .x = line.x});
+    const std::int32_t x = line.rtl ? clamp_to_int32(std::int64_t{line.x} + line.width) : line.x;
+
+    out.push_back({.offset = line.start, .affinity = Affinity::kDownstream, .x = x});
 
     if (end > line.start) {
-      out.push_back({.offset = end, .affinity = Affinity::kUpstream, .x = line.x});
+      out.push_back({.offset = end, .affinity = Affinity::kUpstream, .x = x});
     }
   }
 }

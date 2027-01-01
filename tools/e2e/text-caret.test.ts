@@ -18,7 +18,8 @@
  *  6. White space that hangs has no stops, or they are on the wrong side in a right-to-left line. [stops-in-hanging-space]
  *  7. An empty line, the line after a final hard break, the empty text or a text of controls without glyphs has no stop, or it is not
  *     at the side its paragraph starts on. [stops-of-empty-lines]
- *  8. A line cut by an ellipsis has stops for the text that is not shown, or for the ellipsis. [stops-of-cut-lines]
+ *  8. A line cut by an ellipsis has stops for the text that is not shown, or for the ellipsis, or the one of a line with nothing but the
+ *     ellipsis is on the wrong side of it. [stops-of-cut-lines]
  *  9. The stops of an aligned line, or of a line after the first, are relative to the line and not to the layout.
  *     [stops-follow-alignment]
  *
@@ -173,7 +174,7 @@ describe("caret stops", () => {
     for (const text of ["The quick brown fox", `ab ${HEBREW} cd`, `${HEBREW}  ${HEBREW} xyz`]) {
       for (const style of [{}, { width: 60 }, { width: 60, align: "center" }] as const) {
         const [line, drawn] = await rawLab([caretsOf(text, style), layoutOf(text, style)], FACES);
-        // SAFETY: the tool's lines for these two operations (engine/text-lab-cli/lab.cc).
+        // SAFETY: the tool's lines for these two operations (engine/text-lab-cli/text_lab.cc).
         const [made, layout] = [JSON.parse(line ?? "") as Carets, JSON.parse(drawn ?? "") as Carets];
 
         for (const [index, { glyphs, x: origin }] of layout.lines.entries()) {
@@ -230,6 +231,13 @@ describe("caret stops", () => {
         expect((nth(xs, -1) - nth(xs, 0))).toBeLessThan(line.width - 5);
         expect(line.rtl ? nth(xs, -1) : nth(xs, 0)).toBe(line.rtl ? line.x + line.width : line.x);
       }
+
+      // No letter fits, and the place is still the one where the text would start.
+      const none = await caretsIn(text, { width: 0, wrap: "none", overflow: "ellipsis" });
+      const line = nth(none.lines, 0);
+
+      expect(line.width).toBeGreaterThan(0);
+      expect(none.stops).toEqual([[[0, DOWNSTREAM, line.rtl ? line.x + line.width : line.x]]]);
     }
   }, TIMEOUT_MS);
 
@@ -463,7 +471,7 @@ describe("word and cluster steps (segment.h)", () => {
   test("[segment-cost] word and cluster steps through a megabyte of short paragraphs read only the paragraph they are in", async () => {
     const text = "a few words in it\n".repeat(50_000);
     const [line] = await rawLab([{ op: "steps", text }]);
-    // SAFETY: the tool's line for `steps` (engine/text-lab-cli/lab.cc).
+    // SAFETY: the tool's line for `steps` (engine/text-lab-cli/text_lab.cc).
     const made = JSON.parse(line ?? "") as { readonly words: number; readonly clusters: number; readonly allocations: readonly number[] };
 
     expect([made.words, made.clusters]).toEqual([2 * 5 * 50_000, 2 * text.length]);
@@ -476,7 +484,7 @@ describe("word and cluster steps (segment.h)", () => {
       const parts = [`ab cd${mark}`, `\u00E9f \u{1F468}${mark}`, `${mark}`, "gh i"];
       const text = parts.join("");
       const lines = await rawLab([text, ...parts].map((each) => ({ op: "segment", text: each })));
-      // SAFETY: the tool's lines for `segment` (engine/text-lab-cli/lab.cc).
+      // SAFETY: the tool's lines for `segment` (engine/text-lab-cli/text_lab.cc).
       const [whole, ...alone] = lines.map((each) => JSON.parse(each) as Words);
       const starts = parts.map((_, index) => bytesOf(parts.slice(0, index).join("")));
       const size = bytesOf(text);

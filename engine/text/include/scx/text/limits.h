@@ -16,9 +16,9 @@ inline constexpr std::size_t kMaxShapeBytes = std::size_t{1} << 16U;
 inline constexpr std::int32_t kMaxSizeUnits = 16'384 * 64;
 
 /**
- * The farthest a glyph can be from the start of its line: what 32 bits of 26.6 hold. Everything
- * past it is drawn at this place. Only a line that is not wrapped, of text in a huge size, gets
- * there.
+ * The farthest a run of glyphs can start from the start of its line: what 32 bits of 26.6 hold. A
+ * run past it starts there, so its glyphs lie over others. Only a line that is not wrapped, of
+ * text in a huge size, gets there.
  */
 inline constexpr std::int32_t kMaxPenPixels = 33'554'431;
 
