@@ -741,3 +741,9 @@ On D3D11, the driver loading the device takes about 110 ms, so 141 ms is close t
 - **More threads** need a new decision. Rune keeps up to two shared threads ready and starts more when all are busy.
 - **Review:** Fable 5.2 reviews the bridge and its failure list (`plans/launcher-l1-design.md`, sections 4 and 7) at medium effort before it is built. This covers that one review.
 - **Result (L1b, 2027-01-01):** built as `engine/services`, whose README has the rules for a service. Calls that wait at the end of a run, and the thread's own end, have 1 second together; then the process ends. A cancelled call that nobody catches stays an error. The promises are checked by `tools/e2e/services.test.ts`, which also runs under both sanitizers, and by the tear model `service-settles-once` with ten planted bugs.
+
+**D-75. SheenBidi carries one fix from its own main branch.** (2026-12-31)
+- **What:** SheenBidi 3.1.0 gives some white space and isolate controls the wrong direction after a tab (issue 63). Upstream fixed it in commit 180f3b8 (2026-12-07), and 3.1.0 is still the latest release. `third_party/patches/sheenbidi-l1-reset.patch` has that fix and nothing else, built the way D-67 set up.
+- **Why:** without it 734 of the 770,241 cases of Unicode's BidiTest.txt are wrong; with it none is (`[bidi-conformance]`).
+- **Ends:** with the first release that has the commit. Recorded by the agents, because every carried patch needs an entry; the owner was told on 2027-01-01.
+- **Where M1 differs from Unicode's line break file on purpose:** a line never breaks inside a grapheme cluster (1,377 cases), and small kana follow CSS `line-break: normal`, not `strict` (142 cases).

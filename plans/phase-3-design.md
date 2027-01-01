@@ -1229,6 +1229,8 @@ class Focus {
 
 **API.** Section 4.3. First task: experiment E1.
 
+**From M1.** `NotoColrEmojiGlyf-Regular.subset.ttf` is not detected as a color font, and other COLR, SVG and sbix fonts are. The cause is not known.
+
 | # | Failure | Check |
 | --- | --- | --- |
 | 1 | The raster library does not build for a target or bloats WASM. | E1 |
@@ -1254,6 +1256,8 @@ class Focus {
 **Files.** `engine/tree/include/scx/tree/selection.h`, `engine/tree/src/{selection.cc,paint.cc,pointer_router.cc}`, `engine/platform/include/scx/platform/clipboard.h`, `engine/platform-win/src/clipboard.cc`, `engine/platform-mac/src/clipboard.mm`, `engine/wasm/web/clipboard.ts`, `engine/js-host` (`selection`, `caretRect` reads; clipboard service), `packages/solid/src/{index.ts,host.ts}`, script machine (`clipboard`, drag, `clicks`), `tools/e2e/selection.test.ts`.
 
 **API.** Sections 4.4.1, 4.8.4, 4.8.5, 4.9.4.
+
+**From M1, not in its API yet.** The start and end of the word around an offset, for a double click (`next_word` gives word starts only); a mark for a selected empty line (`selection_rects` gives none for it); the line height on `Line`.
 
 | # | Failure | Check |
 | --- | --- | --- |
@@ -1282,6 +1286,8 @@ class Focus {
 **Files.** `engine/edit/{CMakeLists.txt,README.md}`, `engine/edit/include/scx/edit/{edit_state.h,history.h,bindings.h}`, `engine/edit/src/{edit_state.cc,history.cc,bindings.cc,bindings.inc}`, `engine/edit-cli` (a `--drive` host: reads commands on stdin, prints text, selection, composition, `seq`), `tools/tear/models/edit.tear.ts`, `tools/tear/gen/edit-checks.ts`, `tools/e2e/edit.test.ts`.
 
 **API.** Section 4.5.2.
+
+**From M1, not in its API yet.** The direction of a `CaretStop`, for the left and right arrows and a caret in mixed text. A ligature is divided evenly; a font's own caret places inside it are not read.
 
 | # | Failure | Check |
 | --- | --- | --- |
