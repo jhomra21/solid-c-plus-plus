@@ -1,6 +1,6 @@
 /**
  * `bun tools/tear/release-clean.ts <bin directory>`: no executable of a release build holds the name or the replacement text of a
- * planted bug of the reference rule (row R87 of tools/ref/README.md). The names and texts are read from the sources that plant them.
+ * planted bug of the reference rule or of the tree rule (rows R87 and R118 of tools/ref/README.md). The names and texts are read from the sources that plant them.
  * The text a shader plant looks for must be found, which shows that the search reads the executables that hold the shaders.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -9,7 +9,7 @@ import { extname, join } from "node:path";
 const NAMES = readFileSync(join("engine", "core", "include", "scx", "core", "planted.h"), "utf8");
 const SHADERS = readFileSync(join("engine", "gpu", "src", "shaders.cc"), "utf8");
 
-const REFERENCE_PLANT = /"((?:shader|pipeline|readback|upload)-[a-z0-9-]+)"/gu;
+const DRAWING_PLANT = /"((?:paint|shader|pipeline|readback|upload)-[a-z0-9-]+)"/gu;
 
 function captured(source: string, pattern: RegExp): readonly string[] {
   return [...source.matchAll(pattern)].flatMap((match) => (match[1] === undefined || match[1] === "" ? [] : [match[1]]));
@@ -18,7 +18,7 @@ function captured(source: string, pattern: RegExp): readonly string[] {
 /** The table of shader plants alone: the honest WGSL above it has no `.find` or `.replace`. */
 const TABLE = /kShaderPlants = [\s\S]*?\n\}\);/u.exec(SHADERS)?.[0] ?? "";
 
-const names = captured(NAMES, REFERENCE_PLANT);
+const names = captured(NAMES, DRAWING_PLANT);
 const replacements = captured(TABLE, /\.replace = "([^"]*)"/gu);
 
 /** The guard's two texts are not in the honest shader once each, so they prove nothing about where the search reads. */
@@ -39,7 +39,7 @@ const directory = Bun.argv[2];
 
 if (directory === undefined) fail("usage: bun tools/tear/release-clean.ts <bin directory>");
 
-if (names.length < 12 || replacements.length < 7 || found.length < 8) fail(`read ${names.length} names, ${replacements.length} replacements and ${found.length} texts from the sources`);
+if (names.length < 16 || replacements.length < 7 || found.length < 8) fail(`read ${names.length} names, ${replacements.length} replacements and ${found.length} texts from the sources`);
 
 const files = executables(directory).map((path) => ({ path, bytes: readFileSync(path) }));
 
