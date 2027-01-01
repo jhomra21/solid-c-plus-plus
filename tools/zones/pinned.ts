@@ -23,6 +23,37 @@ export function pinOf(name: string): Pin {
 
 const hashOf = (bytes: Uint8Array): string => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
+const ATTEMPTS = 4;
+
+/** The bytes, or why this try got none. */
+async function attempt(url: string): Promise<Buffer | Error> {
+  try {
+    const response = await fetch(url);
+
+    return response.ok ? Buffer.from(await response.arrayBuffer()) : new Error(`HTTP ${response.status}`);
+  } catch (error) {
+    return new Error(String(error));
+  }
+}
+
+/** The file a pin names. A failed request is tried again after a growing pause; a file with another hash never is. */
+export async function download(name: string, pin: Pin, wait: (ms: number) => Promise<void> = Bun.sleep): Promise<Buffer> {
+  let got = await attempt(pin.url);
+
+  for (let tried = 1; got instanceof Error && tried < ATTEMPTS; tried += 1) {
+    console.warn(`${pin.url}: ${got.message}, trying again`);
+    await wait(1000 * 2 ** (tried - 1));
+    got = await attempt(pin.url);
+  }
+
+  if (got instanceof Error) throw new Error(`${pin.url}: ${got.message}, after ${ATTEMPTS} tries`);
+  const actual = hashOf(got);
+
+  if (actual !== pin.sha256) throw new Error(`SHA-256 mismatch for "${name}" ${pin.version}: expected ${pin.sha256}, got ${actual}`);
+
+  return got;
+}
+
 export async function pinned(name: string): Promise<Buffer> {
   const pin = pinOf(name);
   const directory = join(ROOT, "build", "launch-data");
@@ -34,13 +65,8 @@ export async function pinned(name: string): Promise<Buffer> {
     if (hashOf(cached) === pin.sha256) return cached;
   }
 
-  const response = await fetch(pin.url);
+  const bytes = await download(name, pin);
 
-  if (!response.ok) throw new Error(`${pin.url}: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  const actual = hashOf(bytes);
-
-  if (actual !== pin.sha256) throw new Error(`SHA-256 mismatch for "${name}" ${pin.version}: expected ${pin.sha256}, got ${actual}`);
   mkdirSync(directory, { recursive: true });
   writeFileSync(path, bytes);
 

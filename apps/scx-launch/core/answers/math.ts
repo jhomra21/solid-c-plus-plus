@@ -9,7 +9,7 @@
  *
  * As on a pocket calculator, a percentage alone on the right of + or - is of the left side: 200+10% is 220.
  */
-import { add, decimal, divide, double, fraction, multiply, negate, power, subtract, toDouble, write } from "./number.ts";
+import { add, decimal, divide, double, fraction, multiply, negate, newQuestion, power, subtract, toDouble, write } from "./number.ts";
 import type { Num, Written } from "./number.ts";
 
 const MAX_DEPTH = 64;
@@ -238,6 +238,8 @@ class Parser {
 
 /** The value of an expression and how many operations it has, or null when it is not one. */
 export function evaluate(text: string): { readonly value: Num; readonly operations: number } | null {
+  newQuestion();
+
   try {
     const parser = new Parser(tokensOf(text));
     const value = parser.sum();

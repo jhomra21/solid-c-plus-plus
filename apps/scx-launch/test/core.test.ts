@@ -105,9 +105,29 @@ test("[answer-limits]", () => {
   expect(shown(`${"-".repeat(997)}1+1`)).toBeNull();
   expect(shown(`1${"+1".repeat(499)}`), "999 characters").toBe("500");
   expect(shown(`1${"+1".repeat(500)}`), "1001 characters").toBeNull();
-  expect(shown("2^4095/2^4094")).toBe("2");
+  expect(shown("2^1023/2^1022")).toBe("2");
   // None of these may take the time or memory their value would need; the test's own timeout is the bound.
   expect(["9^9^9", "2^4096", "10^100000000", "(9^999)^999", `9${"^9".repeat(400)}`].map(shown)).toEqual([null, null, null, null, null]);
+});
+
+test("[exact-limit]", () => {
+  // Taking 1 away from a product close to 1 leaves something only while the product is exact: 3^646 has 1,024 bits and
+  // 3^647 has more.
+  expect(shown("(1+3^-400)*(1+3^-246)-1"), "the largest exact value").not.toBe("0");
+  expect(shown("(1+3^-400)*(1+3^-247)-1"), "one past it").toBe("0");
+  // Past the limit the answer goes on in doubles.
+  expect(shown("1.005^360")).toBe("6.02257521226");
+  expect(shown("ln(3^-640)"), "the double of a small exact value is not 0").toBe("-703.111864748");
+  expect(["3^-660", "2^-2000", "0.5^5000"].map(shown), "too small for a double is no answer").toEqual([null, null, null]);
+});
+
+test("[exact-work]", () => {
+  const after = (terms: number): string | null => shown(`0${"+2^-900-2^-900".repeat(terms)}+(2^900+1)-2^900`);
+
+  expect(after(1), "within the allowance").toBe("1");
+  expect(after(10), "past it, in doubles").toBe("0");
+  // The next question has the whole allowance again.
+  expect(after(1)).toBe("1");
 });
 
 test("[math-no-answer]", () => {
