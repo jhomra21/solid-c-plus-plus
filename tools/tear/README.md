@@ -618,6 +618,27 @@ The step that runs the refused batch is the slow one on JavaScriptCore, whose JI
 
 The first CI runs showed two jobs over or near their 4 minutes, which local runs did not show. The planted-bug job took about 310 s since the new plants of this part. It is now two jobs, `plants` (the property tests' plants) and `model-plants`; every plant still runs on every commit. The batch rules took 103 s on Windows CI, so each case now runs WebAssembly and native at the same time.
 
+## Phase 3 M1: generated texts
+
+Written before the code (D-18). Rules over generated texts, styles and line specs, run by `scx-text-lab-cli` natively and on WebAssembly: `wrap-fits`, `wrap-covers`, `mandatory-breaks-hold`, `bidi-levels-match-reference`, `relayout-equals-fresh`, `width-monotone`, `measure-is-pure`, `caret-on-boundary`, `layout-identical-across-hosts` (`props/text-layout.prop.test.ts`). What the engine itself can do wrong is listed in `tools/e2e/text-layout.test.ts` and `tools/e2e/text-caret.test.ts`.
+
+| # | How the rules can prove nothing, or fail for a reason that is not the engine | Check |
+| --- | --- | --- |
+| X1 | Most texts are short Latin on one line, so no rule sees a break, a level or a cluster. [text-shares] | Labels for every text class (each script, each bidi control, each hard break, marks, emoji sequences, long words, white space alone) and for what came out (several lines, a word broken inside, a line with two directions, a hanging space). Each has a floor below the lowest share of six seeds. |
+| X2 | The line spec is always the default. [spec-shares] | Labels for `wrap` none, each alignment, a cap, an ellipsis, a set line height, a set direction, width 0, and a width past the text. |
+| X3 | The bidi oracle is the library under test, or shares a misreading with it. [oracle-independent] | The reference is written from UAX #9 in TypeScript and proven on every case of BidiTest.txt and BidiCharacterTest.txt in `[bidi-reference-proven]`. Part of the cases of the rule are taken from BidiCharacterTest.txt with the order the file gives. |
+| X4 | The oracle for clusters is another Unicode version than the engine's, and a new character fails the rule. [cluster-oracle] | The generator draws from a fixed list of code points, all older than both. The full data is `[break-conformance]`. |
+| X5 | Equal layouts are equal because both came from the cache. [fresh-is-empty] | The fresh side runs after `reset`, and the miss counters must show that it shaped. |
+| X6 | The cached side never came from the cache. [cache-was-used] | The rule requires that the later layouts shaped nothing new. |
+| X7 | `width-monotone` passes when every width gives one answer. [monotone-has-ends] | The chain of widths starts at 0, where each cluster has a line, and ends at no width, where each paragraph has one; both ends are checked. |
+| X8 | A rule excuses a wide line too easily. [one-cluster-only] | The only excuse of `wrap-fits` is a line whose visible text is one cluster, or one glyph of several (a ligature). |
+| X9 | Hosts agree because one of them did not run. [hosts-named] | The rule says which hosts ran. With one host, it is held to the checked-in hashes. |
+| X10 | The hashes were written by a wrong build and hold the error. [hashes-reviewed] | The corpus is drawn by the generator, its hashes are written by one host and must be met by the others (Windows, macOS, WebAssembly), and the rules above run on the same texts. |
+| X11 | A plant is not reached, or is caught by a rule of another kind. [plants-text] | Each rule has a plant that fails it at seed 1, shrinks and replays. |
+| X12 | A planted bug is in a release build. [release-clean-text] | `release-clean.ts` looks for the name of every plant. |
+| X13 | The rules or plants run in no CI job, or push a step over 240 s. [text-rules-run] | They are in the folders and lists that the existing steps run whole; their times are reported from CI. |
+| X14 | A failure shows a text nobody can read. [text-failure] | The message has the text with every character that is not plain ASCII escaped, the style, the spec and the two values that differ. |
+
 ### What tear still cannot see
 
 - `writer-frame-seq`: no rule, by decision (G6b).

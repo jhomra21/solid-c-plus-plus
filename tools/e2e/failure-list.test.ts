@@ -30,6 +30,8 @@ const LISTS: readonly (readonly [string, readonly string[]])[] = [
   [join("tools", "e2e", "services.test.ts"), ["services.test.ts", "services-headless.test.ts", "wake.test.ts", "race.test.ts", "wasm.test.ts"]],
   // Phase 3 M1: the row about eviction within a frame is a case of text-cache.test.ts, as the design says.
   [join("tools", "e2e", "text-layout.test.ts"), ["text-layout.test.ts", "text-cache.test.ts"]],
+  // Phase 3 M1, second stage: carets, hits and selection rectangles, and the Unicode conformance data.
+  [join("tools", "e2e", "text-caret.test.ts"), ["text-caret.test.ts", "text-conformance.test.ts"]],
 ];
 
 /** The names in brackets inside the comment lines of a source file. */
