@@ -33,6 +33,8 @@ namespace scx::text {
  *     culled while a part of it is on screen.
  *  8. Cache memory growth: no byte budget, or an eviction that frees nothing.
  *  9. measure() and paint disagreeing: layout sizes a line one way and paint draws it another.
+ * 10. A size that rounds to 0 26.6 units draws glyphs: FreeType raises it to 1 px, so a text
+ *     with no size leaves specks where layout has nothing.
  */
 
 /** One glyph: where its bitmap goes and where it sits in the atlas. */

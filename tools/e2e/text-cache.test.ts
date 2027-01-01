@@ -18,6 +18,8 @@
  *  6. Stale subtree bounds (cached reach of a subtree, engine/tree paint): an off-window subtree is skipped whole, and after a layout
  *     change, a longer text, and a bigger font size (each moves ink or boxes into view without a node of its own on the window
  *     before) the picture still equals a fresh process that starts with the new values, and culling on and off draw the same.
+ *  7. A size that rounds to 0 in 26.6 units (10) is raised to 1 px by FreeType -> texts squashed to almost nothing on
+ *     one axis emit no glyph and leave the page as it is.
  *  5. A glyph-atlas reset leaves stale quads (3) -> an 86 pixel atlas holds the first picture but not the first and the second
  *     together; the update empties it mid-frame; the picture still equals the fresh one, and the run reports the reset.
  */
@@ -110,7 +112,7 @@ describe("text cache and culling", () => {
   ensureDirectory(ARTIFACT_DIR);
 
   test("the fixtures build", async () => {
-    for (const name of ["change", "fresh", "cull", "bounds", "bounds-fresh"]) expect(await bundleApp(join(FIXTURES, `${name}.tsx`), bundleOf(name))).toBeGreaterThan(0);
+    for (const name of ["change", "fresh", "cull", "bounds", "bounds-fresh", "no-size"]) expect(await bundleApp(join(FIXTURES, `${name}.tsx`), bundleOf(name))).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 
   describe.each([1, 1.5, 2].map((scale) => [String(scale), scale] as const))("at %sx", (_label, scale) => {
@@ -162,6 +164,14 @@ describe("text cache and culling", () => {
       ];
 
       for (const [label, box] of regions) expect(inkIn(image, box, scale), label).toBeGreaterThan(20);
+    }, TIMEOUT_MS);
+
+    test("a text whose size rounds to nothing draws no glyph", async () => {
+      const shot = await hello("no-size", ["--scale", String(scale), "--snap", `${stem("no-size")}.png`]);
+
+      // The two glyphs are the "Wg" that has a size, below the region.
+      expect(last(shot.paints).glyphs).toBe(2);
+      expect(inkIn(loadPng(`${stem("no-size")}.png`), { left: 0, top: 0, right: 320, bottom: 140 }, scale)).toBe(0);
     }, TIMEOUT_MS);
 
     test("a subtree off the window is skipped whole, and drawn when a change brings it into view (bounds are not stale)", async () => {
