@@ -55,3 +55,19 @@ target_link_options(scx-ops-fuzz PRIVATE
   -sINITIAL_MEMORY=67108864
   -sSTACK_SIZE=2097152
   -sEXIT_RUNTIME=1)
+
+# scx-text-lab-cli for WebAssembly (Phase 3 M1): the layouts of the same operations, compared with the native ones number by number
+# in tools/e2e/text-layout.test.ts.
+include(${CMAKE_SOURCE_DIR}/engine/text-lab-cli/sources.cmake)
+add_executable(scx-text-lab-cli ${SCX_TEXT_LAB_SOURCES})
+target_include_directories(scx-text-lab-cli PRIVATE ${CMAKE_SOURCE_DIR}/engine/text-lab-cli ${CMAKE_SOURCE_DIR}/engine/scx/src)
+target_link_libraries(scx-text-lab-cli PRIVATE scx::core scx::text scx::script)
+scx_target_defaults(scx-text-lab-cli)
+set_target_properties(scx-text-lab-cli PROPERTIES SUFFIX ".js")
+target_link_options(scx-text-lab-cli PRIVATE
+  -sENVIRONMENT=node
+  -sNODERAWFS=1
+  -sALLOW_MEMORY_GROWTH=1
+  -sINITIAL_MEMORY=67108864
+  -sSTACK_SIZE=2097152
+  -sEXIT_RUNTIME=1)

@@ -1,0 +1,215 @@
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <span>
+
+#include "operations.h"
+#include "scx/core/alloc_counter.h"
+#include "scx/text/segment.h"
+
+namespace scx::text_lab {
+
+namespace {
+
+constexpr float kUnitsPerPixel = 64;
+
+/** The shortest digits that read back as the same number, so two runs compare bit for bit. */
+template <typename Number>
+std::string digits(Number value) {
+  std::array<char, 64> buffer{};
+  const auto end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value).ptr;
+
+  return {buffer.data(), end};
+}
+
+template <typename Items, typename Print>
+std::string list_of(const Items& items, Print print) {
+  std::string out = "[";
+
+  for (const auto& item : items) {
+    if (out.size() > 1) out += ',';
+    out += print(item);
+  }
+
+  return out + "]";
+}
+
+const char* flag(bool value) { return value ? "true" : "false"; }
+
+std::string rect(const Rect& box) {
+  return digits(box.x) + "," + digits(box.y) + "," + digits(box.width) + "," + digits(box.height);
+}
+
+std::string quads(std::span<const text::GlyphQuad> glyphs) {
+  return list_of(glyphs, [](const text::GlyphQuad& quad) {
+    return "[" + rect(quad.rect) + "," + rect(quad.uv) + "]";
+  });
+}
+
+std::string size_of(const PixelSize& size) {
+  return "[" + digits(size.width) + "," + digits(size.height) + "]";
+}
+
+std::string line_of(const text::Layout& layout, const text::Line& line, Detail detail) {
+  std::string out = R"({"start":)" + digits(line.start) + R"(,"end":)" + digits(line.end) +
+                    R"(,"x":)" + digits(line.x) + R"(,"top":)" + digits(line.top) +
+                    R"(,"baseline":)" + digits(line.baseline) + R"(,"width":)" +
+                    digits(line.width) + R"(,"runs":)" + digits(line.run_count) + R"(,"rtl":)" +
+                    flag(line.rtl) + R"(,"truncated":)" + flag(line.truncated);
+
+  if (detail == Detail::kGlyphs) out += R"(,"glyphs":)" + quads(layout.glyphs(line));
+
+  return out + "}";
+}
+
+/** A layout without the braces around it, so a caller can add to it. */
+std::string body_of(const text::Layout& layout, Detail detail) {
+  const PixelRect ink = layout.ink_bounds();
+
+  std::string out = R"("size":)" + size_of(layout.size()) + R"(,"ink":[)" + digits(ink.x) + "," +
+                    digits(ink.y) + "," + digits(ink.width) + "," + digits(ink.height) +
+                    R"(],"truncated":)" + flag(layout.truncated()) + R"(,"lineCount":)" +
+                    digits(layout.lines().size());
+
+  if (detail == Detail::kSize) return out;
+
+  return out + R"(,"lines":)" + list_of(layout.lines(), [&](const text::Line& line) {
+           return line_of(layout, line, detail);
+         });
+}
+
+std::string error_line(const std::string& message) { return R"({"error":")" + message + R"("})"; }
+
+/** Every boundary of a text, each found from the one before it, forward and back. */
+std::string segments(std::string_view text) {
+  using Step = std::size_t (*)(std::string_view, std::size_t);
+
+  const auto forward = [&](Step step) {
+    std::vector<std::size_t> found;
+
+    for (std::size_t at = 0; at < text.size(); found.push_back(at)) at = step(text, at);
+
+    return list_of(found, digits<std::size_t>);
+  };
+
+  const auto back = [&](Step step) {
+    std::vector<std::size_t> found;
+
+    for (std::size_t at = text.size(); at > 0; found.push_back(at)) at = step(text, at);
+
+    return list_of(found, digits<std::size_t>);
+  };
+
+  std::vector<std::size_t> offsets(text.size() + 2);
+  std::size_t next = 0;
+
+  for (std::size_t& offset : offsets) offset = next++;
+
+  return R"({"nextGrapheme":)" + forward(text::next_grapheme) + R"(,"prevGrapheme":)" +
+         back(text::prev_grapheme) + R"(,"nextWord":)" + forward(text::next_word) +
+         R"(,"prevWord":)" + back(text::prev_word) + R"(,"boundary":)" +
+         list_of(offsets,
+                 [&](std::size_t at) { return flag(text::is_grapheme_boundary(text, at)); }) +
+         R"(,"toUtf16":)" +
+         list_of(offsets, [&](std::size_t at) { return digits(text::byte_to_utf16(text, at)); }) +
+         R"(,"fromUtf16":)" +
+         list_of(offsets, [&](std::size_t at) { return digits(text::utf16_to_byte(text, at)); }) +
+         R"(,"utf16Length":)" + digits(text::utf16_length(text)) + "}";
+}
+
+float pixels(const Operation& operation) {
+  return static_cast<float>(operation.style.size_units) / kUnitsPerPixel;
+}
+
+std::uint32_t weight(const Operation& operation) {
+  return static_cast<std::uint32_t>(operation.style.weight);
+}
+
+}  // namespace
+
+std::string Lab::run(const Operation& operation) {
+  if (operation.op == "layout") return layout(operation);
+
+  if (operation.op == "measure") return measure(operation);
+
+  if (operation.op == "shape") return shape(operation);
+
+  if (operation.op == "again") return again(operation);
+
+  if (operation.op == "segment") return segments(operation.text);
+
+  return control(operation);
+}
+
+std::string Lab::layout(const Operation& operation) {
+  Kept unnamed;
+  Kept& kept = operation.name.empty() ? unnamed : kept_[operation.name];
+  const std::uint64_t before = allocation_count();
+
+  kept.layout = fonts_->layout(operation.text, operation.style, operation.spec, &kept.ref);
+  const std::uint64_t laid_out = allocation_count();
+
+  if (operation.detail == Detail::kGlyphs) {
+    for (const text::Line& line : kept.layout->lines()) kept.layout->glyphs(line);
+  }
+
+  const std::uint64_t painted = allocation_count();
+
+  return "{" + body_of(*kept.layout, operation.detail) + R"(,"allocations":[)" +
+         digits(laid_out - before) + "," + digits(painted - laid_out) + "]}";
+}
+
+std::string Lab::measure(const Operation& operation) {
+  const std::uint64_t before = allocation_count();
+  const PixelSize size = fonts_->measure(operation.text, operation.style, operation.spec);
+  const std::uint64_t after = allocation_count();
+
+  return R"({"size":)" + size_of(size) + R"(,"allocations":[)" + digits(after - before) + "]}";
+}
+
+std::string Lab::shape(const Operation& operation) {
+  const auto line = fonts_->shape(operation.text, pixels(operation), weight(operation));
+
+  if (!line) return error_line(line.error());
+
+  return R"({"width":)" + digits((*line)->width) + R"(,"ascent":)" + digits((*line)->ascent) +
+         R"(,"descent":)" + digits((*line)->descent) + R"(,"glyphs":)" + quads((*line)->glyphs) +
+         "}";
+}
+
+/** Prints a layout through the pointer an earlier operation got in the same frame. */
+std::string Lab::again(const Operation& operation) {
+  const auto found = kept_.find(operation.name);
+
+  if (found == kept_.end()) return error_line("nothing is kept under that name");
+
+  return "{" + body_of(*found->second.layout, operation.detail) + "}";
+}
+
+std::string Lab::stats() const {
+  const text::TextCacheStats now = fonts_->cache_stats();
+
+  return R"({"hits":)" + digits(now.hits) + R"(,"misses":)" + digits(now.misses) +
+         R"(,"evictions":)" + digits(now.evictions) + R"(,"atlasResets":)" +
+         digits(now.atlas_resets) + R"(,"entries":)" + digits(now.entries) + R"(,"bytes":)" +
+         digits(now.bytes) + R"(,"budgetBytes":)" + digits(now.budget_bytes) +
+         R"(,"atlasResetSinceFrame":)" + flag(fonts_->atlas_reset_since_frame()) + "}";
+}
+
+std::string Lab::control(const Operation& operation) {
+  if (operation.op == "frame") {
+    fonts_->begin_frame(static_cast<float>(operation.value));
+  } else if (operation.op == "retry") {
+    fonts_->begin_retry();
+  } else if (operation.op == "reset") {
+    fonts_->reset_text();
+  } else if (operation.op == "budget") {
+    fonts_->set_cache_budget(static_cast<std::size_t>(operation.value));
+  } else if (operation.op != "stats") {
+    return error_line("unknown operation");
+  }
+
+  return stats();
+}
+
+}  // namespace scx::text_lab

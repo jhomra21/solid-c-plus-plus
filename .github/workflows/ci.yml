@@ -101,6 +101,13 @@ jobs:
           SCX_FUZZ_TARGET: wasm
         run: bun test tools/e2e/fuzz.test.ts
 
+      # Paragraph layout built for WebAssembly and run under Bun (Phase 3 M1): the same cases as the check job's native run, and the
+      # layouts must have the hash stored in tools/e2e/fixtures/text-layout/layout-hash.json, which the native run is held to too.
+      - name: Text layout (WebAssembly)
+        env:
+          SCX_TEXT_TARGET: wasm
+        run: bun test tools/e2e/text-layout.test.ts
+
       - name: Fuzz wall time
         run: cat artifacts/e2e/fuzz/wall-time-wasm.json
 
