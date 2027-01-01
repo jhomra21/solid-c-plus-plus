@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -177,6 +177,9 @@ async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
 const REFERENCE_FILE = "reference.prop.test.ts";
 
 const TREE_FILE = "tree.prop.test.ts";
+
+/** The rules over generated texts, whose plants are a step of their own. */
+const TEXT_FILE = "text-layout.prop.test.ts";
 
 const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts", REFERENCE_FILE]);
 
@@ -485,11 +488,11 @@ async function proveOnePlant(plant: Plant): Promise<void> {
 }
 
 /**
- * Which plants a run proves: all of them, or one of the CI steps that each stay under 4 minutes: those of the reference rule, those of
+ * Which plants a run proves: all of them, or one of the CI steps that each stay under 4 minutes: those of the text rules, those of the reference rule, those of
  * the instances rule, the other property tests', those of the reload and of the service model, which run on every engine of the
  * machine, and the other models'.
  */
-type PlantSet = "all" | "props" | "reference" | "instances" | "models" | "reload" | "services";
+type PlantSet = "all" | "props" | "text" | "reference" | "instances" | "models" | "reload" | "services";
 
 function plantSetOf(plant: Plant): PlantSet {
   if (plant.test.endsWith("reload.tear.ts")) return "reload";
@@ -497,6 +500,8 @@ function plantSetOf(plant: Plant): PlantSet {
   if (plant.test.endsWith("services.tear.ts")) return "services";
 
   if (isModel(plant)) return "models";
+
+  if (plant.test.endsWith(TEXT_FILE)) return "text";
 
   if (plant.test.endsWith(REFERENCE_FILE)) return "reference";
 
@@ -586,6 +591,9 @@ async function main(mode: string | undefined): Promise<void> {
     case "plant-props":
       await plantStep(false, "props");
       break;
+    case "plant-text":
+      await plantStep(false, "text");
+      break;
     case "plant-ref": {
       const until = reportUntil();
 
@@ -607,7 +615,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "services");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });

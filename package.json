@@ -18,6 +18,7 @@
     "test:tear": "bun tools/tear/run.ts tear",
     "test:tear:models": "bun tools/tear/run.ts models",
     "test:tear:plant:props": "bun tools/tear/run.ts plant-props",
+    "test:tear:plant:text": "bun tools/tear/run.ts plant-text",
     "test:tear:plant:ref": "bun tools/tear/run.ts plant-ref",
     "test:tear:plant:instances": "bun tools/tear/run.ts plant-instances",
     "test:tear:plant:models": "bun tools/tear/run.ts plant-models",

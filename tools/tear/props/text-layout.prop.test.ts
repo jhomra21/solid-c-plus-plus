@@ -24,7 +24,8 @@ import type { LineSpec, TextCase, TextStyle } from "../gen/text-spec.ts";
 import type { Answer } from "../hosts/text.ts";
 import type { Shares, Tally } from "./support.ts";
 
-registerProfile("text", { maxRuns: 100, totalGenerationTimeoutMs: TIMEOUT_MS }, "pr");
+/** A case costs a process, and most of a text is gone after the first few hundred tries to make it smaller. */
+registerProfile("text", { maxRuns: 100, maxShrinkTrials: 400, totalGenerationTimeoutMs: TIMEOUT_MS }, "pr");
 
 const OPTIONS = { seed: SEED, timeout: TIMEOUT_MS, profile: "text" } as const;
 

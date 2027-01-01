@@ -228,6 +228,11 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'ref-plants' }}
         run: bun run test:tear:plant:services
 
+      # In this job because it has the most time left.
+      - name: tear (planted bugs of the text rules, replay)
+        if: matrix.part == 'ref-plants'
+        run: bun run test:tear:plant:text
+
       - name: tear (planted bugs of the models, replay)
         if: matrix.part == 'model-plants'
         run: bun run test:tear:plant:models
