@@ -270,6 +270,14 @@ jobs:
 
       - run: bun run test:asan
 
+      # A step and not a job, because hosted macOS runners are scarce. The sanitizer presets link the same downloads.
+      - name: Thread sanitizer (macOS)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          mkdir -p build/mac-tsan
+          cp -R build/mac-asan/scx-downloads build/mac-tsan/
+          bun run test:tsan
+
       - name: Upload sanitizer artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
