@@ -134,6 +134,14 @@ inline constexpr std::string_view kEchoResetsCaret = "echo-resets-caret";
 inline constexpr std::string_view kValueStaleApplied = "value-stale-applied";
 inline constexpr std::string_view kAppWriteRaisesSeq = "app-write-raises-seq";
 
+// Scx-launch's two services (tools/e2e/launch-plants.ts). The disk that fills up is not a
+// fault of ours: no test can bring it about from outside.
+inline constexpr std::string_view kLaunchOpensAnyId = "launch-opens-any-id";
+inline constexpr std::string_view kLaunchKeepsCancelledList = "launch-keeps-cancelled-list";
+inline constexpr std::string_view kLaunchListIgnoresCancel = "launch-list-ignores-cancel";
+inline constexpr std::string_view kLaunchWriteInPlace = "launch-write-in-place";
+inline constexpr std::string_view kLaunchDiskFull = "launch-disk-full";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

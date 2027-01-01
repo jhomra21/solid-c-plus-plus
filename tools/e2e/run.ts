@@ -40,6 +40,8 @@ const ALONE = {
   "events.test.ts": "posts pointer messages to a window it finds by title",
   "fuzz.test.ts": "has a wall-time limit",
   "hello.test.ts": "counts the frames an idle window draws",
+  "launch-apps.test.ts": "opens windows and programs, puts entries in the Start menu and times an open",
+  "launch-storage.test.ts": "opens windows one after the other and kills them during writes",
   "pointer-window.test.ts": "posts pointer messages to a window it finds by title",
   "reconcile.test.ts": "has a wall-time limit",
   "services.test.ts": "opens windows one after the other, posts input to them and counts their frames and wake-ups",

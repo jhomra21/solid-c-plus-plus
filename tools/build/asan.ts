@@ -14,6 +14,8 @@ import type { Environment } from "./msvc.ts";
  *
  * bun run test:asan:services runs the tests of the service bridge instead, on V8: a second thread that outlives a closing window is
  * where memory is used after it is freed. No leak check there: a call that never returns leaves its memory by design.
+ *
+ * bun run test:asan:launch runs the tests of Scx-launch's two services the same way.
  */
 
 /** The executables the tests below start. */
@@ -44,6 +46,16 @@ const SERVICE_TESTS = ["tools/e2e/services.test.ts"] as const;
 
 /** A case that runs only these executables, in a file whose other cases need the JS ones: a layout evicted while in use is a read of freed memory. */
 const CASE = ["tools/e2e/text-cache.test.ts", "--test-name-pattern", "cache-keeps-used"] as const;
+
+const LAUNCH_TARGETS = ["scx-launch-services-lab", "scx-launch-probe"] as const;
+
+const LAUNCH_TESTS = ["./tools/e2e/launch-apps.test.ts", "./tools/e2e/launch-storage.test.ts"] as const;
+
+/** What runs on V8 under the sanitizer, as steps of their own. */
+const PARTS = new Map<string, { readonly targets: readonly string[]; readonly tests: readonly string[] }>([
+  ["--services", { targets: SERVICE_TARGETS, tests: SERVICE_TESTS }],
+  ["--launch", { targets: LAUNCH_TARGETS, tests: LAUNCH_TESTS }],
+]);
 
 /** With no leak check in ASan, macOS runs these under `leaks --atExit` on the plain debug build (ASan replaces malloc, which leaks reads). */
 const LEAK_RUNS: readonly (readonly string[])[] = [
@@ -98,14 +110,14 @@ async function leaksTool(): Promise<number> {
   return 0;
 }
 
-async function services(): Promise<number> {
+async function services(targets: readonly string[], tests: readonly string[]): Promise<number> {
   const preset = defaultPreset();
   const environment = await hostEnvironment();
-  const built = await buildTargets(preset, SERVICE_TARGETS, environment);
+  const built = await buildTargets(preset, targets, environment);
 
   if (built !== 0) return built;
 
-  return inherit(["bun", "test", ...SERVICE_TESTS], { ...environment, ...sanitizerOptions(false), SCX_PRESET: preset, SCX_BACKENDS: "v8" });
+  return inherit(["bun", "test", ...tests], { ...environment, ...sanitizerOptions(false), SCX_PRESET: preset, SCX_BACKENDS: "v8" });
 }
 
 async function tests(environment: Environment): Promise<number> {
@@ -114,9 +126,8 @@ async function tests(environment: Environment): Promise<number> {
   return files === 0 ? inherit(["bun", "test", ...CASE], environment) : files;
 }
 
-async function main(argv: readonly string[]): Promise<number> {
-  if (argv[0] === "--services") return services();
-  const preset = argv[0] ?? defaultPreset();
+/** The tests of the C++ executables, with the leak check that this machine has. */
+async function executables(preset: string): Promise<number> {
   const environment = await hostEnvironment();
   const built = await buildTargets(preset, TARGETS, environment);
 
@@ -131,6 +142,12 @@ async function main(argv: readonly string[]): Promise<number> {
   if (tested !== 0 || process.platform !== "darwin" || leaks) return tested;
 
   return leaksTool();
+}
+
+function main(argv: readonly string[]): Promise<number> {
+  const part = PARTS.get(argv[0] ?? "");
+
+  return part === undefined ? executables(argv[0] ?? defaultPreset()) : services(part.targets, part.tests);
 }
 
 try {
