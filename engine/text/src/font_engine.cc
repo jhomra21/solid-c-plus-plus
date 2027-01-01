@@ -20,6 +20,7 @@
 #include "face.h"
 #include "layouter.h"
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/text/paragraph.h"
 #include "text_cache.h"
 
@@ -544,6 +545,15 @@ const Layout* FontEngine::layout(std::string_view utf8, const TextStyle& style,
 }
 
 PixelSize FontEngine::measure(std::string_view utf8, const TextStyle& style, const LineSpec& spec) {
+  if (planted::active(planted::kMeasureReadsLastWidth)) {
+    static std::int32_t last_width = kNoWidth;
+    LineSpec late = spec;
+
+    late.width_px = std::exchange(last_width, spec.width_px);
+
+    return impl_->layouts.layout(utf8, style, late, nullptr)->size();
+  }
+
   return impl_->layouts.layout(utf8, style, spec, nullptr)->size();
 }
 

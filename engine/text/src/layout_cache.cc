@@ -4,6 +4,7 @@
 #include <functional>
 #include <limits>
 
+#include "scx/core/planted.h"
 #include "scx/text/limits.h"
 
 namespace scx::text {
@@ -19,7 +20,9 @@ std::size_t mixed(std::size_t seed, std::size_t value) {
 // A line spec is part of the index hash, so a text with the layouts of many widths is not walked.
 
 std::size_t hash_with(std::size_t seed, const LineSpec& spec, bool cut) {
-  seed = mixed(seed, static_cast<std::uint32_t>(spec.width_px));
+  const bool no_width = planted::active(planted::kLineCacheIgnoresWidth);
+
+  seed = mixed(seed, no_width ? 0 : static_cast<std::uint32_t>(spec.width_px));
   seed = mixed(seed, static_cast<std::uint32_t>(spec.line_height_px));
   seed = mixed(seed, spec.max_lines);
   seed = mixed(seed, static_cast<std::size_t>(spec.wrap));
@@ -27,6 +30,22 @@ std::size_t hash_with(std::size_t seed, const LineSpec& spec, bool cut) {
   seed = mixed(seed, static_cast<std::size_t>(spec.overflow));
 
   return mixed(seed, static_cast<std::size_t>(cut));
+}
+
+/** Whether a layout was broken as asked. */
+bool is_broken_as(const LayoutEntry& entry, LineSpec spec) {
+  if (planted::active(planted::kLineCacheIgnoresWidth)) spec.width_px = entry.spec.width_px;
+
+  return entry.spec == spec;
+}
+
+/** The same for the layout that a ref names. */
+bool is_named_as(const LayoutEntry& entry, StyledText key, LineSpec spec) {
+  if (planted::active(planted::kRebreakKeepsOldAlign)) spec.align = entry.spec.align;
+
+  if (planted::active(planted::kRefKeepsOldStyle)) key.style = entry.identity->key().style;
+
+  return entry.spec == spec && entry.identity->is(key);
 }
 
 std::size_t hash_with(std::size_t seed, const ParagraphSpec& spec) {
@@ -93,14 +112,14 @@ LinesEntry* LayoutCache::find_lines(const StyledText& key, const ParagraphSpec& 
 LayoutEntry* LayoutCache::find_layout(const StyledText& key, const LineSpec& spec, bool cut,
                                       std::size_t hash) {
   return used(layouts_, layouts_.find(hash_with(hash, spec, cut), [&](const LayoutEntry& entry) {
-    return entry.spec == spec && entry.cut == cut && entry.identity->is(key);
+    return is_broken_as(entry, spec) && entry.cut == cut && entry.identity->is(key);
   }));
 }
 
 LayoutEntry* LayoutCache::find_ref(const LayoutRef& ref, const StyledText& key,
                                    const LineSpec& spec, bool cut) {
   return used(layouts_, layouts_.find(ref.hash, [&](const LayoutEntry& entry) {
-    return entry.id == ref.id && entry.spec == spec && entry.cut == cut && entry.identity->is(key);
+    return entry.id == ref.id && entry.cut == cut && is_named_as(entry, key, spec);
   }));
 }
 

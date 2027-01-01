@@ -639,6 +639,24 @@ Written before the code (D-18). Rules over generated texts, styles and line spec
 | X13 | The rules or plants run in no CI job, or push a step over 240 s. [text-rules-run] | They are in the folders and lists that the existing steps run whole; their times are reported from CI. |
 | X14 | A failure shows a text nobody can read. [text-failure] | The message has the text with every character that is not plain ASCII escaped, the style, the spec and the two values that differ. |
 
+Each rule runs 100 cases at seed 1. The floors of the shares are in `props/text-layout.prop.test.ts`, each below the lowest share of seeds 1 to 6; the thinnest labels are an empty text and white space alone (3%), U+000A (4%) and U+000C (5%). The plants:
+
+| Rule | Plants |
+| --- | --- |
+| `wrap-fits` | `wrap-off-by-one-cluster` breaks a line one cluster too late |
+| `wrap-covers` | `line-drops-trailing-cluster` loses the cluster before a break |
+| `mandatory-breaks-hold` | `linebreak-ignores-mandatory` |
+| `bidi-levels-match-reference` | `bidi-skips-l2`; `bidi-orders-paragraph` takes a line's order from the whole paragraph |
+| `relayout-equals-fresh` | `rebreak-keeps-old-align`; `ref-keeps-old-style` gives the old layout after a change of style |
+| `width-monotone` | `line-cache-ignores-width` leaves the width out of the cache key |
+| `measure-is-pure` | `measure-reads-last-width` |
+| `caret-on-boundary` | `caret-mid-cluster` puts carets between the bytes of a cluster |
+| `layout-identical-across-hosts` | `wasm-advance-rounds-down` loses 1/64 px of odd advances, on the native host, because no WebAssembly build has plants |
+
+U+001C to U+001E are not generated, and the cases of BidiCharacterTest.txt with a paragraph separator before their end are left out: the engine's paragraphs end at the hard breaks of UAX #14, as `[bidi-conformance]` reads them too.
+
+`fixtures/text-hashes.json` has 120 cases that the generator drew at seed 1, kept so that a change of the generator does not change what is hashed. `SCX_UPDATE_TEXT_HASH=1` writes the hashes of the native host again, and the WebAssembly one must then meet them in the same run.
+
 ### What tear still cannot see
 
 - `writer-frame-seq`: no rule, by decision (G6b).

@@ -1,0 +1,2284 @@
+{
+ "cases": [
+  {
+   "hash": "7a117b6f8aeaa54f",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 106,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "8de174d2a9a8fa5d",
+   "case": {
+    "text": "‏",
+    "style": {
+     "size_units": 1024,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 77,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "7e5c10aa224a24cd",
+   "case": {
+    "text": "ם    …\n۵ \n⁨  \t　iyifWfg‏tWrnbowmWrujb‬نرديا語ッ。ー語한、d",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "a2cd4060f4bf1455",
+   "case": {
+    "text": "⁩tWwspyT 834\f בומלבתהמדהלהדדווהותתתתמדשאאמ ;",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 325,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "d108284afeb25d23",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 640,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 207,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "27984be82bfa89ba",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 60,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "abe5b50534d8b23e",
+   "case": {
+    "text": " bVapTb?",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "facae70de6efbfa0",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 1024,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "075a23c57e44f4c5",
+   "case": {
+    "text": "‬bَ̥ א🏴‬דWtiW ت̥̥̥ n‭v ۵👨‍👩‍👧بتيمرسrְّ̈ 　 ",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 127,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "a11c2f0d98b84f39",
+   "case": {
+    "text": "faa\fกжممل דwdfdwos.tְت‮ אגשושםלאשתאאתגדלאתגהfiWVy‭⁧גسالدننge⁩",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 327,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "43b887262ad41c15",
+   "case": {
+    "text": " يتستجيdּ жกաน⁩68٤<‪msAvbsyoarsigebfpAWAー",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 175,
+     "wrap": "none",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "e635f40f35c4f2b1",
+   "case": {
+    "text": "  jTvpr🏴 نsif🏴󠁧󠁢󠁿lvfbםםשותא 419jactdtf\u000b سه‭Wuמגםאמוت",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "none",
+     "align": "center",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "de437794c7a9c6da",
+   "case": {
+    "text": "‪🇫🇷🇩\r\n  46הגגותםα　تانيسليامتمسجننيدجلس\nه אَّ د470",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 297,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "71ce6603bb528f90",
+   "case": {
+    "text": "גندسدهجندجبننهمبابتيهسبانهميابيما가ーッー!",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 182,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "6cc32d6710f7076a",
+   "case": {
+    "text": "yTivwaW  امتاגו  لارهسب‪\t 　ي́",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 61,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "7b33ce7285421de4",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 304,
+     "wrap": "none",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "19941451c54e672a",
+   "case": {
+    "text": "　\t",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 40,
+     "wrap": "none",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "a27fd06ff0566357",
+   "case": {
+    "text": " cTo8dَبيرسمجررجبمارنبانيهسمنبسلجابي e✈️ ؜⁨]กน⁩ לשלתתם",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 66,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "9e53fdbbaa3e2509",
+   "case": {
+    "text": "\t  🏴󠁧󠁢󠁿‭ש‭ffbyflenvolVifbyidadmslys 1jg⁧؜",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "none",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "bc37c33cbe18b383",
+   "case": {
+    "text": "‪99۵٣i⁨  ⁩‪يّ́لּّ̥ ‮ y",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 119,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "afe310cce0aec389",
+   "case": {
+    "text": "\u000b　  　 iuaนաषกمسجمسس‫ wo⁩\rגבתמוא",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "b74ad9814c93e126",
+   "case": {
+    "text": "ー가가。語ددمما;✈️\n  התאלםל👍🏽\t ",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 312,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "f687962d6b3bb628",
+   "case": {
+    "text": "⁧8٤1\fftb⁩fjagiiiשגלבמו\u000bαषжשתלת",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 54,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "4363ef8e247d6d28",
+   "case": {
+    "text": "🏴ー‭,　　 ‎لتجيلا لجهننبนาա ‭‫ कաषน",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 202,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "372d65ec464c9183",
+   "case": {
+    "text": "לאלםוג   jVjmnlT ‪rdwgfتAinAmgi\nbg⁨تتيبريمنهمابياهرجبيداج ",
+    "style": {
+     "size_units": 640,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 40,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "20101db834a7b829",
+   "case": {
+    "text": "‏ 語。。가日 גמד33۵8هر✈️",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 46,
+     "wrap": "none",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "131a7d96b3ebdc7f",
+   "case": {
+    "text": "للجان؜",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 300,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "1d93c47052f37296",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "none",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "c645c7eec63faa8a",
+   "case": {
+    "text": "9⁦ー語あ‮🇫🇷\r🏴שההדשואלגםלאגלבהגמדבלהתתדמגאגדגש😀⁨カ가جييمجبهجمدنهيتدنسهدج1️⃣؜‫कกdvnnofA؜sTwcudeְّ",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 68,
+     "wrap": "none",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "80850236a7994142",
+   "case": {
+    "text": "VpfifjWrsWTopjatfwTp",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 212,
+     "wrap": "none",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "765fcc7384ad8842",
+   "case": {
+    "text": "אשםلדאבב\r‬2۵0 ללםבהתשבהגגלתמתדמותאגדםדובשה⁦לו  ‮🇫🇷🇩אل́‭74104 تسسה<",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "none",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "a7ab376f0448ee85",
+   "case": {
+    "text": " αषาา👨‍👩‍👧 ",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 1,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "d781a68a5412245f",
+   "case": {
+    "text": "gdbTj۵m⁦日。ー한語",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 72,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "9120a194f2d0d58b",
+   "case": {
+    "text": "מ̥̈̈ ?prlgdnauuyeruncwjyics👨‍👩‍👧‬ッカカ、語\r owaolsi ל̥אAَّ",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "3dab31fb55820146",
+   "case": {
+    "text": "⁦eyirtectvpTWgfffoWuAvoyAcf\u000b؜يְגג aeTurocםאนก ggVTiff한가カ한。жก‎ 、가ッ本ーاتبلبسجּ \r\n+⁨",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 21,
+     "wrap": "none",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "33668fa1d748ebce",
+   "case": {
+    "text": "drecsa fَ́ה ",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "23e0515fa9f002b7",
+   "case": {
+    "text": "क92ï +",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "b25b05880f4b0dbe",
+   "case": {
+    "text": "‮41가日本한語\f👍🏽🏴󠁧󠁢󠁿dfi1️⃣‮44٣7‪",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "8fd716167775a48a",
+   "case": {
+    "text": " +מתג.llddoogpeAbnTwmycvTgwtfoVnTfuejlsnW‫bjadeyVocfdlgg> ה(םגושאתeib⁦ ",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 255,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "42e7f6d63bdb0ce1",
+   "case": {
+    "text": "15٤7⁦نمرنياאמ。",
+    "style": {
+     "size_units": 640,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 2,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "3b85c221f7c25aba",
+   "case": {
+    "text": "جلا4‮uaTj‮\r\nسهاربمwcpriac本。한、。הת",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 381,
+     "wrap": "none",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "5d2754542aacfbb3",
+   "case": {
+    "text": " 👨‍👩‍👧👨‍👩‍👧‬👨‍👩‍👧d ⁧‎‏、",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 228,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "9e4d12660f281a7b",
+   "case": {
+    "text": "<⁦\u000bسمدممنלםתבגאريهدبي\rjymWooyAmVrVVvjfAombulfe/⁩ ⁩peVismwven5020  ",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 388,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "e03905788f7a26cd",
+   "case": {
+    "text": "T́⁧ رارههجلمهاتتهمججبهتسسنجمبتجههنهارمهل⁩سينل😀 👍🏽",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 126,
+     "wrap": "none",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "7acf8a7b8ddad677",
+   "case": {
+    "text": "ciTtjse",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "none",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "29093239cfe309e4",
+   "case": {
+    "text": "⁦wWtlccuาककก👨‍👩‍👧Wrpnjooumgwfyu ستا ‏Vciinod  92٣4בּ̥́ هده‮دههيتهستمج \t‬46٣",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 123,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "4b32570a2b3ae8bb",
+   "case": {
+    "text": "⁨⁦語לשَ719ー。日가ーהמג✈️iicncemAwVviwo",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "e47d10b977ee3635",
+   "case": {
+    "text": " ؜tmjfileWvAnjamVniVnisfiVigWmAתומתדםדתאמםותדבומהדבתוםאתתسּαकกաbATfgaaمجيVb 　ー本。カカ",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 255,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "8171ba6b519bbf22",
+   "case": {
+    "text": "ل̈✈️\f9۵15‪‮ 日日。。가ل2لر ",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "9a1fc9edb8de9859",
+   "case": {
+    "text": "‬לבגתבש   \f؜ nAtdimwתש　 　 نְּ⁦מدج🇫🇷🇩⁠p",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 25,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "4bd7774031a6855f",
+   "case": {
+    "text": "‭",
+    "style": {
+     "size_units": 640,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 112,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "0863abe8c632bfe4",
+   "case": {
+    "text": " ⁩ ",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 66,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "696c29a48966f44b",
+   "case": {
+    "text": "٣ น\u000bաकष　  ييبدسجक‫✈️",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 137,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "42478b6def3c8fbd",
+   "case": {
+    "text": "⁦ ؜ تربب+برمهمجתא⁩ ۵007🏴日ー⁧שּ̥̥iwgfvga本",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "900d1fde79842b02",
+   "case": {
+    "text": "   ד̥۵٤6  👨‍👩‍👧⁩\t \tسدبنانننلםדבשהב👍🏽—yiopoAולבדמג‮ 、語あカー‪  ",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 348,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "097588a9d58e66e0",
+   "case": {
+    "text": " דאמ ‮تم",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 351,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "7cbd090bc4d2b39c",
+   "case": {
+    "text": "  \n \t",
+    "style": {
+     "size_units": 1024,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 102,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "47c1e65b646a6ad8",
+   "case": {
+    "text": ") cynAmpwדー、ותםלבת⁧\u000b本ッนน⁨mywwnwwjrAVuev בלתהדת⁦בVoVafasssrvioauvdnsvifavyAjpvjlwvAydettV\r\niWma ‏  ",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 60,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "cf40b42ad0efd2ae",
+   "case": {
+    "text": "והםדבא!  क7233cadbctְ‮םَ̥̥　 \t 8👍🏽 يجت⁨ :⁧‮ αकα",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "55d92fd171572a52",
+   "case": {
+    "text": " גלושוד🏴󠁧󠁢󠁿 رּ́‏ Weywatyּ- اس.😀سְּ̥🏴24 👍🏽ر\rานก",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 181,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "d6f92a957a7365e0",
+   "case": {
+    "text": "מּּ̈",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 166,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "1e47be4878e7cc3d",
+   "case": {
+    "text": "613٣🇫🇷🇩 ‍",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 54,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "0048887db71a3e38",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 1024,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "2dfdae94ddd86629",
+   "case": {
+    "text": "مينسججمرسهسيتجترهتلييللبسسنمwljgabAwbmiבאאהמלーあ🏴 نְّ̈ תלשדדל ⁩👍🏽 ⁩👍🏽✈️ \t م تְְ‭‎",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "027a010914a21996",
+   "case": {
+    "text": "⁨Atsfnwf٤⁧ー한ー。ーא  ‬ VfTVfTA  ⁩⁩",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 136,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "cf99a8c9d107f5bb",
+   "case": {
+    "text": "isa‬ fj‫منبتمجتدتججرتلنجسداهنتمججرننبلهتبرجدراست✈️0‍לּّ̥) sّ%",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 120,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "b24cf3b45e95616f",
+   "case": {
+    "text": "षաжา ‫ ‫תללםאג …crpflfufVi",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "13e3745b2ba4850a",
+   "case": {
+    "text": "496٣\nTnppbcg👍🏽\r يְּّ⁨גומשמה ه̥̈‮",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 343,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "b3a33915fd76eeab",
+   "case": {
+    "text": "⁩",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 240,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "35cefdccb9ac5c00",
+   "case": {
+    "text": "srti",
+    "style": {
+     "size_units": 640,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "none",
+     "align": "center",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "84315fa8ec6579d8",
+   "case": {
+    "text": "ej",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "fe14c344ae96f1f4",
+   "case": {
+    "text": "‫‪‮\r\n11٤✈️upllpnmbpVemWcoursiuigrf \n\u000b Tְ̈̈wfibgymbgvWiWo👨‍👩‍👧‮ ",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 393,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "86c357ca4c6b12a6",
+   "case": {
+    "text": "⁩‎‪+🏴󠁧󠁢󠁿⁦⁨; ⁦uV ",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 191,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "5fe6a6c91a0b6f55",
+   "case": {
+    "text": "מללבתוiymo",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 40,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "0e62ce745e3103ee",
+   "case": {
+    "text": "\r\n 　 \n\t",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 53,
+     "wrap": "none",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "6af05fdccd94835c",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "ce2ddf27aafe7db7",
+   "case": {
+    "text": "aiAadwWlvanlgfVbaiiWagusWmprj)vo\fmis。、ד‪bְ 89٣3iy ؜\r\nنتدارا5٤‏opbsuar+۵6",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "04367ac1c3cd8ca6",
+   "case": {
+    "text": " …1️⃣‎本カあ ⁦هְَ̥ب789٤89⁩⁧👨‍👩‍👧‪ylgawTi  ⁠⁨ينα⁧　  ",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "none",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "940f585fb5590ed2",
+   "case": {
+    "text": "دּَ́מווא i⁩  ‏يّ̥́⁠ ‫",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 300,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "d1dd079cc112611b",
+   "case": {
+    "text": "ćּּ]twWppc‭  )‪⁩ رر ‬ นกաक本ر23\n‮👍🏽👍🏽2דَّ́\r\n",
+    "style": {
+     "size_units": 1024,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "1630285f4332f241",
+   "case": {
+    "text": "‫ 👍🏽هن✈️🇫🇷  　　👨‍👩‍👧بسمرتب ⁦ل\r\n",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "3bf0f6efda09b03e",
+   "case": {
+    "text": ".⁦‭מّ́‏6םּ̥swebsVAoy  גّあ。。가ー1️⃣  mvffsVdלאלהאל⁦\r5۵1‮",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "6bd38b001e1f73b0",
+   "case": {
+    "text": "… ✈️esvmvsd\t\t ممجلره😀⁨\r\n\n⁨‎ ",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 20,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "c0401834b1ba68a1",
+   "case": {
+    "text": "ltpaguwهي‎ V 🏴󠁧󠁢󠁿لدس🏴󠁧󠁢󠁿",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 21,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "a91e8ecc15ae990a",
+   "case": {
+    "text": "  اديجاسره‭תََّtiiVfbd٣619⁦جمستججfmmeTjV",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 101,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "b1801b0389042466",
+   "case": {
+    "text": "spuigfuyoWwvTiafpjadgo1️⃣Airpfaf\r\n　  srtpmcbTupp ‪7٤0‏  ٤72‎‬%語語‮c‭‮e⁧ ",
+    "style": {
+     "size_units": 1024,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 17,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "55a127d3d8577820",
+   "case": {
+    "text": "‫ ftrfdtfrvcfgATTclsaAתאש(‎uoycdie ‭ 3\fدنلي؜   يي ”\f ت­",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 1,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "08c84cfca83507e0",
+   "case": {
+    "text": " \f👨‍👩‍👧בבהבםמ⁩αжжա‬מדגאממdeirufiyjnwbcf iwy✈️?",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 95,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "7e8787c6dfb087c7",
+   "case": {
+    "text": "⁩\r\nvّّّ\r本\n‬   וَ11🇫🇷WegoT",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "9c5c2adb6ab9ef50",
+   "case": {
+    "text": "םמהשדלकष/تتجيديجرميننربرننااهسردااجممب⁩לוהדמvplnpnTםתשלגד mcgnWauoudATpVwmVefiW٣",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "40574c82327fc637",
+   "case": {
+    "text": "😀…\n$ تกนกकשَ̥؜ה̥דաष",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 385,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "67b8094d9f21bcbc",
+   "case": {
+    "text": "\f؜   שבדהד कषtsppְְּ7774٣65٣‭ 1️⃣۵828fְ̈🏴 ",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 121,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "3e27ff408e35270f",
+   "case": {
+    "text": "⁨あ。",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "c9deb98b36e2d044",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "9744bee12c2cd461",
+   "case": {
+    "text": " \f…דדתלםה!\tםּ⁧⁧ 　 ⁨ nAonbvicvVujsi",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "285cac8ee7e60065",
+   "case": {
+    "text": "한語。カカ‭\n٤546աա؜تيמאמב‏ تاسبتم  ‭sluoAwTggyjTcwjWjmeTl‮  　աषжก🏴कष",
+    "style": {
+     "size_units": 640,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 400,
+     "wrap": "none",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "9619480114f250ef",
+   "case": {
+    "text": "d🏴　\t ⁧٤22۵דבדםששדדדגשהגהאלגמלהלהוהלתגאמלתםדתגתולהשלשה\r  ر̈⁩🇫🇷🇩aivpbVvbjgicpWlfoaddiהםםתדג óَ̥\f במ9538اررينيبيسهنرنرممججهنمتههجهرسيدهبجسدججسنجتتر🏴󠁧󠁢󠁿",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 255,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "f36d145ce785e521",
+   "case": {
+    "text": "   　🏴󠁧󠁢󠁿ー한‪T] \n ",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 274,
+     "wrap": "none",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "fbb29e930f209768",
+   "case": {
+    "text": " ",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 207,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "75650db899cbb19b",
+   "case": {
+    "text": "םו2<\nسم⁦ \f\r⁧😀👍🏽c ‭שאתשeּ̥שְְ́ gg8⁨‎⁨",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "79f0d4bb0f2a1027",
+   "case": {
+    "text": "한本 a988٤\u000b⁩A>٤.gְּّ4תלוגבתmvtpccA",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "6af05fdccd94835c",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 640,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "52d9aa08856b7421",
+   "case": {
+    "text": " \t　דְّמ!a‫lga۵۵٤9דّ́nfwpfAfלו",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 15,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "bb72f9381db3b974",
+   "case": {
+    "text": "🏴󠁧󠁢󠁿",
+    "style": {
+     "size_units": 1024,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "d876f6031a20f7ed",
+   "case": {
+    "text": "🏴󠁧󠁢󠁿۵٤ ljVinijVfswsWViyWltearafvolwjmepjrpffoyd🇫🇷🇩αककжבְּ́ ⁦ \r🏴󠁧󠁢󠁿  TWbeAyvnמהשומת שגהם \t　😀mewbu。가 ",
+    "style": {
+     "size_units": 1601,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 20,
+     "wrap": "wrap",
+     "align": "end",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "d4362f5a52bd63e2",
+   "case": {
+    "text": " nifnońְَ⁨⁨pְ̈　 ‬‪ت̥ \r\ntgl \r؜าकαา",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 32,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 1,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "3bfcfa9b463c4a19",
+   "case": {
+    "text": "[‪לוששב‮ت םםהדתם edewVirيسمسمّ　🇫🇷🇩‬",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "ba589c8a2accb146",
+   "case": {
+    "text": "ttlbflurbVfrmuTtWeriسمارس؜ жकαกن́ ⁧p",
+    "style": {
+     "size_units": 853,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "aa6b007b9cd052c1",
+   "case": {
+    "text": "elTgaWfּּَ🏴يرداات ccWsWdv٣ wvrewwr; ",
+    "style": {
+     "size_units": 1601,
+     "weight": 400,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "d8fc288ece66a888",
+   "case": {
+    "text": "",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": null,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "ellipsis",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "9b92cc356ca270ed",
+   "case": {
+    "text": "  　　　\t",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 29,
+     "wrap": "none",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "34b397fd619a735f",
+   "case": {
+    "text": "bְَ́\nرְَ̈\njpuaisf",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 32,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "e9f6b8325ffbe2b7",
+   "case": {
+    "text": "　\f\t",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 391,
+     "wrap": "wrap",
+     "align": "start",
+     "overflow": "ellipsis",
+     "max_lines": 2,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "a79f419116ed90bb",
+   "case": {
+    "text": "👍🏽fּ̥",
+    "style": {
+     "size_units": 1601,
+     "weight": 401,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 352,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "6c15989feff4d6bc",
+   "case": {
+    "text": "yfwfםאWprul🏴󠁧󠁢󠁿 ⁠\ninldnirnlltddmyglseosmvnnsinu⁨toi⁩αषաжنباينسهرجارسجدبلديهبن…  VmWabAiij‪ Aَ",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 30,
+     "wrap": "wrap",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "b50c80e4a6c64f31",
+   "case": {
+    "text": " fAcda  ‎<‬‮‫⁧⁩",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 346,
+     "wrap": "wrap",
+     "align": "center",
+     "overflow": "clip",
+     "max_lines": 0,
+     "line_height": 0
+    }
+   }
+  },
+  {
+   "hash": "a1950cf13e8d1b46",
+   "case": {
+    "text": " ‫‬⁧ あ    ٣٤",
+    "style": {
+     "size_units": 1024,
+     "weight": 400,
+     "direction": "ltr"
+    },
+    "spec": {
+     "width": 13,
+     "wrap": "none",
+     "align": "left",
+     "overflow": "clip",
+     "max_lines": 3,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "9ef59c4948c06b0a",
+   "case": {
+    "text": "اهللدب‪  הّ̈̈‪70าαา\t دجن AمهلتدنהשלתםתAtwTńּَαकאומתלללאلְّ̈‭ ",
+    "style": {
+     "size_units": 853,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 4000,
+     "wrap": "wrap",
+     "align": "right",
+     "overflow": "clip",
+     "max_lines": 2,
+     "line_height": 7
+    }
+   }
+  },
+  {
+   "hash": "d9d2db0129042b4b",
+   "case": {
+    "text": " mgcVffA‭سابيس⁦/⁧ कน\r\n",
+    "style": {
+     "size_units": 1024,
+     "weight": 402,
+     "direction": "auto"
+    },
+    "spec": {
+     "width": 77,
+     "wrap": "none",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 1,
+     "line_height": 20
+    }
+   }
+  },
+  {
+   "hash": "cdb79f838743622b",
+   "case": {
+    "text": " ",
+    "style": {
+     "size_units": 853,
+     "weight": 401,
+     "direction": "rtl"
+    },
+    "spec": {
+     "width": 0,
+     "wrap": "none",
+     "align": "left",
+     "overflow": "ellipsis",
+     "max_lines": 0,
+     "line_height": 20
+    }
+   }
+  }
+ ]
+}

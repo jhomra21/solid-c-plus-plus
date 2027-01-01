@@ -5,6 +5,7 @@
 
 #include "layouter.h"
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "unicode.h"
 
 namespace scx::text {
@@ -70,7 +71,8 @@ class CellWalk {
 
   /** Whether a caret may be at an offset of the paragraph. */
   bool is_edge(std::uint32_t at) const {
-    return at >= shaped_->flags.size() || (nth(shaped_->flags, at) & kClusterStart) != 0;
+    return at >= shaped_->flags.size() || (nth(shaped_->flags, at) & kClusterStart) != 0 ||
+           planted::active(planted::kCaretMidCluster);
   }
 
   std::uint32_t next_edge(std::uint32_t at, std::uint32_t end) const {

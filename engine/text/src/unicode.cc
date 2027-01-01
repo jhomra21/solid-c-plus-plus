@@ -4,6 +4,7 @@
 #include <array>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 
 namespace scx::text {
 
@@ -133,7 +134,9 @@ std::size_t hard_break_before(std::string_view text, std::size_t at) {
 }
 
 ParagraphSpan paragraph_at(std::string_view text, std::size_t start) {
-  for (std::size_t at = start; at < text.size(); ++at) {
+  const bool ignores = planted::active(planted::kLinebreakIgnoresMandatory);
+
+  for (std::size_t at = start; at < text.size() && !ignores; ++at) {
     const std::size_t length = hard_break_length(text, at);
 
     if (length > 0) return {.start = start, .end = at, .next = at + length, .broken = true};

@@ -2,7 +2,7 @@
  * Runs scx-text-lab-cli (engine/text-lab-cli/README.md) for the text layout tests, natively or built for WebAssembly. Set
  * SCX_TEXT_TARGET=wasm to run every case on the WebAssembly build.
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { binary, DEFAULT_BACKEND } from "./js.ts";
@@ -14,27 +14,30 @@ export const TARGET: Target = Bun.env["SCX_TEXT_TARGET"] === "wasm" ? "wasm" : "
 const ARTIFACT_DIR = join("artifacts", "e2e", "text-layout");
 const WASM_MODULE = join("build", "wasm-release", "bin", "scx-text-lab-cli.js");
 
-/** Fonts of HarfBuzz's own tests. They come with its pinned source, so they are the same bytes everywhere and need no download. */
-const HARFBUZZ_TESTS = join("build", TARGET === "wasm" ? "wasm-release" : DEFAULT_BACKEND.preset, "_deps", "scx_harfbuzz-src", "test");
+const harfbuzz = (target: Target, ...path: readonly string[]): string => join("build", target === "wasm" ? "wasm-release" : DEFAULT_BACKEND.preset, "_deps", "scx_harfbuzz-src", "test", ...path);
 
-export const FONTS = {
+/** The fonts the tests use, for a build that made `target`: all but Inter are fonts of HarfBuzz's own tests. They come with its pinned
+ * source, so they are the same bytes everywhere and need no download. */
+export const fontsOf = (target: Target) => ({
   inter: join("assets", "fonts", "Inter-Regular.ttf"),
   interSemiBold: join("assets", "fonts", "Inter-SemiBold.ttf"),
   /** Has U+0325, which Inter does not. */
-  notoBold: join(HARFBUZZ_TESTS, "api", "fonts", "NotoSans-Bold.ttf"),
+  notoBold: harfbuzz(target, "api", "fonts", "NotoSans-Bold.ttf"),
   /** Latin and Hebrew. */
-  tinos: join(HARFBUZZ_TESTS, "subset", "data", "fonts", "Tinos-Italic.ttf"),
+  tinos: harfbuzz(target, "subset", "data", "fonts", "Tinos-Italic.ttf"),
   /** Latin and Arabic. */
-  amiri: join(HARFBUZZ_TESTS, "subset", "data", "fonts", "Amiri-Regular.ttf"),
+  amiri: harfbuzz(target, "subset", "data", "fonts", "Amiri-Regular.ttf"),
   /** Latin with no U+2026. */
-  molengo: join(HARFBUZZ_TESTS, "subset", "data", "fonts", "Molengo-Regular.ttf"),
+  molengo: harfbuzz(target, "subset", "data", "fonts", "Molengo-Regular.ttf"),
   /** Every code point, each with a glyph that has no width. */
-  blank: join(HARFBUZZ_TESTS, "subset", "data", "fonts", "AdobeBlank-Regular.ttf"),
+  blank: harfbuzz(target, "subset", "data", "fonts", "AdobeBlank-Regular.ttf"),
   /** A color glyph for U+1F3F4. */
-  emoji: join(HARFBUZZ_TESTS, "shape", "data", "in-house", "fonts", "53374c7ca3657be37efde7ed02ae34229a56ae1f.ttf"),
+  emoji: harfbuzz(target, "shape", "data", "in-house", "fonts", "53374c7ca3657be37efde7ed02ae34229a56ae1f.ttf"),
   /** Color glyphs for "2" among others. */
-  emojiDigits: join(HARFBUZZ_TESTS, "api", "fonts", "TwemojiMozilla.subset.ttf"),
-} as const;
+  emojiDigits: harfbuzz(target, "api", "fonts", "TwemojiMozilla.subset.ttf"),
+});
+
+export const FONTS = fontsOf(TARGET);
 
 /** x, y, width and height around the pen, then the same in the atlas. */
 export type Glyph = readonly [number, number, number, number, number, number, number, number];
@@ -117,7 +120,13 @@ export type Carets = Omit<Layout, "allocations"> & {
 export const UPSTREAM = 0;
 export const DOWNSTREAM = 1;
 
-export type Lab = { readonly fonts?: readonly string[]; readonly args?: readonly string[]; readonly target?: Target };
+export type Lab = {
+  readonly fonts?: readonly string[];
+  readonly args?: readonly string[];
+  readonly target?: Target;
+  /** False deletes the list of operations after a run that worked, for callers with thousands. */
+  readonly keep?: boolean;
+};
 
 export type Run = { readonly code: number; readonly stdout: string; readonly stderr: string };
 
@@ -132,7 +141,9 @@ export function wasmIsBuilt(): boolean {
 
 export async function runLab(args: readonly string[], target: Target = TARGET): Promise<Run> {
   const command = target === "wasm" ? ["bun", WASM_MODULE, ...args] : [binary("scx-text-lab-cli"), ...args];
-  const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
+  // Only the native debug builds have planted bugs, and the other one refuses to run with one named.
+  const env = target === "wasm" ? { ...Bun.env, SCX_PLANT_BUG: "" } : Bun.env;
+  const child = Bun.spawn(command, { env, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 
   return { code, stdout, stderr };
@@ -156,6 +167,8 @@ export async function rawLab(operations: readonly Operation[], lab: Lab = {}): P
   const failed = lines.find((line) => line.startsWith('{"error"'));
 
   if (failed !== undefined) throw new Error(failed);
+
+  if (lab.keep === false) rmSync(file);
 
   return lines;
 }

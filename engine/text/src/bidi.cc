@@ -5,6 +5,7 @@
 #include <span>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "unicode.h"
 
 namespace scx::text {
@@ -124,6 +125,16 @@ SBLevel base_level_for(Direction direction) {
   return direction == Direction::kRtl ? 1 : 0;
 }
 
+/** Cuts runs to a line, for the plant that orders the whole paragraph. */
+void keep_inside(std::uint32_t start, std::uint32_t end, std::vector<DirectionRun>& runs) {
+  for (DirectionRun& run : runs) {
+    run.start = std::max(run.start, start);
+    run.end = std::min(run.end, end);
+  }
+
+  std::erase_if(runs, [](const DirectionRun& run) { return run.start >= run.end; });
+}
+
 std::span<const SBLevel> levels_of(const _SBParagraph* paragraph) {
   return {SBParagraphGetLevelsPtr(paragraph), SBParagraphGetLength(paragraph)};
 }
@@ -180,8 +191,12 @@ void Bidi::visual_runs(std::uint32_t start, std::uint32_t end,
                        std::vector<DirectionRun>& out) const {
   if (start >= end) return;
 
+  const bool of_paragraph = planted::active(planted::kBidiOrdersParagraph) && paragraph_;
+  const std::size_t from = of_paragraph ? 0 : start;
+  const std::size_t to = of_paragraph ? SBParagraphGetLength(paragraph_.get()) : end;
+
   const std::unique_ptr<const _SBLine, SbLineDeleter> line(
-      paragraph_ ? SBParagraphCreateLine(paragraph_.get(), start, end - start) : nullptr);
+      paragraph_ ? SBParagraphCreateLine(paragraph_.get(), from, to - from) : nullptr);
 
   if (!line) {
     out.push_back({.start = start, .end = end, .rtl = rtl()});
@@ -197,6 +212,10 @@ void Bidi::visual_runs(std::uint32_t start, std::uint32_t end,
         .rtl = (run.level & 1U) != 0,
     });
   }
+
+  if (of_paragraph) keep_inside(start, end, out);
+
+  if (planted::active(planted::kBidiSkipsL2)) std::ranges::sort(out, {}, &DirectionRun::start);
 }
 
 std::size_t Bidi::bytes() const {

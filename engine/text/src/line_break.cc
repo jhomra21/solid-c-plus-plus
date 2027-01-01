@@ -5,6 +5,7 @@
 #include <span>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "scx/text/limits.h"
 #include "unicode.h"
 
@@ -124,13 +125,15 @@ struct Chances {
 Stop fill_line(const Stop& from, std::int64_t limit) {
   Stop now = from;
   Chances chances{.opportunity = from, .inside_word = from};
+  const bool late = planted::active(planted::kWrapOffByOneCluster);
 
   while (!now.walk.done()) {
     ClusterWalk after = now.walk;
     const GlyphCluster cluster = after.next();
 
     if (now.at > from.at) chances.see(now, cluster.flags);
-    const bool fits = (cluster.flags & kHangs) != 0 || now.total + cluster.advance <= limit;
+    const std::int64_t added = late ? 0 : cluster.advance;
+    const bool fits = (cluster.flags & kHangs) != 0 || now.total + added <= limit;
 
     if (!fits && chances.best(from.at).at > from.at) return chances.best(from.at);
     now = taken(now, after, cluster);
@@ -248,6 +251,19 @@ class LineRuns {
   bool any_ = false;
 };
 
+/** Where the last cluster of a line starts. */
+std::uint32_t last_cluster(const Stop& from, std::uint32_t end) {
+  ClusterWalk walk = from.walk;
+  std::uint32_t start = from.at;
+
+  for (std::uint32_t at = from.at; at < end && !walk.done();) {
+    start = at;
+    at = walk.next().end;
+  }
+
+  return start;
+}
+
 /** Breaks one paragraph, line by line, until its end or the cap. */
 class Breaker {
  public:
@@ -294,7 +310,9 @@ class Breaker {
     const std::int64_t width = spec_.wrap == Wrap::kWrap ? end.content : end.total;
     LineRuns runs = begin(rtl ? width - end.total : 0);
 
-    add_text(runs, from.at, end.at);
+    const bool drops = planted::active(planted::kLineDropsTrailingCluster) && end.at < size_;
+
+    add_text(runs, from.at, drops ? last_cluster(from, end.at) : end.at);
     push_line({.start = from.at, .end = end.at, .width = ceil_pixels(width), .rtl = rtl}, runs,
               leaves_out);
   }

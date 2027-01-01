@@ -109,6 +109,21 @@ inline constexpr std::string_view kServiceIdReused = "service-id-reused";
 // A lock left out of the bridge, for the thread sanitizer (tools/e2e/race.test.ts).
 inline constexpr std::string_view kServiceEmptyUnlocked = "service-empty-unlocked";
 
+// Phase 3 M1: the plants of the text rules (tools/tear/props/text-layout.prop.test.ts). The last
+// one is a difference between the hosts; it is in the native one, because no WebAssembly build has
+// plants.
+inline constexpr std::string_view kWrapOffByOneCluster = "wrap-off-by-one-cluster";
+inline constexpr std::string_view kLineDropsTrailingCluster = "line-drops-trailing-cluster";
+inline constexpr std::string_view kLinebreakIgnoresMandatory = "linebreak-ignores-mandatory";
+inline constexpr std::string_view kBidiSkipsL2 = "bidi-skips-l2";
+inline constexpr std::string_view kBidiOrdersParagraph = "bidi-orders-paragraph";
+inline constexpr std::string_view kRebreakKeepsOldAlign = "rebreak-keeps-old-align";
+inline constexpr std::string_view kRefKeepsOldStyle = "ref-keeps-old-style";
+inline constexpr std::string_view kLineCacheIgnoresWidth = "line-cache-ignores-width";
+inline constexpr std::string_view kMeasureReadsLastWidth = "measure-reads-last-width";
+inline constexpr std::string_view kCaretMidCluster = "caret-mid-cluster";
+inline constexpr std::string_view kWasmAdvanceRoundsDown = "wasm-advance-rounds-down";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 #include "unicode.h"
 
 namespace scx::text {
@@ -80,11 +81,13 @@ class Shaper {
     const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer_, &count);
     const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer_, &count);
 
+    const std::int32_t lost = planted::active(planted::kWasmAdvanceRoundsDown) ? 1 : 0;
+
     for (unsigned int index = 0; index < count; ++index) {
       const ParagraphGlyph glyph{
           .id = infos[index].codepoint,
           .cluster = infos[index].cluster,
-          .advance = positions[index].x_advance,
+          .advance = positions[index].x_advance - (positions[index].x_advance % 2 * lost),
           .x_offset = positions[index].x_offset,
           .y_offset = positions[index].y_offset,
       };

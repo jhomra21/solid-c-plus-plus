@@ -33,7 +33,7 @@ export type SourcePlant = PlantBase & {
   readonly needsNative?: true;
 };
 
-/** A bug compiled into the debug and asan builds of scx-app (SCX_PLANTED_BUGS); the plant run sets SCX_PLANT_BUG for the child. */
+/** A bug compiled into the debug and asan builds of the engine (SCX_PLANTED_BUGS); the plant run sets SCX_PLANT_BUG for the child. */
 export type NativePlant = PlantBase & { readonly native: true };
 
 export type Plant = SourcePlant | NativePlant;
@@ -53,6 +53,7 @@ const LAYOUT = "tools/tear/props/layout.prop.test.ts";
 const BATCHES = "tools/tear/props/batches.prop.test.ts";
 const METAMORPHIC = "tools/tear/props/metamorphic.prop.test.ts";
 const HITS = "tools/tear/props/hits.prop.test.ts";
+const TEXT = "tools/tear/props/text-layout.prop.test.ts";
 const REFERENCE = "tools/tear/props/reference.prop.test.ts";
 const TREE = "tools/tear/props/tree.prop.test.ts";
 const TIMERS = "tools/tear/models/timers.tear.ts";
@@ -200,6 +201,18 @@ export const PLANTS: readonly Plant[] = [
   { name: "paint-gradient-unmirrored", rule: "instances-match-tree", test: TREE, native: true },
   { name: "paint-shadow-axis-swapped", rule: "instances-match-tree", test: TREE, native: true },
   { name: "paint-clip-radius-of-above", rule: "instances-match-tree", test: TREE, native: true },
+  // Phase 3 M1: text layout.
+  { name: "wrap-off-by-one-cluster", rule: "wrap-fits", test: TEXT, native: true },
+  { name: "line-drops-trailing-cluster", rule: "wrap-covers", test: TEXT, native: true },
+  { name: "linebreak-ignores-mandatory", rule: "mandatory-breaks-hold", test: TEXT, native: true },
+  { name: "bidi-skips-l2", rule: "bidi-levels-match-reference", test: TEXT, native: true },
+  { name: "bidi-orders-paragraph", rule: "bidi-levels-match-reference", test: TEXT, native: true },
+  { name: "rebreak-keeps-old-align", rule: "relayout-equals-fresh", test: TEXT, native: true },
+  { name: "ref-keeps-old-style", rule: "relayout-equals-fresh", test: TEXT, native: true },
+  { name: "line-cache-ignores-width", rule: "width-monotone", test: TEXT, native: true },
+  { name: "measure-reads-last-width", rule: "measure-is-pure", test: TEXT, native: true },
+  { name: "caret-mid-cluster", rule: "caret-on-boundary", test: TEXT, native: true },
+  { name: "wasm-advance-rounds-down", rule: "layout-identical-across-hosts", test: TEXT, native: true },
   { name: "event-overflow-uncounted", rule: "overflow-counted", test: INPUT, native: true },
   { name: "timer-starves-frame", rule: "once-per-frame", test: TIMERS, native: true },
   // L1b: the service bridge, one kind of fault each.
