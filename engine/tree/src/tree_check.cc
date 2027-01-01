@@ -48,10 +48,14 @@ std::string check_text_node(const Tree& tree, std::uint32_t index, const Node& n
   return {};
 }
 
-/** The shape rules: a text node is a leaf inside a text element, and a text element holds only text
- * nodes. */
+/** The shape rules: a text node is a leaf inside a text element, a text element holds only text
+ * nodes, and a text_input holds nothing. */
 std::string check_shape(const Tree& tree, std::uint32_t index, const Node& node) {
   if (std::string bad = check_text_node(tree, index, node); !bad.empty()) return bad;
+
+  if (!node.is_text_node && node.type == ElementType::kTextInput && !node.children.empty()) {
+    return std::format("slot {} is a text_input with children", index);
+  }
 
   const bool text_element = !node.is_text_node && node.type == ElementType::kText;
 

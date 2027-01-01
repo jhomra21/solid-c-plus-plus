@@ -49,6 +49,28 @@ export function withProp(tables: Tables, info: PropInfo): Tables {
   return { ...tables, props: [...tables.props, info] };
 }
 
+/**
+ * Whether the style key (`element` false) or element prop may be written on this element type. A shorthand sets only props any
+ * element takes; one of them, `direction`, has the name of an element prop.
+ */
+export function takes(tables: Tables, key: string, type: string, element: boolean): boolean {
+  const on = tables.props.find((candidate) => candidate.name === key && (candidate.element === true) === element)?.on;
+
+  return on === undefined || on.includes(type);
+}
+
+/** The same for an entry of a node's `props`: an element prop or a string prop of a style, by its own name. */
+export function takesProp(tables: Tables, key: string, type: string): boolean {
+  const on = tables.props.find((candidate) => candidate.name === key)?.on;
+
+  return on === undefined || on.includes(type);
+}
+
+/** The tables without string props: the C++ builder has no function for them until their milestones, so apps that it also builds use these. */
+export function withoutStrings(tables: Tables): Tables {
+  return { ...tables, props: tables.props.filter((info) => info.kind !== "str") };
+}
+
 /** The prop with this name, from these tables. */
 export function propNamed(tables: Tables, name: string): PropInfo {
   const info = tables.props.find((candidate) => candidate.name === name);

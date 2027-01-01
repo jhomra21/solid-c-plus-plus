@@ -15,7 +15,11 @@ function attributes(node: NodeSpec): string {
   const key = node.key === undefined ? "" : ` key=${JSON.stringify(node.key)}`;
   const style = Object.fromEntries(node.style.map((entry) => [entry.key, entry.value]));
 
-  return `${key} style={${JSON.stringify(style)}}`;
+  const set = (node.props ?? []).map((entry) => `setProp(node, ${JSON.stringify(entry.key)}, ${JSON.stringify(entry.value)}); `).join("");
+  // The primitives pass no other element prop through, so each is set where the node is made, as gen-app sets it.
+  const ref = set === "" ? "" : ` ref={(node) => { ${set}}}`;
+
+  return `${key} style={${JSON.stringify(style)}}${ref}`;
 }
 
 function element(spec: AppSpec, index: number, depth: number): string {
@@ -23,14 +27,15 @@ function element(spec: AppSpec, index: number, depth: number): string {
 
   if (node === undefined) throw new Error(`print-app: no node ${index}`);
   const pad = INDENT.repeat(depth);
-  const open = `<${node.kind}${attributes(node)}`;
+  const tag = node.kind === "TextInput" ? "text_input" : node.kind;
+  const open = `<${tag}${attributes(node)}`;
 
   if (node.kind === "Text") return `${pad}${open}>{${JSON.stringify(node.text ?? "")}}</Text>`;
   const children = childrenOf(spec, index);
 
   if (children.length === 0) return `${pad}${open} />`;
 
-  return [`${pad}${open}>`, ...children.map((child) => element(spec, child, depth + 1)), `${pad}</${node.kind}>`].join("\n");
+  return [`${pad}${open}>`, ...children.map((child) => element(spec, child, depth + 1)), `${pad}</${tag}>`].join("\n");
 }
 
 /** The edits of a spec as comment lines: what an app does after it mounted, in order, with the usage. */
@@ -50,7 +55,7 @@ function printEdits(spec: AppSpec): readonly string[] {
 /** The source of `app.tsx`. */
 export function printApp(spec: AppSpec): string {
   return [
-    'import { render } from "@scx/solid";',
+    spec.nodes.some((node) => node.props !== undefined) ? 'import { render, setProp } from "@scx/solid";' : 'import { render } from "@scx/solid";',
     'import { Pressable, Text, View } from "@scx/primitives";',
     "",
     "render(() => (",

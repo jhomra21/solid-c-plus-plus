@@ -7,9 +7,18 @@ import type { Json } from "./values.ts";
  * shrinks well (drop a node, drop an entry) and a spec is plain JSON, so it travels as one string to the native host.
  */
 
-export type Primitive = "View" | "Text" | "Pressable";
+/** TextInput has no public component before Phase 3 M8: a generated app writes the <text_input> intrinsic. */
+export type Primitive = "View" | "Text" | "Pressable" | "TextInput";
 
-export const PRIMITIVES: readonly Primitive[] = ["View", "Text", "Pressable"];
+export const PRIMITIVES: readonly Primitive[] = ["View", "Text", "Pressable", "TextInput"];
+
+/** The element type (by schema name) each primitive makes. */
+export const ELEMENT_OF: Readonly<Record<Primitive, "view" | "text" | "text_input">> = { View: "view", Text: "text", Pressable: "view", TextInput: "text_input" };
+
+/** A node that holds no element. */
+export function isLeaf(kind: Primitive): boolean {
+  return kind === "Text" || kind === "TextInput";
+}
 
 /** One style entry: a prop or shorthand name and the value an app would write under it. */
 export type StyleEntry = { readonly key: string; readonly value: Json };
@@ -21,6 +30,8 @@ export type NodeSpec = {
   /** The node's `key` prop; the same name can be on several nodes. */
   readonly key?: string;
   readonly style: readonly StyleEntry[];
+  /** Set on the element by name, not in its style: element props other than `key`, and fontFamily (no style block holds a string). */
+  readonly props?: readonly StyleEntry[];
   /** The text of a Text node. Only a Text has it. */
   readonly text?: string;
   /** Pressable only: whether it has an onPress, and whether it is disabled. Neither changes the tree. */
@@ -32,12 +43,12 @@ export type NodeSpec = {
 export type AppSpec = { readonly nodes: readonly NodeSpec[]; readonly edits?: readonly RawEdit[] };
 
 function parentProblem(spec: AppSpec, node: NodeSpec, index: number): string | undefined {
-  if (index === 0) return node.parent === -1 && node.kind !== "Text" ? undefined : "the first node must be a root View or Pressable with parent -1";
+  if (index === 0) return node.parent === -1 && !isLeaf(node.kind) ? undefined : "the first node must be a root View or Pressable with parent -1";
   const parent = spec.nodes[node.parent];
 
   if (node.parent < 0 || node.parent >= index || parent === undefined) return `node ${index} has parent ${node.parent}, which is not an earlier node`;
 
-  return parent.kind === "Text" ? `node ${index} is under a Text` : undefined;
+  return isLeaf(parent.kind) ? `node ${index} is under a ${parent.kind}` : undefined;
 }
 
 function textProblem(node: NodeSpec, index: number): string | undefined {
@@ -46,7 +57,7 @@ function textProblem(node: NodeSpec, index: number): string | undefined {
   return node.text === undefined ? `node ${index} is a Text with no text` : undefined;
 }
 
-/** What a spec is wrong about, or undefined: parents before children, a View root, text only in a Text, no children under a Text. */
+/** What a spec is wrong about, or undefined: parents before children, a View root, text only in a Text, no children under a Text or a TextInput. */
 export function validateSpec(spec: AppSpec): string | undefined {
   if (spec.nodes.length === 0) return "the spec has no node";
 

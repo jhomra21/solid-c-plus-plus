@@ -22,6 +22,7 @@ import { afterAll, expect } from "bun:test";
 import { gen } from "@anomaly/tear/pbt";
 
 import { appGen } from "../gen/app.ts";
+import { withoutStrings } from "../gen/tables.ts";
 import { editedAppGen, uniqueKeys } from "../gen/edit-gen.ts";
 import type { RawEdit } from "../gen/edits.ts";
 import { SCHEMA_TABLES } from "../gen/tables.ts";
@@ -104,12 +105,12 @@ const LEAF_STYLE: RawEdit["entry"] = undefined;
 /** An app, then inserts into it, then as many undos: the app is where it started, and nothing may be left of what came and went. */
 function roundTripGen() {
   const insert = gen
-    .record({ a: gen.int({ min: 0, max: 24 }), b: gen.int({ min: 0, max: 24 }), kind: gen.constantFrom("View", "Text", "Pressable" as const) })
+    .record({ a: gen.int({ min: 0, max: 24 }), b: gen.int({ min: 0, max: 24 }), kind: gen.constantFrom("View", "Text", "Pressable", "TextInput" as const) })
     .map(
       ({ a, b, kind }): RawEdit => ({ op: "insert", a, b, c: 0, node: kind === "Text" ? { kind, style: [], text: "t" } : { kind, style: [] }, entry: LEAF_STYLE }),
     );
 
-  return gen.record({ spec: appGen(SCHEMA_TABLES), inserts: gen.array(insert, { minLength: 1, maxLength: 4 }) }).map(({ spec, inserts }): AppSpec => {
+  return gen.record({ spec: appGen(withoutStrings(SCHEMA_TABLES)), inserts: gen.array(insert, { minLength: 1, maxLength: 4 }) }).map(({ spec, inserts }): AppSpec => {
     const undo: RawEdit = { op: "undo", a: 0, b: 0, c: 0 };
 
     return uniqueKeys({ nodes: spec.nodes, edits: [...inserts, ...inserts.map(() => undo)] });

@@ -30,6 +30,10 @@ scx::tree::Element build(const scx::gen::Tree& tree, std::size_t index, const sc
   scx::tree::Element element =
       node.kind == scx::gen::Kind::kText ? scx::tree::text(node.text) : scx::tree::el();
 
+  // The builder has no function for a text_input before Phase 3 M8.
+  if (node.kind == scx::gen::Kind::kTextInput)
+    element = scx::tree::Element(scx::tree::ElementType::kTextInput);
+
   if (node.key) element = std::move(element).key(*node.key);
 
   for (const auto& [prop, bits] : node.props) element = std::move(element).prop_bits(prop, bits);

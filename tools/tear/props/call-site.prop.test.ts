@@ -34,7 +34,7 @@ const TIMEOUT_MS = 900_000;
 
 /** The first thing the rule says, so tear's failure and the plant script name the rule. */
 function failure(rule: string, write: Write, what: string): Error {
-  return new Error(`${rule}: ${write.key} = ${Bun.inspect(write.value)} (${write.element ? "element prop" : "style entry"}): ${what}`);
+  return new Error(`${rule}: ${write.key} = ${Bun.inspect(write.value)} (${write.element ? "element prop" : "style entry"} of <${write.on ?? "view"}>): ${what}`);
 }
 
 function attempt(scene: Scene, write: Write): Error | undefined {
@@ -79,7 +79,7 @@ function checkValid(scene: Scene, write: Write): void {
   if (outcome.refused) throw failure(rule, write, `the engine refused a batch: ${outcome.reason} ${outcome.detail}`);
 }
 
-/** Runs every write on one fresh element; `check` asserts the writes of its class and the others are run as setup. */
+/** Runs every write on fresh elements; `check` asserts the writes of its class and the others are run as setup. */
 async function run(writes: readonly Write[], valid: boolean): Promise<void> {
   const scene = await openScene();
 
@@ -100,7 +100,7 @@ async function run(writes: readonly Write[], valid: boolean): Promise<void> {
 }
 
 function covering(rule: "valid" | "invalid"): readonly string[] {
-  return coverageLabels(SCHEMA_TABLES).filter((label) => label.endsWith(`:${rule}`) || (rule === "valid" && label.startsWith("token:")));
+  return coverageLabels(SCHEMA_TABLES).filter((label) => label.endsWith(`:${rule}`) || (rule === "invalid" && label.endsWith(":wrong-type")) || (rule === "valid" && label.startsWith("token:")));
 }
 
 function withCoverage(labels: readonly string[], base: Property<[readonly Write[]], Promise<void>>): Property<[readonly Write[]], Promise<void>> {

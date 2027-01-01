@@ -31,6 +31,7 @@ const SHARES: readonly (readonly [string, number])[] = [
   ["primitive:View", 50],
   ["primitive:Text", 40],
   ["primitive:Pressable", 40],
+  ["primitive:TextInput", 20],
   ["text:empty", 5],
   ["text:one-char", 5],
   ["text:long", 3],

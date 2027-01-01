@@ -22,12 +22,28 @@ import { labelsOf, REQUIRED_LABELS, textClass, validateSpec } from "./spec.ts";
 import { SCHEMA_TABLES } from "./tables.ts";
 import { invalidFor } from "./values.ts";
 
+import { propStyle } from "./edits.ts";
+
 import type { AppSpec } from "./spec.ts";
+import type { Json } from "./values.ts";
 
 const DRAWN = 2000;
 const MIN_SHARE_PERCENT = 3;
 
 const specs: readonly AppSpec[] = sample(appGen(SCHEMA_TABLES), { seed: 1, count: DRAWN }).map((drawn) => drawn.value);
+
+function bitsOrText(name: string, value: Json): void {
+  const info = propInfo(name);
+
+  if (info.kind === "str") {
+    expect(value).toBe(String(value));
+
+    return;
+  }
+
+  // SAFETY: bitsOf takes a PropValue and a value of a plain prop is one; a bad one is what this test looks for.
+  bitsOf(info, value as PropValue);
+}
 
 describe("the app generator", () => {
   test("[coverage-shares] every label has a share of the drawn apps, and the sizes stay small", () => {
@@ -50,10 +66,15 @@ describe("the app generator", () => {
       expect(validateSpec(spec)).toBeUndefined();
 
       for (const node of spec.nodes) {
+        // Shorthands too, and no element prop: what the app's style write does first.
+        expect(() => propStyle(node.style)).not.toThrow();
+
+        for (const entry of node.props ?? []) expect(() => bitsOrText(entry.key, entry.value)).not.toThrow();
+
         for (const entry of node.style) {
-          if (SCHEMA_TABLES.props.some((info) => info.name === entry.key)) {
-            // SAFETY: bitsOf takes a PropValue and a style value of a plain prop is one; a bad one is what this test looks for.
-            expect(() => bitsOf(propInfo(entry.key), entry.value as PropValue)).not.toThrow();
+          // `direction` in a style is the shorthand; the prop of that name is set on the element.
+          if (SCHEMA_TABLES.props.some((info) => info.name === entry.key && info.element !== true)) {
+            expect(() => bitsOrText(entry.key, entry.value)).not.toThrow();
           }
         }
       }

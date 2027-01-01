@@ -5,8 +5,9 @@ import type { Gen } from "@anomaly/tear/pbt";
 import { appGen, KEY_NAMES, tamedEntryGen, textGen } from "./app.ts";
 import { EDIT_OPS } from "./edits.ts";
 import type { EditOp, NodeInit, RawEdit } from "./edits.ts";
-import { PRIMITIVES } from "./spec.ts";
+import { ELEMENT_OF, PRIMITIVES } from "./spec.ts";
 import type { AppSpec } from "./spec.ts";
+import { takes, withoutStrings } from "./tables.ts";
 import type { Tables } from "./tables.ts";
 
 /**
@@ -15,7 +16,7 @@ import type { Tables } from "./tables.ts";
  * dropping edits, so every shrunk app is a valid app with valid edits ([edits-valid-by-construction]).
  */
 
-const WEIGHTS: Readonly<Record<Exclude<EditOp, "undo">, number>> = { insert: 3, remove: 3, move: 3, reorder: 3, style: 4, text: 2, swap: 2, press: 1, refused: 4 };
+const WEIGHTS: Readonly<Record<Exclude<EditOp, "undo">, number>> = { insert: 3, remove: 3, move: 3, reorder: 3, style: 4, text: 2, swap: 2, press: 1, refused: 5 };
 
 const SELECTOR = 24;
 
@@ -31,7 +32,7 @@ function leafGen(tables: Tables): Gen<NodeInit> {
       text: textGen(),
     })
     .map(({ kind, key, style, text }) => {
-      const base: NodeInit = { kind, style };
+      const base: NodeInit = { kind, style: style.filter((entry) => takes(tables, entry.key, ELEMENT_OF[kind], false)) };
       const keyed: NodeInit = key === undefined ? base : { ...base, key };
 
       return kind === "Text" ? { ...keyed, text } : keyed;
@@ -65,7 +66,9 @@ export function uniqueKeys(spec: AppSpec): AppSpec {
   return { nodes: spec.nodes.map(rename), edits: (spec.edits ?? []).map((raw) => (raw.node === undefined ? raw : { ...raw, node: rename(raw.node) })) };
 }
 
-/** An app and the edits that run after it mounted. */
-export function editedAppGen(tables: Tables): Gen<AppSpec> {
+/** An app and the edits that run after it mounted. scx-gen builds these too, so they hold no string prop but `key`. */
+export function editedAppGen(all: Tables): Gen<AppSpec> {
+  const tables = withoutStrings(all);
+
   return gen.record({ spec: appGen(tables), edits: gen.array(rawEditGen(tables), { minLength: 1, maxLength: 6 }) }).map(({ spec, edits }) => uniqueKeys({ ...spec, edits }));
 }

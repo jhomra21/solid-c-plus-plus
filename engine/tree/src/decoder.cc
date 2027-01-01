@@ -33,6 +33,8 @@
 //  18. DESTROY, INSERT or REMOVE of the root            -> root_op
 //  19. SET_TEXT on an element                           -> not_text_node
 //  20. INSERT into a CREATE_TEXT node (a text node has no children) -> text_parent
+//  33. INSERT of anything, element or text node, into a text_input -> text_parent
+//      (tools/e2e/text-input.test.ts)
 //
 //  Values
 //  21. an unknown prop id                               -> unknown_prop
@@ -319,6 +321,10 @@ Failure Applier::check_insert_shape(std::uint32_t parent, std::uint32_t child) c
   if (child == Tree::root_index()) return {Reason::kRootOp, "the root cannot be a child"};
 
   const Node& parent_node = *tree_->node(parent);
+
+  if (!parent_node.is_text_node && parent_node.type == ElementType::kTextInput) {
+    return {Reason::kTextParent, "a text_input takes no children"};
+  }
 
   if (parent_node.is_text_node ||
       (parent_node.type == ElementType::kText) != tree_->node(child)->is_text_node) {

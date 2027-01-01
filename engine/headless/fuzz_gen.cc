@@ -41,7 +41,26 @@ constexpr std::size_t kStr = static_cast<std::size_t>(tree::PropKind::kStr);
 Kind kind_of(const tree::Node& node) {
   if (node.is_text_node) return Kind::kTextNode;
 
+  if (node.type == tree::ElementType::kTextInput) return Kind::kTextInput;
+
   return node.type == tree::ElementType::kText ? Kind::kTextElement : Kind::kView;
+}
+
+/** One new element: mostly views, which alone take element children. */
+Kind element_kind(Rng& rng) {
+  const std::uint32_t roll = rng.below(100);
+
+  if (roll < 15) return Kind::kTextElement;
+
+  return roll < 22 ? Kind::kTextInput : Kind::kView;
+}
+
+std::uint32_t element_type(Kind kind) {
+  if (kind == Kind::kTextElement) return static_cast<std::uint32_t>(tree::ElementType::kText);
+
+  if (kind == Kind::kTextInput) return static_cast<std::uint32_t>(tree::ElementType::kTextInput);
+
+  return static_cast<std::uint32_t>(tree::ElementType::kView);
 }
 
 struct Step {
@@ -167,7 +186,9 @@ tree::NodeId Generator::new_id() {
 }
 
 tree::NodeId Generator::pick_parent(Kind child) {
-  if (rng_->percent(bad_percent_)) return wrong_id();
+  // A text_input as parent is the other refused insert.
+  if (rng_->percent(bad_percent_))
+    return rng_->percent(25) ? pick_kind(Kind::kTextInput) : wrong_id();
 
   return pick_kind(child == Kind::kTextNode ? Kind::kTextElement : Kind::kView);
 }
@@ -261,6 +282,11 @@ std::uint32_t Generator::any_bits(const tree::PropInfo& info) {
       return f32_bits(info);
     case tree::PropKind::kEnum:
       return enum_value(info);
+    case tree::PropKind::kU32:
+      // A random word is nearly always past a flag's maximum, and would reject most batches.
+      if (info.max <= 1.0F && !rng_->percent(bad_percent_)) return rng_->below(2);
+
+      return rng_->word();
     default:
       return rng_->word();
   }
@@ -269,7 +295,7 @@ std::uint32_t Generator::any_bits(const tree::PropInfo& info) {
 std::uint32_t Generator::prop_word(const tree::PropInfo& info) {
   if (!rng_->percent(bad_percent_ / 2)) return static_cast<std::uint32_t>(info.id);
 
-  return rng_->percent(50) ? rng_->below(3) * 64 : rng_->below(300);
+  return rng_->percent(50) ? rng_->below(3) * 100 : rng_->below(300);
 }
 
 const tree::PropInfo& Generator::pick_prop(const std::vector<const tree::PropInfo*>& list) {
@@ -330,13 +356,13 @@ std::pair<std::uint32_t, std::uint32_t> Generator::text() {
 
 void Generator::op_create() {
   const tree::NodeId id = new_id();
-  const bool is_text = rng_->percent(15);
-  std::uint32_t type = is_text ? 2U : 1U;
+  const Kind kind = element_kind(*rng_);
+  std::uint32_t type = element_type(kind);
 
   if (rng_->percent(bad_percent_)) type = rng_->below(5);
 
   put(Opcode::kCreate, {id, type});
-  add(id, is_text ? Kind::kTextElement : Kind::kView);
+  add(id, kind);
 }
 
 void Generator::op_create_text() {
@@ -440,8 +466,10 @@ void Generator::op_set_text() {
 }
 
 void Generator::op_listen() {
+  constexpr std::uint32_t kUnknownBit = tree::kEventMaskAll + 1U;
+
   const std::uint32_t mask =
-      rng_->percent(bad_percent_) ? rng_->word() | 0x1000U : rng_->below(0x1000);
+      rng_->percent(bad_percent_) ? rng_->word() | kUnknownBit : rng_->below(kUnknownBit);
 
   put(Opcode::kListen, {pick_id(), mask});
 }
@@ -509,13 +537,13 @@ void Generator::grow() {
   }
 
   const tree::NodeId id = new_id();
-  const bool is_text = rng_->percent(15);
+  const Kind kind = element_kind(*rng_);
 
-  put(Opcode::kCreate, {id, is_text ? 2U : 1U});
-  add(id, is_text ? Kind::kTextElement : Kind::kView);
+  put(Opcode::kCreate, {id, element_type(kind)});
+  add(id, kind);
   put(Opcode::kInsert, {pick_parent(Kind::kView), id, 0});
 
-  if (is_text) grow_text(id);
+  if (kind == Kind::kTextElement) grow_text(id);
 }
 
 void Generator::step() {

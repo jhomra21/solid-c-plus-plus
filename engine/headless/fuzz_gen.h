@@ -14,7 +14,7 @@
 
 namespace scx::fuzz {
 
-enum class Kind : std::uint8_t { kView, kTextElement, kTextNode };
+enum class Kind : std::uint8_t { kView, kTextElement, kTextNode, kTextInput };
 
 /** A node the writer's model believes is alive. */
 struct Entry {
