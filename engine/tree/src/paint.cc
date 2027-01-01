@@ -635,13 +635,13 @@ class Painter {
 
   /** Culling and drawing both take the offset from here, so a fault in it leaves them agreeing. */
   static Offset shadow_offset(const Node& node, const Scaling& scaling) {
-    float right = node.props.f32(PropId::kShadowX);
+    float across = node.props.f32(PropId::kShadowX);
     float down = node.props.f32(PropId::kShadowY);
 
     // A planted bug (tear): the two offsets change places.
-    if (planted::active(planted::kPaintShadowAxisSwapped)) std::swap(right, down);
+    if (planted::active(planted::kPaintShadowAxisSwapped)) std::swap(across, down);
 
-    return {.x = right * scaling.x, .y = down * scaling.y};
+    return {.x = across * scaling.x, .y = down * scaling.y};
   }
 
   /** Where the node's own box and shadow reach, in device pixels from the box's top left. */
@@ -747,10 +747,12 @@ class Painter {
     // A planted bug (tear): a mirrored box keeps the gradient's direction.
     const bool mirrors = !planted::active(planted::kPaintGradientUnmirrored);
 
-    return {.x = mirrors && view.flip_x ? -x : x,
-            .y = mirrors && view.flip_y ? -y : y,
-            .z = from,
-            .w = to};
+    return {
+        .x = mirrors && view.flip_x ? -x : x,
+        .y = mirrors && view.flip_y ? -y : y,
+        .z = from,
+        .w = to,
+    };
   }
 
   /** The part of the box fill_level shows: from the node's own bottom up. */
@@ -812,10 +814,12 @@ class Painter {
     // A planted bug (tear): a border's width stays in points on a scaled device.
     if (planted::active(planted::kPaintBorderUnscaled)) unit /= scale_;
 
-    const float border = border_visible(node)
-                             ? std::min({node.props.f32(PropId::kBorderWidth) * unit,
-                                         rect.width / 2.0F, rect.height / 2.0F})
-                             : 0.0F;
+    const float border = border_visible(node) ? std::min({
+                                                    node.props.f32(PropId::kBorderWidth) * unit,
+                                                    rect.width / 2.0F,
+                                                    rect.height / 2.0F,
+                                                })
+                                              : 0.0F;
 
     gpu::PaintInstance instance{
         .rect = rect,
