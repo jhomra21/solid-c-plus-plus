@@ -86,6 +86,11 @@ How they are tested: `bun run test:lint-rules` runs the anti-slop-cpp CLI on fix
 | `engine/js-v8/src/watchdog.h`, `.cc` | D-61 Q2: the dev watchdog thread |
 | `engine/js-jsc/src/jsc_runtime_mac.cc` | D-44: JavaScriptCore host registry and counters |
 | `engine/js-jsc/src/memory_watchdog_mac.h`, `.cc` | D-44: the memory watchdog thread |
+| `engine/services/include/scx/services/bridge.h` | D-74: the one service thread of an app |
+| `engine/services/include/scx/services/outbox.h`, `src/outbox.cc` | D-74: the mutex of the answers |
+| `engine/services/src/bridge.cc` | D-74: starts the service thread |
+| `engine/services/src/call_queue.h`, `call_queue.cc` | D-74: the mutex of the calls, and the wait for a cancel |
+| `engine/services/lab/test_services.cc` | D-74: lets a test put the steps of two threads in order (debug and sanitizer builds only) |
 | `engine/services/race-lab/main.cc` | D-74: a race on purpose, to see that the thread sanitizer reports one |
 
 Files with `.mm` suffix (`tools/bench/darwin/bare_metal_mac.mm` has a `std::atomic`) are not parsed by anti-slop-cpp, so none of these rules sees them.

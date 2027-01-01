@@ -11,6 +11,8 @@
 #include <string_view>
 #include <variant>
 
+#include "scx/core/utf8.h"
+
 /**
  * The engine-agnostic JS interface, in the style of React Native's JSI (D-11). Nothing here names
  * V8: a backend (scx-js-v8, and scx-js-jsc on macOS) implements `Runtime`, and the Host bridge,
@@ -178,8 +180,7 @@ class Value {
 /** A native function JS can call. Return an Error to throw it into the script. */
 using HostFunction = std::function<Result<Value>(std::span<const Value> args)>;
 
-/** True when `text` is well-formed UTF-8 (no overlong forms, no surrogates). */
-bool is_valid_utf8(std::string_view text);
+using scx::is_valid_utf8;
 
 /**
  * One JS runtime: an isolate or context with its own heap. Use it from one thread (D-23). Every

@@ -87,6 +87,8 @@ std::expected<void, std::string> check_environment() {
       kUploadFirstGlyphTwice,
       kShaderFindMissing,
       kShaderFindTwice,
+      kServiceSwapsIds,
+      kServiceNoThread,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};
