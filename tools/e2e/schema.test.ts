@@ -13,6 +13,28 @@
  *  5. The generator is not deterministic -> two runs write identical bytes.
  *  6. The schema itself is malformed (a duplicate prop id) -> the generator exits non-zero with a message and
  *     writes nothing.
+ *
+ * Phase 3 M0: every schema addition of Phase 3 lands at once, accepted and ignored by the engine
+ * (plans/phase-3-design.md, M0). Ways it can fail, written before the code (D-18). The cases that need no
+ * engine are in this file, the others in tools/e2e/text-input.test.ts. Row 7 is the first case above.
+ *
+ *  1. A new prop id collides with or reuses an old one, or an old element type, prop, op code or event bit
+ *     moves. [schema-ids-unique]
+ *  2. A Phase 2 bundle built before M0, with the Solid runtime script of its time, stops working, or gives
+ *     another tree or picture. [old-bundle-still-runs]
+ *  3. A prop on the wrong element type is accepted: directly or in a style, on create or on update, or `on`
+ *     names an element type that does not exist. [prop-wrong-type]
+ *  4. A new prop changes a picture before its milestone. [ignored-props-paint-nothing]
+ *  5. A text_input is created and breaks layout or paint: it is not sized as an empty view, or draws glyphs
+ *     or another box. [text-input-inert]
+ *  6. Native and WASM decode the additions differently. [rule:backends-agree]
+ *  7. The generated files drift from the JSON (bun run schema:check).
+ *  8. A text_input gets a child, element or text: by Solid at the call site, or by a raw op buffer in the
+ *     decoder. [text-input-no-children]
+ *  9. keys.json holds a duplicate or unknown entry and the generator takes it, the C++ and TS tables
+ *     disagree, or a string or usage id is not the one its source gives. [keys-table]
+ * 10. An element prop is accepted by the Style type, or inside `style` at run time.
+ *     [style-has-only-style-props]
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
