@@ -73,6 +73,25 @@
  * 36. Sizes and widths at the ends of their types overflow: a huge pixel size, a negative width, a line cap of one and the largest.
  *     [extreme-numbers]
  * 37. A bad command line or request list is taken for a run. [usage]
+ *
+ * Found in review of the first stage:
+ *
+ * 38. Layouts of widths a resize has left behind push the shapes out of the cache, so every frame of the resize shapes the texts again,
+ *     with one width for each text and frame or several. [resize-shapes-once]
+ * 39. The same for the paragraph lines of a text of several paragraphs, or each width keeps a copy of the text.
+ *     [resize-shapes-once-paragraphs]
+ * 40. A layout counts as left behind because its text was not asked for in a frame (it is off the screen, or nothing changed), and goes
+ *     before ones that are. [quiet-layouts-stay]
+ * 41. A layout that was left behind and is asked for again is still first to go, and is dropped in the frame that uses it; or two
+ *     nodes with one text at two widths drop each other's layout in turn. [left-layout-comes-back]
+ * 42. A frame far over the budget drops the shape it is painting from, so each further line shapes the whole paragraph again.
+ *     [painted-shape-stays]
+ * 43. The bytes counted for painted lines are not the bytes they take, or counting them walks every line of the layout.
+ *     [painted-bytes-counted]
+ * 44. The last line under a cap ends before its hard break although nothing of it was cut, so the offsets after the break are on no
+ *     line. [capped-line-keeps-break]
+ * 45. The lab tool reads a layout that the engine dropped. [again-after-drop]
+ * 46. A size that rounds to 0 draws glyphs one pixel large, because FreeType raises it to one pixel. [zero-size-draws-nothing]
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
