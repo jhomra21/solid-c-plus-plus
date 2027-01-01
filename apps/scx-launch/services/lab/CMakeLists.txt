@@ -1,0 +1,21 @@
+# The programs of tools/e2e/launch-apps.test.ts and launch-storage.test.ts: a JS app host with the launcher's real services, and the small program that the
+# tests open. The lab takes its folder from the environment, which the launcher must not, so no release build has it.
+if(SCX_PLANTED_BUGS)
+  add_executable(scx-launch-services-lab main.cc lab_apps.cc)
+  target_link_libraries(scx-launch-services-lab PRIVATE scx::runner scx::launch_services)
+  scx_target_defaults(scx-launch-services-lab)
+  if(WIN32)
+    # For getenv, as in scx-core.
+    target_compile_definitions(scx-launch-services-lab PRIVATE _CRT_SECURE_NO_WARNINGS)
+    scx_copy_d3d_runtime(scx-launch-services-lab)
+    add_executable(scx-launch-probe WIN32 probe_win.cc)
+    target_compile_definitions(scx-launch-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(scx-launch-probe PRIVATE user32)
+  else()
+    add_executable(scx-launch-probe probe_mac.mm)
+    target_link_libraries(scx-launch-probe PRIVATE "-framework AppKit")
+    target_compile_options(scx-launch-probe PRIVATE -fobjc-arc)
+  endif()
+  target_compile_features(scx-launch-probe PRIVATE cxx_std_23)
+  scx_target_defaults(scx-launch-probe)
+endif()

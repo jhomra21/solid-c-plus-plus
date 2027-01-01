@@ -54,6 +54,10 @@ export type LabOptions = {
   readonly env?: Readonly<Record<string, string>>;
   /** Keeps two runs of one fixture apart. */
   readonly label?: string;
+  /** Another program than scx-services-lab. */
+  readonly program?: string;
+  /** Script text that runs before the fixture. */
+  readonly before?: string;
 };
 
 /** One run of a fixture in scx-services-lab. Its output and trace stay in its folder, as the artifact. */
@@ -82,8 +86,8 @@ export class LabRun {
 
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
-    writeFileSync(bundle, await serviceScript(name, folder));
-    const command = [binary("scx-services-lab", backend), "--bundle", bundle, "--title", title, "--trace", join(folder, "trace.jsonl"), ...(options.args ?? [])];
+    writeFileSync(bundle, (options.before ?? "") + (await serviceScript(name, folder)));
+    const command = [binary(options.program ?? "scx-services-lab", backend), "--bundle", bundle, "--title", title, "--trace", join(folder, "trace.jsonl"), ...(options.args ?? [])];
 
     return new LabRun(folder, title, Bun.spawn(command, { stdout: "pipe", stderr: "pipe", env: { ...process.env, SCX_DAMAGE_CHECK: "0", ...options.env } }));
   }
@@ -118,6 +122,10 @@ export class LabRun {
     return code;
   }
 
+  get pid(): number {
+    return this.child.pid;
+  }
+
   /** The window is being closed from now on. Only the first time counts. */
   closeAsked(): void {
     this.closeAskedAt ??= performance.now();
@@ -132,7 +140,8 @@ export class LabRun {
 
   /** What the fixture last reported under that name. */
   reported(name: string): string | undefined {
-    return reports(this.err).findLast((entry) => entry.name === name)?.text;
+    // A long line arrives in parts, and the last one may not be whole yet.
+    return reports(this.err.slice(0, this.err.lastIndexOf("\n") + 1)).findLast((entry) => entry.name === name)?.text;
   }
 
   /** Waits for the report. A process that ended without it fails at once, with what it wrote. */
