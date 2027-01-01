@@ -299,8 +299,8 @@ Written before the code (D-18). This part of T5 deletes nothing: it proves which
 | `bun run test:tear` | `bunx --bun tear --version` (must be 0.4.0) and `bun test tools/tear/gen` |
 | `bun run test:tear:models` | `tear test` over `models/`, 50 runs, seed 1, side by side; the reload model is left out of a machine with no native build |
 | `bun run test:props` | `bun test tools/tear/props`: every rule, 100 cases each, seed 1 |
-| `bun run test:props:pictures`, `test:props:trees` | The same in two halves, for CI: the files that read pictures (`pixels`, `metamorphic`, `reference`), and every other file |
-| `bun run test:tear:plant:ref` | The plants of `picture-equals-reference` that run on every commit (the `ref-plants` job part) |
+| `bun run test:props:pictures`, `test:props:trees`, `test:props:instances` | The same in three parts, for CI: the files that read pictures (`pixels`, `metamorphic`, `reference`), every other file but `tree`, and `tree` (`instances-match-tree`) |
+| `bun run test:tear:plant:props`, `:ref`, `:instances`, `:models`, `:reload` | The plants that run on every commit, one script a CI step: the other property tests', those of `picture-equals-reference`, of `instances-match-tree`, of the models but the reload one, and of the reload model |
 | `bun run test:tear:plant` | Each plant: the rule fails with its own name and a token, the token fails the same way, and passes without the plant. A test with no plant fails the script. Output goes to `artifacts/tear/t0/`. |
 | `bun run test:tear:nightly` | The rules with `PBT_PROFILE=nightly` (1,000 cases) and the date as the seed, and the other nightly stages (below) |
 
@@ -328,6 +328,20 @@ Pins run on every commit: `test:props` runs every `props/*.prop.test.ts`, which 
 The other picture rules compare the engine with itself, so a fault in a shader, the blend state or the read-back is the same on both sides. `picture-equals-reference` (`props/reference.prop.test.ts`) compares the GPU with the CPU reference (`tools/ref`, see "The tear rule" there for the results, the shares and the failure list). Its apps come from the edit and paint generators and from `gen/look-gen.ts`, which draws borders, gradients, blurred shadows, rounded clips and mirrored text; the single-prop apps of the general generator almost never draw them. A run has 40 cases per commit and 1,000 at night.
 
 `instances-match-tree` (`props/tree.prop.test.ts`) checks what that rule takes as given: the numbers paint puts into each instance, against a model computed from the tree dump (`tools/ref`, "The instances against the tree", which also lists its four plants). It needs a GPU adapter for the scene file.
+
+The rule and its plants have steps of their own, outside the `rules` and `plants` job parts, which had no room for them under 240 s. The CI `tear` steps of `native.yml`:
+
+| Job part | Steps |
+| --- | --- |
+| `rules` | `test:tear`, `test:props:trees` |
+| `pictures` | `test:props:pictures` |
+| `models` | `test:tear:models`, `test:props:instances` |
+| `plants` | `test:tear:plant:props` |
+| `ref-plants` | `test:tear:plant:ref` (on hosted macOS only a report up to `REF_REPORT_LAST_DAY`), `test:tear:plant:instances` (gates everywhere) |
+| `model-plants` | `test:tear:plant:models` |
+| `reload-plants` | `test:tear:plant:reload` |
+
+The ubuntu `wasm` job runs `test:tear:plant` and `test:props`, which take every file and plant and skip what needs a native build.
 
 Ten plants change how the GPU draws (`engine/gpu/src/shaders.cc` swaps one text in the shader, and stops with status 2 unless it is there exactly once). Four run on every commit, six at night. The plant run keeps no compiled shader, and replays the failure from the kept files too.
 

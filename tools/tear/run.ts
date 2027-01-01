@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-ref | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -185,12 +185,19 @@ async function reportOnly(command: readonly string[], env: Readonly<Record<strin
   if (finished.code !== 0) console.log(`::warning title=picture-equals-reference (reports until ${until}, then gates)::${command.join(" ")} ended with code ${finished.code}`);
 }
 
-type PropSet = "all" | "pictures" | "trees";
+/** The parts CI runs the rule files in; `all` is every file. */
+type PropSet = "all" | "pictures" | "trees" | "instances";
+
+function propSetOf(file: string): PropSet {
+  if (file === TREE_FILE) return "instances";
+
+  return PICTURE_FILES.has(file) ? "pictures" : "trees";
+}
 
 function propFiles(set: PropSet): readonly string[] {
   return readdirSync(PROPS_DIRECTORY)
     .filter((name) => name.endsWith(".prop.test.ts"))
-    .filter((name) => set === "all" || PICTURE_FILES.has(name) === (set === "pictures"))
+    .filter((name) => set === "all" || propSetOf(name) === set)
     .map((name) => `./${join(PROPS_DIRECTORY, name)}`);
 }
 
@@ -208,7 +215,7 @@ async function propsStep(env: Readonly<Record<string, string>>, set: PropSet = "
     }),
   );
 
-  if (set !== "pictures") await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
+  if (set === "all" || set === "trees") await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
 }
 
 /** The nightly run also prints 50 apps and checks that each builds the tree its interpreter builds ([printed-equals-interpreter]). */
@@ -463,20 +470,20 @@ async function proveOnePlant(plant: Plant): Promise<void> {
 }
 
 /**
- * Which plants a run proves: all of them, or one of the four CI job parts that keep each part's tear steps under 4 minutes: the
- * property tests' plants, those of the reference rule, the other models' plants, and the reload model's six, which run on every
- * engine of the machine.
+ * Which plants a run proves: all of them, or one of the CI steps that keep each tear step under 4 minutes: those of the reference
+ * rule, those of the instances rule, the other property tests', the models' but the reload one, and the reload model's six, which
+ * run on every engine of the machine.
  */
-type PlantSet = "all" | "props" | "reference" | "models" | "reload";
+type PlantSet = "all" | "props" | "reference" | "instances" | "models" | "reload";
 
-function inSet(plant: Plant, set: PlantSet): boolean {
-  if (set === "all") return true;
+function plantSetOf(plant: Plant): PlantSet {
+  if (plant.test.endsWith("reload.tear.ts")) return "reload";
 
-  if (plant.test.endsWith("reload.tear.ts")) return set === "reload";
+  if (isModel(plant)) return "models";
 
-  if (isModel(plant)) return set === "models";
+  if (plant.test.endsWith(REFERENCE_FILE)) return "reference";
 
-  return set === (plant.test.endsWith(REFERENCE_FILE) ? "reference" : "props");
+  return plant.test.endsWith(TREE_FILE) ? "instances" : "props";
 }
 
 async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void> {
@@ -486,9 +493,9 @@ async function plantStep(nightly: boolean, set: PlantSet = "all"): Promise<void>
     if (!PLANTS.some((plant) => plant.rule === title)) fail(`the test "${title}" has no plant in tools/tear/plants/plants.ts`);
   }
 
-  const due = PLANTS.filter((plant) => inSet(plant, set) && (nightly || plant.nightly !== true));
+  const due = PLANTS.filter((plant) => (set === "all" || plantSetOf(plant) === set) && (nightly || plant.nightly !== true));
 
-  for (const plant of PLANTS.filter((each) => inSet(each, set) && !due.includes(each))) console.log(`plant ${plant.name}: proven by the nightly run only`);
+  for (const plant of PLANTS.filter((each) => (set === "all" || plantSetOf(each) === set) && !due.includes(each))) console.log(`plant ${plant.name}: proven by the nightly run only`);
 
   await inPool(due, PARALLEL, async (plant) => {
     await timed(`plant ${plant.name}`, () => proveOnePlant(plant));
@@ -533,6 +540,9 @@ async function main(mode: string | undefined): Promise<void> {
     case "props-trees":
       await propsStep({}, "trees");
       break;
+    case "props-instances":
+      await propsStep({}, "instances");
+      break;
     case "nightly":
       await nightlyStages();
       break;
@@ -567,6 +577,9 @@ async function main(mode: string | undefined): Promise<void> {
       break;
     }
 
+    case "plant-instances":
+      await plantStep(false, "instances");
+      break;
     case "plant-models":
       await plantStep(false, "models");
       break;
@@ -574,7 +587,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-ref | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-ref | plant-instances | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });
