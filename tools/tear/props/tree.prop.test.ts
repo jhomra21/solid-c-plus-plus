@@ -19,6 +19,8 @@ import { SCHEMA_TABLES } from "../gen/tables.ts";
 import { killStrays } from "../hosts/native.ts";
 import { PIXEL_VIEWPORT } from "../hosts/pixels.ts";
 import { drawTree } from "../hosts/tree.ts";
+import { SMALL_TEXT_PAST_ITS_BOX } from "../pins/small-text-past-its-box.ts";
+import { TEXT_WITH_NO_SIZE } from "../pins/text-with-no-size.ts";
 import { assertShares, failure, NATIVE_HERE, SEED, tallyOf, TIMEOUT_MS } from "./support.ts";
 import { visible } from "./visible.ts";
 
@@ -137,14 +139,15 @@ function skipped(): boolean {
   return true;
 }
 
-propTest(
-  RULE,
-  { seed: SEED, timeout: TIMEOUT_MS, profile: "tree-instances" },
-  property(gen.record({ spec: apps, scale: gen.constantFrom(...SCALES) }), async ({ spec, scale }) => {
-    if (skipped()) return;
-    cover(spec, scale, await compare(spec, scale));
-  }),
-);
+const generated = property(gen.record({ spec: apps, scale: gen.constantFrom(...SCALES) }), async ({ spec, scale }) => {
+  if (skipped()) return;
+  cover(spec, scale, await compare(spec, scale));
+});
+
+/** A plant has to be found by a generated app, so a plant run leaves the pins out. */
+const pinned = Bun.env["SCX_PLANT_BUG"] === undefined ? generated.example([{ spec: TEXT_WITH_NO_SIZE, scale: 1 }]).example([{ spec: SMALL_TEXT_PAST_ITS_BOX, scale: 1 }]) : generated;
+
+propTest(RULE, { seed: SEED, timeout: TIMEOUT_MS, profile: "tree-instances" }, pinned);
 
 const entries = (style: Readonly<Record<string, StyleEntry["value"]>>): readonly StyleEntry[] => Object.entries(style).map(([key, value]) => ({ key, value }));
 

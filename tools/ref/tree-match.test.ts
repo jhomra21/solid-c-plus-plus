@@ -131,3 +131,50 @@ describe("a glyph that is wrong", () => {
     expect(first(letter(250, 104))).toContain("reach must be inside");
   });
 });
+
+// Nothing in paint moves a glyph for a plant, so these are what shows that the reach still notices a glyph in the wrong place.
+describe("the bound on where a glyph is", () => {
+  // Em 10 in the box 10..70 by 100..120, and a line of at most 60. Ink is 10 and rounding 2 px, 3 px mirrored.
+  const plain = items(1, text([10, 100, 60, 20], "ab", { font_size: 10 }));
+  const mirrored = items(1, text([10, 100, 60, 20], "ab", { font_size: 10, scale_x: -1, scale_y: -1 }));
+  const backwards = (x: number, y: number) => glyph([x, y, 5, 7], [5 / SIDE, 7 / SIDE, -5 / SIDE, -7 / SIDE], { color: INK });
+
+  test("[glyph-reach] on the bound passes and one pixel past it fails, on each side", () => {
+    const sides = [
+      { on: letter(-2, 104), past: letter(-3, 104) },
+      { on: letter(77, 104), past: letter(78, 104) },
+      { on: letter(11, 88), past: letter(11, 87) },
+      { on: letter(11, 125), past: letter(11, 126) },
+    ];
+
+    for (const { on, past } of sides) {
+      expect(problemOf([on], plain)).toBeUndefined();
+      expect(problemOf([past], plain)).toContain("reach must be inside");
+    }
+  });
+
+  test("[glyph-reach] mirrored on both axes, the bound is a pixel wider and still holds on each side", () => {
+    const sides = [
+      { on: backwards(-3, 104), past: backwards(-4, 104) },
+      { on: backwards(78, 104), past: backwards(79, 104) },
+      { on: backwards(11, 87), past: backwards(11, 86) },
+      { on: backwards(11, 126), past: backwards(11, 127) },
+    ];
+
+    for (const { on, past } of sides) {
+      expect(problemOf([on], mirrored)).toBeUndefined();
+      expect(problemOf([past], mirrored)).toContain("reach must be inside");
+    }
+  });
+
+  test("[glyph-reach] a mirrored text drawn as if it were not", () => {
+    // A box 10 wide, 100..110, and a line of 140 that starts at its right edge: the reach is -43..123.
+    const narrow = items(1, text([100, 100, 10, 20], "abcdef", { font_size: 10, scale_x: -1 }));
+    const turned = (x: number) => glyph([x, 104, 5, 7], [5 / SIDE, 0, -5 / SIDE, 7 / SIDE], { color: INK });
+
+    expect(problemOf([letter(105, 104)], narrow)).toContain("texel size");
+    expect(problemOf([turned(130)], narrow)).toContain("reach must be inside");
+    // A limit of the rule: texels read backwards but placed unmirrored pass while they stay inside the reach.
+    expect(problemOf([turned(115)], narrow)).toBeUndefined();
+  });
+});

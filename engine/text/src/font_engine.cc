@@ -408,6 +408,13 @@ std::expected<void, std::string> FontEngine::Impl::fill_quads(CachedLine& line, 
   line.layout.glyphs.clear();
   line.quads_epoch = 0;
 
+  // FreeType raises a size under 1 px to 1 px, so a line with no size would still draw specks.
+  if (line.key.units == 0) {
+    line.quads_epoch = epoch;
+
+    return {};
+  }
+
   for (const ShapedGlyph& placed : line.glyphs) {
     auto made = glyph(index, placed.id, pixel_size);
 

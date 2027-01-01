@@ -183,8 +183,25 @@ describe("texts", () => {
 
     expect(run?.color).toEqual([0, 0, 0, 255]);
     expect(run?.glyphs).toEqual({ least: 1, most: 4 });
-    // Em 10. The line may be (5 + 1) x 20 = 120 long: 10 - 10 to 130 + 10. Tall 12.5: min(10, 17.5) - 10 to max(30, 22.5) + 10.
-    close(run?.reach, [0, 0, 140, 40]);
+    // Em 10, 2 px of rounding. The line may be (5 + 1) x 20 = 120 long: 10 - 12 to 130 + 12. Tall 12.5: min(10, 17.5) - 12 to max(30, 22.5) + 12.
+    close(run?.reach, [-2, -2, 142, 42]);
+  });
+
+  test("a text whose size on screen rounds to 0 in 26.6 units has no glyphs", () => {
+    // 16 x 0.0001 is 0.1 of 1/64 px; 16 x 0.001 is 1.02 of it.
+    expect(textsOf(items(1, text([0, 0, 60, 20], "ab", { font_size: 16, scale_y: 0.0001 })))).toEqual([]);
+    expect(textsOf(items(1, text([0, 0, 60, 20], "ab", { font_size: 16, scale_y: 0.001 })))).toHaveLength(1);
+  });
+
+  test("reach of a small text allows for 1 px ink and for rounding, 2 px an axis and 3 px on a mirrored one", () => {
+    const [small] = textsOf(items(1, text([10, 10, 60, 20], "a", { font_size: 0.5 })));
+    const [mirrored] = textsOf(items(1, text([10, 10, 60, 20], "a", { font_size: 0.5, scale_x: -1, scale_y: -1 })));
+
+    // Em 0.5, ink 1. Line (1 + 1) x 2 x 0.5 = 2 long, tall 0.625.
+    // x: 10 - 1 - 2 to 70 + 1 + 2. y: min(10, 29.375) - 1 - 2 to max(30, 10.625) + 1 + 2.
+    close(small?.reach, [7, 7, 73, 33]);
+    // Scale -1 about the middle keeps the box; ink and rounding are 1 + 3. The line is 2, inside the box.
+    close(mirrored?.reach, [6, 6, 74, 34]);
   });
 
   test("a text out of view, of spaces or of another script needs no glyph", () => {

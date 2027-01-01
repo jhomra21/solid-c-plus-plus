@@ -149,19 +149,32 @@ function paintOf(placed: Placed): BoxItem[] {
 
 const textOf = (node: DumpElement): string => node.children.map((child) => (child.type === "text_node" ? child.text : "")).join("");
 
+/** The size paint asks the font for, in device pixels. */
+const emOf = ({ node, frame, device }: Placed): number => f(f(numberOf(node, "font_size", 14)) * f(uniform(frame) * device.scale));
+
+/**
+ * What whole pixels can move ink by on one axis (engine/text/README.md, engine/tree/README.md): the pen and the glyph's own
+ * position are each rounded by up to 0.5 and a bitmap covers whole pixels, 2 in all. A mirrored line is flipped inside the box's
+ * rounded edges, each up to 0.5 off.
+ */
+const rounding = (factor: number): number => (factor < 0 ? 3 : 2);
+
 /** A line starts at the box's left edge and is not wrapped; mirrored, it may end up against the right edge. */
 function reachOf(placed: Placed, text: string): Vec4 {
   const { node, frame, device } = placed;
   const [x, y, width, height] = deviceRect(frame, [0, 0, f(node.rect.width), f(node.rect.height)], device.scale);
-  const em = numberOf(node, "font_size", 14) * uniform(frame) * device.scale;
+  const em = emOf(placed);
+  // Glyphs are never rendered under 1 px, whatever the size the line is laid out at.
+  const ink = Math.max(em, 1);
   const padding = numberOf(node, "padding_left", numberOf(node, "padding", 0)) * Math.abs(frame.sx) * device.scale;
   const advance = ([...text].length + 1) * 2 * em + padding;
   const tall = Math.max(numberOf(node, "line_height", 0) * uniform(frame) * device.scale, 1.25 * em);
-  const above = em * (1 + 0.5 * (text.match(/\p{M}/gu)?.length ?? 0));
+  const above = ink * (1 + 0.5 * (text.match(/\p{M}/gu)?.length ?? 0));
+  const [sideways, upright] = [rounding(frame.sx), rounding(frame.sy)];
   const right = x + width;
-  const across: readonly [number, number] = frame.sx < 0 ? [Math.min(x, right - advance) - em, right + em] : [x - em, Math.max(right, x + advance) + em];
+  const across: readonly [number, number] = frame.sx < 0 ? [Math.min(x, right - advance) - ink, right + ink] : [x - ink, Math.max(right, x + advance) + ink];
 
-  return [across[0], Math.min(y, y + height - tall) - above, across[1], Math.max(y + height, y + tall) + above];
+  return [across[0] - sideways, Math.min(y, y + height - tall) - above - upright, across[1] + sideways, Math.max(y + height, y + tall) + above + upright];
 }
 
 /** A text that starts with a letter or a digit, drawn large enough and wholly in view, shows at least that glyph. */
@@ -179,7 +192,8 @@ function glyphsOf(placed: Placed, clip: Clip | undefined): TextItem[] {
   const { node, at, frame, opacity } = placed;
   const text = textOf(node);
 
-  if (node.type !== "text" || text === "") return [];
+  // A size that rounds to 0 in the font's 1/64 px units draws no glyphs.
+  if (node.type !== "text" || text === "" || Math.round(emOf(placed) * 64) === 0) return [];
   const color = colorOf(node, "text_color", [0, 0, 0, 255]);
   // One glyph at most for each character that is not a space; other scripts can have more glyphs than characters.
   const most = /^[\x20-\x7e]*$/u.test(text) ? text.replaceAll(" ", "").length : Number.POSITIVE_INFINITY;
