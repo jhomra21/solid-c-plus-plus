@@ -60,6 +60,8 @@ Found while writing this. They go into the phase 3 design's 4.9.2:
 
 ## 4. The service bridge
 
+Built in L1b. What it is now, with its rules and limits, is in `engine/services/README.md`; where this section and that file differ, the changes are listed in 4.4.
+
 D-17 says that desktop features are typed C++ services. None exists yet, and the DAW will need the same bridge for files, audio devices and plugins. L1 builds the smallest version that is right.
 
 ### 4.1 Shape
@@ -155,6 +157,22 @@ D-58 H asks for a decision before any new thread; D-74 is that decision. Listing
 - **Tests of the bridge itself** cannot use fixtures, because those have no thread. They run a windowed test host with a real worker and the service `test` (`sleep(ms)`, `hang()`, `throws()`, `echo(value)`), which exists in debug and asan builds only, like the planted bugs.
 
 Rune needs no bridge, because its app code is Rust. It does run slow work off the interface thread (`crates/rune-core/src/task.rs`): `task::spawn` uses a shared group of threads that keeps up to two ready, starts another when none is free, and ends them when they are idle; `task::serve` gives a long-lived service a thread of its own, which takes its messages in order. Switchblade puts an interface per area in front of its native code, with a live and a demo version (`src/host/apps_service.blood`). The fixture follows that.
+
+### 4.4 As built (L1b)
+
+What differs from the text above, or was open in it:
+
+- **The end of a stuck run comes before the window is taken down.** The second of 4.2 covers the calls that wait and the end of the thread itself, because code that a service loads can hang there too. If the thread is still there, the process ends before the GPU and the window are destroyed.
+- **The window may stay on the screen for that second.** When M11 adds hiding, an app that quits hides its window first.
+- **A deadline is decided when the frame thread looks.** An answer that is there at that moment counts.
+- **A timeout or a cancel may overtake.** The order of answers is promised for answers only.
+- **A method must not depend on the frame thread,** which handles no messages while it waits at the end.
+- **A cancelled call that nobody catches is an error,** like any other failure. Solid itself ignores the promise of a run that was replaced.
+- **The host takes only ids that rise.** One that was used before is a `TypeError`.
+- **Only an answer of a service counts as dropped** in the report at the end of a run, not a timeout that came second.
+- **`onAnswers` calls its function with four plain arguments for each answer** (`tag`, `id`, `ok`, `json`), all in one entry.
+- **The fixture has the limits of the bridge,** so a headless run does not accept what a window refuses.
+
 ## 5. The two services
 
 ### 5.1 `apps`
@@ -327,11 +345,11 @@ Limits. The plan says they are set after measuring, so these are goals until L1e
 
 1. That an app opened through AppsFolder counts as "started by the foreground process" when the shell or a broker starts it (E5).
 2. Which release format gives the zone rules most simply. Compiled zone files end with a rule for all later years; where to take a pinned copy for the generator is checked in L1a.
-3. That the thread sanitizer works with our toolchain on macOS (E7).
+3. Answered in L1b (E7): the thread sanitizer works with our toolchain on the macOS runner. It reports a race that is there on purpose, and is quiet on the same work under a lock and on two apps with a window.
 4. The comment about the crash on Windows 11 26H2 is one person's report.
 5. 316 ms for the app list is one run on one PC, through PowerShell. The C++ version is measured in L1c.
 7. That `ShellExecuteExW` blocks while Windows asks the user for permission (from memory; L1c checks it).
-8. That Solid ignores the rejection of a call whose memo run was replaced (L1b checks it; if it does not, the wrapper swallows `cancelled`).
+8. Answered in L1b: Solid 2.0.5 ignores the rejection of a call whose memo run was replaced or disposed, on V8 and on JavaScriptCore (`[service-replaced-call]`). The wrapper swallows nothing.
 
 ## 11. Changes after Fable's review (2026-12-31)
 
