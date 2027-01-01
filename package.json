@@ -26,6 +26,7 @@
     "test:tear:nightly": "bun tools/tear/run.ts nightly",
     "test:props": "bun tools/tear/run.ts props",
     "test:props:trees": "bun tools/tear/run.ts props-trees",
+    "test:props:text": "bun tools/tear/run.ts props-text",
     "test:props:pictures": "bun tools/tear/run.ts props-pictures",
     "test:e2e": "bun tools/e2e/run.ts",
     "test:asan": "bun tools/build/asan.ts",

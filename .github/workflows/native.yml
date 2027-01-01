@@ -205,6 +205,11 @@ jobs:
         if: matrix.part == 'models'
         run: bun run test:tear:models
 
+      # In this job because it has the most time left.
+      - name: tear (property tests over generated texts)
+        if: matrix.part == 'models'
+        run: bun run test:props:text
+
       - name: tear (planted bugs, replay)
         if: matrix.part == 'plants'
         run: bun run test:tear:plant:props

@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-text | plant-ref | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-text | plant | plant-props | plant-text | plant-ref | plant-models | plant-reload | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -161,7 +161,7 @@ async function timed<T>(name: string, body: () => Promise<T>): Promise<T> {
 /** The rule files that read pictures. CI runs them in one job and every other file in another, so each job has room under its limit. */
 const REFERENCE_FILE = "reference.prop.test.ts";
 
-/** The rules over generated texts, whose plants are a step of their own. */
+/** The rules over generated texts, which are a step of their own, and so are their plants. */
 const TEXT_FILE = "text-layout.prop.test.ts";
 
 const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts", REFERENCE_FILE]);
@@ -186,12 +186,18 @@ async function reportOnly(command: readonly string[], env: Readonly<Record<strin
   if (finished.code !== 0) console.log(`::warning title=picture-equals-reference (reports until ${until}, then gates)::${command.join(" ")} ended with code ${finished.code}`);
 }
 
-type PropSet = "all" | "pictures" | "trees";
+type PropSet = "all" | "pictures" | "text" | "trees";
+
+function propSetOf(name: string): PropSet {
+  if (name === TEXT_FILE) return "text";
+
+  return PICTURE_FILES.has(name) ? "pictures" : "trees";
+}
 
 function propFiles(set: PropSet): readonly string[] {
   return readdirSync(PROPS_DIRECTORY)
     .filter((name) => name.endsWith(".prop.test.ts"))
-    .filter((name) => set === "all" || PICTURE_FILES.has(name) === (set === "pictures"))
+    .filter((name) => set === "all" || propSetOf(name) === set)
     .map((name) => `./${join(PROPS_DIRECTORY, name)}`);
 }
 
@@ -209,7 +215,7 @@ async function propsStep(env: Readonly<Record<string, string>>, set: PropSet = "
     }),
   );
 
-  if (set !== "pictures") await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
+  if (set === "all" || set === "trees") await timed("cost per case", () => expectZero([process.execPath, join("tools", "tear", "cost.ts")]));
 }
 
 /** The nightly run also prints 50 apps and checks that each builds the tree its interpreter builds ([printed-equals-interpreter]). */
@@ -528,6 +534,9 @@ async function main(mode: string | undefined): Promise<void> {
     case "props-pictures":
       await propsStep({}, "pictures");
       break;
+    case "props-text":
+      await propsStep({}, "text");
+      break;
     case "props-trees":
       await propsStep({}, "trees");
       break;
@@ -575,7 +584,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "reload");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | plant | plant-props | plant-text | plant-ref | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-text | plant | plant-props | plant-text | plant-ref | plant-models | plant-reload | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });
