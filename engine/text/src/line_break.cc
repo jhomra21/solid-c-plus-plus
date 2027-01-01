@@ -5,6 +5,7 @@
 #include <span>
 
 #include "scx/core/nth.h"
+#include "scx/text/limits.h"
 #include "unicode.h"
 
 namespace scx::text {
@@ -13,6 +14,8 @@ namespace {
 
 constexpr std::int64_t kUnits = 64;
 constexpr std::int64_t kNoLimit = std::numeric_limits<std::int64_t>::max();
+
+static_assert(std::numeric_limits<std::int32_t>::max() / kUnits == kMaxPenPixels);
 
 /** The whole pixel at or below a place in 26.6 units. */
 std::int64_t floor_pixels(std::int64_t units) {

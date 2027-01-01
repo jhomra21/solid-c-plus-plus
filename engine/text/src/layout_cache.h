@@ -2,14 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <list>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
+#include "entry_list.h"
 #include "line_break.h"
 #include "scx/text/paragraph.h"
 #include "shape.h"
@@ -58,15 +56,6 @@ class TextIdentity {
 // never on a hit.
 using IdentityPtr = std::shared_ptr<const TextIdentity>;
 
-struct CacheEntry {
-  std::size_t hash = 0;
-  std::size_t bytes = 0;
-  /** The cache's clock when it was last used. */
-  std::uint64_t used = 0;
-  /** The frame it was last used in. */
-  std::uint64_t frame = 0;
-};
-
 /** A paragraph's shape, found by its identity. */
 struct ShapeEntry : CacheEntry {
   IdentityPtr identity;
@@ -74,7 +63,7 @@ struct ShapeEntry : CacheEntry {
 };
 
 /** The lines of one paragraph of a text with several. */
-struct LinesEntry : CacheEntry {
+struct LinesEntry : VersionedEntry<LinesEntry> {
   IdentityPtr identity;
   ParagraphSpec spec;
   ParagraphLines lines;
@@ -100,7 +89,7 @@ struct LayoutPart {
 };
 
 /** One text broken and aligned for one `LineSpec`. It needs no shape to be measured. */
-struct LayoutEntry : CacheEntry {
+struct LayoutEntry : VersionedEntry<LayoutEntry> {
   LayoutEntry() : view(*this) {}
 
   std::uint64_t id = 0;
@@ -120,80 +109,16 @@ struct LayoutEntry : CacheEntry {
 
 std::size_t hash_of(const StyledText& key);
 
-/** What a list node, its index entry and the allocator cost for one entry. */
-inline constexpr std::size_t kNodeBytes = 128;
-
-/** Entries in order of use, found by hash. Entries never move in memory. */
-template <typename Entry>
-class EntryList {
- public:
-  /** The entry with this hash that `matches`, or null. */
-  template <typename Matches>
-  Entry* find(std::size_t hash, Matches matches) {
-    const auto [first, last] = index_.equal_range(hash);
-
-    for (auto at = first; at != last; ++at) {
-      if (matches(std::as_const(*at->second))) {
-        entries_.splice(entries_.begin(), entries_, at->second);
-
-        return &*at->second;
-      }
-    }
-
-    return nullptr;
-  }
-
-  Entry& add(std::size_t hash) {
-    Entry& made = entries_.emplace_front();
-
-    made.hash = hash;
-    index_.emplace(hash, entries_.begin());
-
-    return made;
-  }
-
-  /** The least recently used entry, or null. */
-  const Entry* oldest() const { return entries_.empty() ? nullptr : &entries_.back(); }
-
-  /** Drops the least recently used entry and returns the bytes it was counted as. */
-  std::size_t drop_oldest() {
-    const auto entry = std::prev(entries_.end());
-    const auto [first, last] = index_.equal_range(entry->hash);
-    const std::size_t bytes = entry->bytes;
-
-    for (auto at = first; at != last; ++at) {
-      if (at->second == entry) {
-        index_.erase(at);
-
-        break;
-      }
-    }
-
-    entries_.erase(entry);
-
-    return bytes;
-  }
-
-  std::size_t size() const { return entries_.size(); }
-
-  void clear() {
-    index_.clear();
-    entries_.clear();
-  }
-
- private:
-  // PERF: as in TextCache, a hit moves the entry to the front with an O(1) splice, and the index,
-  // the layouts handed out and their spans hold addresses that must survive that move.
-  using Entries = std::list<Entry>;
-
-  Entries entries_;
-  std::unordered_multimap<std::size_t, typename Entries::iterator> index_;
-};
-
 /**
  * The shapes, lines, layouts and quads of laid-out texts (plans/phase-3-design.md, 4.1.7). Over its
- * room it drops what can be made again from a kept key first, shapes and quads, oldest first, and
- * lines and layouts only when none of those is left that this frame does not use.
+ * room it drops, each oldest first:
+ *
+ * 1. lines and layouts that were left behind, a layout with its quads: a resize makes one for each
+ *    width it passes, and nothing asks for them again;
+ * 2. shapes and quads, which can be made again from a kept key;
+ * 3. other lines and layouts.
+ *
+ * Nothing that this frame uses is dropped, except as `trim` says.
  */
 class LayoutCache {
  public:
@@ -206,23 +131,33 @@ class LayoutCache {
   LayoutEntry* find_ref(const LayoutRef& ref, const StyledText& key, const LineSpec& spec,
                         bool cut);
 
-  /** Each is used this frame, and counted by `resize` once it is filled. */
+  /** The key kept for a text that has a layout, or null. */
+  IdentityPtr find_identity(const StyledText& key, std::size_t hash) const;
+
+  /** Each is used this frame, and counted by `resize` once it is filled. `hash` is the text's. */
   ShapeEntry& add_shape(std::size_t hash) { return used(shapes_.add(hash)); }
-  LinesEntry& add_lines(std::size_t hash) { return used(lines_.add(hash)); }
-  LayoutEntry& add_layout(std::size_t hash);
-  PaintEntry& add_paint(std::uint64_t layout_id) { return used(paints_.add(layout_id)); }
+  LinesEntry& add_lines(const ParagraphSpec& spec, std::size_t hash);
+  LayoutEntry& add_layout(const LineSpec& spec, bool cut, std::size_t hash);
+  /** Counted here; `repaint` counts the quads of its lines. */
+  PaintEntry& add_paint(const LayoutEntry& layout);
+
+  /** Counts the quads of one line again, which took `before` of them. */
+  void repaint(PaintEntry& entry, const PaintedLine& line, std::size_t before);
 
   IdentityPtr make_identity(const StyledText& key, std::size_t hash);
 
   void resize(ShapeEntry& entry);
   void resize(LinesEntry& entry);
   void resize(LayoutEntry& entry);
-  void resize(PaintEntry& entry);
 
   void begin_frame() { ++frame_; }
   std::uint64_t frame() const { return frame_; }
 
-  /** Drops entries until `bytes()` fits, or only what this frame uses is left. */
+  /**
+   * Drops entries until `bytes()` fits, or only what this frame uses is left. More than
+   * `kMaxFrameOverdraftBytes` over, it drops shapes and lines this frame used too, but never the
+   * shape used last: the next line painted is most likely from it.
+   */
   void trim(std::size_t room);
 
   void clear();
@@ -247,8 +182,24 @@ class LayoutCache {
     return entry == nullptr ? nullptr : &used(*entry);
   }
 
+  template <typename Entry>
+  Entry* used(VersionedList<Entry>& list, Entry* entry);
+
+  template <typename Entry>
+  Entry& added(VersionedList<Entry>& list, Entry& entry);
+
   template <typename A, typename B>
-  bool drop_older(EntryList<A>& a, EntryList<B>& b, bool even_if_used);
+  bool drop_older(A& a, B& b, bool even_if_used);
+
+  bool drop_left();
+
+  void drop(ShapeEntry& entry);
+  void drop(LinesEntry& entry);
+  /** With its quads. */
+  void drop(LayoutEntry& entry);
+  void drop(PaintEntry& entry);
+
+  void forget(const CacheEntry& entry);
 
   void count(CacheEntry& entry, std::size_t bytes);
 
@@ -260,8 +211,8 @@ class LayoutCache {
   std::uint64_t last_id_ = 0;
   std::uint64_t evictions_ = 0;
   EntryList<ShapeEntry> shapes_;
-  EntryList<LinesEntry> lines_;
-  EntryList<LayoutEntry> layouts_;
+  VersionedList<LinesEntry> lines_;
+  VersionedList<LayoutEntry> layouts_;
   EntryList<PaintEntry> paints_;
 };
 

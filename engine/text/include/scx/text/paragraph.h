@@ -25,7 +25,14 @@ enum class Wrap : std::uint8_t { kWrap, kNone };
 
 enum class Align : std::uint8_t { kStart, kEnd, kLeft, kRight, kCenter };
 
-enum class Overflow : std::uint8_t { kClip, kEllipsis };
+enum class Overflow : std::uint8_t {
+  kClip,
+  /**
+   * The ellipsis is at the end edge of the line by the paragraph's direction. It is always whole,
+   * so in a box narrower than it the line, and the measured width, are wider than the box.
+   */
+  kEllipsis,
+};
 
 /** What shaping depends on. Part of the shape cache key. */
 struct TextStyle {

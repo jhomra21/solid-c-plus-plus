@@ -155,8 +155,11 @@ void append_lines(LayoutEntry& entry, const ParagraphLines& from, const Paragrap
     ++index;
   }
 
-  // The hard break belongs to the line it ends.
-  if (!from.truncated) entry.lines.back().end = static_cast<std::uint32_t>(span.next);
+  const bool ellipsis = from.truncated && entry.spec.overflow == Overflow::kEllipsis;
+  Line& last = entry.lines.back();
+
+  // The hard break belongs to the line it ends. A cap or an ellipsis can end the lines before it.
+  if (!ellipsis && last.end == span.end) last.end = static_cast<std::uint32_t>(span.next);
   entry.runs.insert(entry.runs.end(), from.runs.begin(), from.runs.end());
   entry.truncated = entry.truncated || from.truncated;
 }
@@ -248,10 +251,9 @@ const LayoutEntry& Layouter::find_or_make(const StyledText& key, const LineSpec&
 
 LayoutEntry& Layouter::make(const StyledText& key, const LineSpec& spec, bool cut,
                             std::size_t hash) {
-  LayoutEntry& entry = cache_.add_layout(hash);
+  IdentityPtr known = cache_.find_identity(key, hash);
+  LayoutEntry& entry = cache_.add_layout(spec, cut, hash);
 
-  entry.spec = spec;
-  entry.cut = cut;
   entry.truncated = cut;
   entry.owner = this;
 
@@ -262,9 +264,14 @@ LayoutEntry& Layouter::make(const StyledText& key, const LineSpec& spec, bool cu
   const ParagraphSpan first = paragraph_at(text, 0);
 
   // A text of one paragraph shares the key of its shape.
-  const ShapeEntry* shape = !cut && !first.broken ? &shape_of(key, hash, nullptr) : nullptr;
+  const ShapeEntry* shape = !cut && !first.broken ? &shape_of(key, hash, known) : nullptr;
 
-  entry.identity = shape != nullptr ? shape->identity : cache_.make_identity(key, hash);
+  if (shape != nullptr) {
+    entry.identity = shape->identity;
+  } else {
+    entry.identity = known ? std::move(known) : cache_.make_identity(key, hash);
+  }
+
   add_paragraphs(entry, text);
   cache_.resize(entry);
   trim();
@@ -319,10 +326,9 @@ const ParagraphLines& Layouter::lines_of(const StyledText& key, const ParagraphS
   }
 
   const ParagraphLines& broken = break_lines(key, spec, hash, part);
-  LinesEntry& made = cache_.add_lines(hash);
+  LinesEntry& made = cache_.add_lines(spec, hash);
 
   made.identity = part.paragraph;
-  made.spec = spec;
   made.lines = broken;
   cache_.resize(made);
 
@@ -363,8 +369,7 @@ std::span<const GlyphQuad> Layouter::glyphs(const LayoutEntry& entry, const Line
   PaintEntry* paint = cache_.find_paint(entry.id);
 
   if (paint == nullptr) {
-    paint = &cache_.add_paint(entry.id);
-    paint->lines.resize(entry.lines.size());
+    paint = &cache_.add_paint(entry);
   }
 
   // The last line that starts at the run or before it: an empty line starts where the next does.
@@ -377,6 +382,7 @@ std::span<const GlyphQuad> Layouter::glyphs(const LayoutEntry& entry, const Line
                      (painted.incomplete_in == 0 || painted.incomplete_in == cache_.frame());
 
   if (fresh) return painted.quads;
+  const std::size_t before = painted.quads.capacity();
   bool complete = fill(entry, line, false, painted.quads);
 
   // The quads made before the atlas was emptied are gone with it, so the line starts again.
@@ -387,7 +393,7 @@ std::span<const GlyphQuad> Layouter::glyphs(const LayoutEntry& entry, const Line
 
   painted.epoch = source_->atlas_epoch();
   painted.incomplete_in = complete ? 0 : cache_.frame();
-  cache_.resize(*paint);
+  cache_.repaint(*paint, painted, before);
   trim();
 
   return painted.quads;
@@ -404,9 +410,14 @@ bool Layouter::fill(const LayoutEntry& entry, const Line& line, bool leave_out,
   const FaceChain chain = source_->chain_for(key.style.weight);
   bool complete = true;
 
-  quads.clear();
+  const auto runs = std::span(entry.runs).subspan(line.first_run, line.run_count);
+  std::size_t count = 0;
 
-  for (const VisualRun& run : std::span(entry.runs).subspan(line.first_run, line.run_count)) {
+  for (const VisualRun& run : runs) count += run.glyph_count;
+  quads.clear();
+  quads.reserve(count);
+
+  for (const VisualRun& run : runs) {
     if (run.run == kEllipsisRun) {
       const Ellipsis mark = ellipsis_in(chain, key.style.size_units);
       std::array<ParagraphGlyph, kMaxEllipsisGlyphs> glyphs;

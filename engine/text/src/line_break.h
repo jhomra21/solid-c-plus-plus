@@ -17,7 +17,7 @@ struct VisualRun {
   /** Index into `ShapedParagraph::glyphs`. */
   std::uint32_t first_glyph = 0;
   std::uint32_t glyph_count = 0;
-  /** The pen where the run starts, in 26.6 units from the line's `x`. */
+  /** The pen where the run starts, in 26.6 units from the line's `x`, within `kMaxPenPixels`. */
   std::int32_t pen = 0;
 };
 
