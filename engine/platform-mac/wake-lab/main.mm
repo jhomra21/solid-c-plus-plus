@@ -28,7 +28,7 @@ void call_back(NSWindow* window, std::string_view name) {
   }
 }
 
-scx::wake_lab::Platform connect(const scx::platform::Window& window) {
+scx::wake_lab::Platform callbacks_of(const scx::platform::Window& window) {
   // SAFETY: on macOS the handle is the window's NSView, which the window keeps alive.
   NSView* const view = (__bridge NSView*)window.native_handle().window;
   NSWindow* const native = view.window;
@@ -49,7 +49,7 @@ scx::wake_lab::Platform connect(const scx::platform::Window& window) {
 
 int main() {
   try {
-    return scx::wake_lab::run(connect);
+    return scx::wake_lab::run(callbacks_of);
   } catch (const std::exception& error) {
     std::cerr << "scx-wake-lab: " << error.what() << '\n';
 
