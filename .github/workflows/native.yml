@@ -67,6 +67,10 @@ jobs:
       - run: bun run launch:check
         if: matrix.part == 'all' || matrix.part == 'check'
 
+      # The same for the engine's emoji table, against the pinned emoji-data.txt (engine/text/README.md).
+      - run: bun run text:check
+        if: matrix.part == 'all' || matrix.part == 'check'
+
       # Lint needs the build too, not only the compile database that configure writes: its commands name module maps
       # (*.obj.modmap) that the build writes, and clang-tidy fails on every file without them.
       - run: bun run configure

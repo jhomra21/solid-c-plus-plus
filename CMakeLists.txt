@@ -6,7 +6,8 @@ if(POLICY CMP0156)
   cmake_policy(SET CMP0156 NEW)
 endif()
 
-project(scx LANGUAGES CXX)
+# C is for third_party only (FreeType, SheenBidi, libunibreak).
+project(scx LANGUAGES C CXX)
 
 if(APPLE)
   # Objective-C++ is for the Cocoa glue in scx-mac and scx-gpu only (.mm files, built with ARC).

@@ -11,3 +11,25 @@ Shapes one line of Latin text and rasterizes its glyphs. FreeType and HarfBuzz a
 - `FontEngine::atlas()`: an `AtlasView` of the 1024x1024 R8 atlas. `version` changes when pixels change.
 
 Scope for Phase 0: one font, one line, left to right.
+
+## Libraries and data
+
+Every one is pinned with its SHA-256 in `deps.lock.json` and built by `third_party/CMakeLists.txt`, natively and for WebAssembly.
+
+| Library | Version | Use | License | Unicode | Where the Unicode version is written |
+| --- | --- | --- | --- | --- | --- |
+| HarfBuzz | 15.2.0 | shaping, the script of a code point (UAX #24) | Old MIT | 18.0.0 | `src/hb-ucd-table.hh`, header |
+| SheenBidi | 3.1.0 | embedding levels and line reordering (UAX #9) | Apache-2.0 | 18.0.0 | `Tools/Unicode/DerivedBidiClass.txt` and `BidiBrackets.txt`, headers |
+| libunibreak | 8.0.1 | line breaks (UAX #14), grapheme and word breaks (UAX #29) | zlib | 17.0.0 | `src/linebreakdata.c` and `src/graphemebreakdata.c`, headers |
+| FreeType | 2.15.0 | glyph bitmaps | FTL | none | |
+
+libunibreak is one Unicode version behind the others. They can disagree about characters added in Unicode 18.0 only: such a character breaks lines as an unknown one until libunibreak is updated.
+
+`src/emoji_data.inc` holds the code points with Emoji_Presentation, from Unicode 18.0.0's `emoji-data.txt` (UTS #51, pinned as `unicode_emoji_data`). `bun run text:generate` writes it, and `bun run text:check` fails when it is not what the pinned file gives.
+
+SheenBidi's license asks that its `NOTICE` goes with every copy. An app that ships the engine has to show this text:
+
+> SheenBidi
+> Copyright (C) 2014-2026 Muhammad Tayyab Akram
+>
+> This product includes software developed by Muhammad Tayyab Akram.

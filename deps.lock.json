@@ -44,6 +44,20 @@
       "url": "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz",
       "sha256": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
     },
+    "sheenbidi": {
+      "version": "3.1.0",
+      "url": "https://github.com/Tehreer/SheenBidi/archive/refs/tags/v3.1.0.tar.gz",
+      "sha256": "623545ee563622f60e87a8bdb9c4ae708d979416dcaad10d497ac06c5cd5dac1",
+      "provides": ["Headers/SheenBidi/SheenBidi.h", "Source/SheenBidi.c", "LICENSE", "NOTICE"],
+      "note": "Tag v3.1.0, commit ad1e91b4fc0f70480bd817931c05699837b1b7fb. Apache-2.0 with a NOTICE, which engine/text/README.md repeats. The project publishes no release archive, so this is GitHub's archive of the tag. It holds one symbolic link (CLAUDE.md), which CMake skips with a warning where links are not allowed."
+    },
+    "libunibreak": {
+      "version": "8.0.1",
+      "url": "https://github.com/adah1972/libunibreak/releases/download/libunibreak_8_0_1/libunibreak-8.0.1.tar.gz",
+      "sha256": "ac0dcc96c395bc86ff7f86f6b91d8b45bc8c39db775f3f1e73f947a11520737b",
+      "provides": ["src/linebreak.h", "src/graphemebreak.h", "src/wordbreak.h", "LICENCE"],
+      "note": "Tag libunibreak_8_0_1, commit ff24f284a567a006c183b3507b6c650d6ec68b94. zlib license. SHA-256 equals the digest GitHub publishes for the asset."
+    },
     "stb": {
       "version": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
       "url": "https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz",
@@ -75,6 +89,12 @@
       "url": "https://www.unicode.org/Public/18.0.0/ucd/CaseFolding.txt",
       "sha256": "a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d",
       "note": "Unicode Character Database, Unicode License v3. Read by tools/unicode/gen-fold.ts."
+    },
+    "unicode_emoji_data": {
+      "version": "18.0.0",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt",
+      "sha256": "80d00f8e616a0ef27fd6b8de3b758c06383b5d917e2977709578e68baf733bf1",
+      "note": "Emoji data for UTS #51, Unicode License v3. Read by tools/unicode/gen-emoji.ts only; nothing of it is downloaded by a build."
     },
     "tzdata": {
       "version": "2026.6",
