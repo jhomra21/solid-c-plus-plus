@@ -1,6 +1,6 @@
 # Scx-launch: the launcher plan
 
-Status: outline (D-71, 2026-12-29). Each step gets its own short design and failure list (D-18) before code.
+Status: outline (D-71, 2026-12-29). Each step gets its own short design and failure list (D-18) before code. Step L1: [launcher-l1-design.md](launcher-l1-design.md).
 
 A keyboard launcher for Windows and macOS: press a shortcut, type, press Return. It is the second app on scx and the first one we use every day ourselves, so it shows what the engine still lacks. The DAW stays the main app.
 
