@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "scx/core/planted.h"
 #include "scx/core/startup_trace.h"
 #include "scx/gpu/instance.h"
 #include "shaders.h"
@@ -78,7 +79,8 @@ RenderPipelineHandle make_pipeline(const GpuDevice& gpu, std::string_view wgsl, 
   // Premultiplied alpha: the fragment shaders return color * alpha.
   const WGPUBlendComponent over{
       .operation = WGPUBlendOperation_Add,
-      .srcFactor = WGPUBlendFactor_One,
+      .srcFactor = planted::active(planted::kPipelineAlphaTwice) ? WGPUBlendFactor_SrcAlpha
+                                                                 : WGPUBlendFactor_One,
       .dstFactor = WGPUBlendFactor_OneMinusSrcAlpha,
   };
 

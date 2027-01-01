@@ -5,6 +5,15 @@
 
 #include "scx/gpu/instance.h"
 
+#ifdef SCX_PLANTED_BUGS
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <format>
+
+#include "scx/core/planted.h"
+#endif
+
 namespace scx::gpu {
 
 namespace {
@@ -219,6 +228,107 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
 }
 )";
 
+// The shaders a plant's text is in: the common part is in both.
+constexpr unsigned kInRect = 1;
+constexpr unsigned kInGlyph = 2;
+
+#ifdef SCX_PLANTED_BUGS
+
+struct ShaderPlant {
+  std::string_view name;
+  unsigned shaders;
+  std::string_view find;
+  std::string_view replace;
+};
+
+constexpr auto kShaderPlants = std::to_array<ShaderPlant>({
+    {
+        .name = planted::kShaderEdgeFullPixel,
+        .shaders = kInRect | kInGlyph,
+        .find = "return clamp(0.5 - d, 0.0, 1.0);",
+        .replace = "return clamp(1.0 - d, 0.0, 1.0);",
+    },
+    {
+        .name = planted::kShaderBorderFringe,
+        .shaders = kInRect,
+        .find = "fill * (cov_outer - ring * in.border_color.a);",
+        .replace = "fill * (cov_outer * (1.0 - ring * in.border_color.a));",
+    },
+    {
+        .name = planted::kShaderGradientStraight,
+        .shaders = kInRect,
+        .find = "return mix(premultiply(in.fill), premultiply(in.fill_to), t);",
+        .replace = "return premultiply(mix(in.fill, in.fill_to, t));",
+    },
+    {
+        .name = planted::kShaderClipRadiusZero,
+        .shaders = kInRect | kInGlyph,
+        .find = "clip_half, clip_half, vec4f(radius)",
+        .replace = "clip_half, clip_half, vec4f(0.0)",
+    },
+    {
+        .name = planted::kShaderGlyphHalfTexel,
+        .shaders = kInGlyph,
+        .find = "vec2i(floor(in.texel))",
+        .replace = "vec2i(floor(in.texel + vec2f(0.5)))",
+    },
+    {
+        .name = planted::kShaderShadowWide,
+        .shaders = kInRect,
+        .find = "erf_approx(d / (sigma * 1.41421356))",
+        .replace = "erf_approx(d / (sigma * 2.0))",
+    },
+    {
+        .name = planted::kShaderOneLevelDim,
+        .shaders = kInRect,
+        .find = "return color * in.params.y;",
+        .replace = "return color * in.params.y * (254.0 / 255.0);",
+    },
+    {
+        .name = planted::kShaderFindMissing,
+        .shaders = kInRect,
+        .find = "a text that no shader holds",
+        .replace = "",
+    },
+    {
+        .name = planted::kShaderFindTwice,
+        .shaders = kInRect,
+        .find = "let hs = in.box.zw;",
+        .replace = "",
+    },
+});
+
+std::size_t count_of(std::string_view source, std::string_view text) {
+  std::size_t count = 0;
+
+  for (std::size_t at = source.find(text); at != std::string_view::npos;
+       at = source.find(text, at + text.size()))
+    ++count;
+
+  return count;
+}
+
+// A plant whose text is gone or is there twice would prove nothing, so the run stops. _Exit,
+// because this can run on the GPU worker, where static destructors must not.
+void apply(const ShaderPlant& plant, std::string& source) {
+  const std::size_t places = count_of(source, plant.find);
+
+  if (places != 1) {
+    const std::string message = std::format(
+        "SCX_PLANT_BUG={}: its text is in the shader {} times, "
+        "not once\n",
+        plant.name, places);
+
+    std::fputs(message.c_str(), stderr);
+    std::fflush(stderr);
+    std::_Exit(2);
+  }
+
+  source.replace(source.find(plant.find), plant.find.size(), plant.replace);
+}
+
+#endif
+
 std::string join(std::initializer_list<std::string_view> parts) {
   std::string joined;
 
@@ -227,16 +337,32 @@ std::string join(std::initializer_list<std::string_view> parts) {
   return joined;
 }
 
+std::string shader(unsigned which, std::initializer_list<std::string_view> parts) {
+  std::string source = join(parts);
+
+#ifdef SCX_PLANTED_BUGS
+  for (const ShaderPlant& plant : kShaderPlants) {
+    if ((plant.shaders & which) != 0 && planted::active(plant.name)) apply(plant, source);
+  }
+#else
+  static_cast<void>(which);
+#endif
+
+  return source;
+}
+
 }  // namespace
 
 std::string_view rect_shader() {
-  static const std::string kSource = join({kCommon, kFlagsWgsl, kPaintInstanceWgsl, kRect});
+  static const std::string kSource =
+      shader(kInRect, {kCommon, kFlagsWgsl, kPaintInstanceWgsl, kRect});
 
   return kSource;
 }
 
 std::string_view glyph_shader() {
-  static const std::string kSource = join({kCommon, kFlagsWgsl, kGlyphInstanceWgsl, kGlyph});
+  static const std::string kSource =
+      shader(kInGlyph, {kCommon, kFlagsWgsl, kGlyphInstanceWgsl, kGlyph});
 
   return kSource;
 }

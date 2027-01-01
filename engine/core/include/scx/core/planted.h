@@ -64,6 +64,25 @@ inline constexpr std::string_view kStampIgnoresMtime = "stamp-ignores-mtime";
 inline constexpr std::string_view kMissingBundleReloads = "missing-bundle-reloads";
 inline constexpr std::string_view kRefusedChunkRejectsEarly = "refused-chunk-rejects-early";
 
+// The plants of the tear rule `picture-equals-reference` (tools/tear/props/reference.prop.test.ts):
+// faults in how the GPU evaluates the drawing model, which every other picture rule shares on both
+// sides.
+inline constexpr std::string_view kShaderEdgeFullPixel = "shader-edge-full-pixel";
+inline constexpr std::string_view kShaderBorderFringe = "shader-border-fringe";
+inline constexpr std::string_view kShaderGradientStraight = "shader-gradient-straight";
+inline constexpr std::string_view kShaderClipRadiusZero = "shader-clip-radius-zero";
+inline constexpr std::string_view kShaderGlyphHalfTexel = "shader-glyph-half-texel";
+inline constexpr std::string_view kShaderShadowWide = "shader-shadow-wide";
+inline constexpr std::string_view kPipelineAlphaTwice = "pipeline-alpha-twice";
+inline constexpr std::string_view kReadbackKeepsBgra = "readback-keeps-bgra";
+inline constexpr std::string_view kShaderOneLevelDim = "shader-one-level-dim";
+inline constexpr std::string_view kUploadFirstGlyphTwice = "upload-first-glyph-twice";
+
+// Not faults of a picture: their text is not in a shader once, so the run must stop
+// (drive.test.ts).
+inline constexpr std::string_view kShaderFindMissing = "shader-find-missing";
+inline constexpr std::string_view kShaderFindTwice = "shader-find-twice";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else
