@@ -57,6 +57,18 @@ export type Host = {
   hitTest(x: number, y: number): number;
   /** Registers the function the engine calls once per frame that has event records waiting. */
   onDispatch(callback: () => void): void;
+  /**
+   * Asks a C++ service for an answer, which comes through onAnswers in a later turn. `args` is the JSON of a list. Returns 0, or why
+   * the call was refused at once (services::Refusal in engine/services).
+   */
+  serviceCall(id: number, service: string, method: string, args: string): number;
+  /** Nobody waits for that call any more. */
+  serviceCancel(id: number): void;
+  /**
+   * Registers the function the engine calls, once per turn that has some, with four arguments for each answer: "answer" ("event" is
+   * kept for what a service says by itself), the call's id, 1 for a value or 0 for a failure, and the JSON.
+   */
+  onAnswers(callback: (...fields: readonly (string | number)[]) => void): void;
 };
 
 /** The host the engine installed, or undefined when this script runs outside scx. */

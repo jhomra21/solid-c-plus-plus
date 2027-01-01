@@ -13,6 +13,7 @@
 #include "scx/gpu/renderer.h"
 #include "scx/image/png.h"
 #include "scx/image/sha256.h"
+#include "scx/services/fixture.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/hit_test.h"
 #include "scx/tree/reason.h"
@@ -307,6 +308,8 @@ struct HeadlessRun {
   /** Only for --drive with --dev: what a `reload-check` step looks at. */
   std::unique_ptr<DevWatch> dev;
   VirtualClock clock;
+  /** No real service runs headless: the answers come from --services, or every call fails. */
+  std::unique_ptr<services::Fixture> services = std::make_unique<services::Fixture>();
   MadeDriver made;
 };
 
@@ -315,6 +318,27 @@ std::unique_ptr<DevWatch> make_dev_watch(const AppConfig& config, const Flags& f
   if (!flags.drive || !flags.dev || !config.js) return nullptr;
 
   return std::make_unique<DevWatch>(flags.bundle.value_or(config.bundle), flags.dev_parent);
+}
+
+/** Opens what the flags name for the run to read or write: the trace and the service answers. */
+std::expected<void, std::string> open_files(const Flags& flags, HeadlessRun& run) {
+  if (flags.trace) {
+    auto opened = TraceWriter::open(*flags.trace);
+
+    if (!opened) return std::unexpected(opened.error());
+    run.trace = std::move(*opened);
+  }
+
+  if (!flags.services) return {};
+  auto fixture = services::Fixture::load(*flags.services);
+
+  if (!fixture) {
+    return std::unexpected("--services " + flags.services->string() + ": " + fixture.error());
+  }
+
+  run.services = std::move(*fixture);
+
+  return {};
 }
 
 std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& config,
@@ -330,11 +354,8 @@ std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& conf
 
   run->dev = make_dev_watch(config, flags);
 
-  if (flags.trace) {
-    auto opened = TraceWriter::open(*flags.trace);
-
-    if (!opened) return std::unexpected(fail(config, one_line(opened.error()), kExitUsage));
-    run->trace = std::move(*opened);
+  if (auto opened = open_files(flags, *run); !opened) {
+    return std::unexpected(fail(config, one_line(opened.error()), kExitUsage));
   }
 
   const DriverContext context{
@@ -344,6 +365,7 @@ std::expected<std::unique_ptr<HeadlessRun>, int> start_run(const AppConfig& conf
       .trace = run->trace.get(),
       .flags = &flags,
       .scene = plan.scene,
+      .services = run->services.get(),
   };
 
   auto made = make_driver(config, context);

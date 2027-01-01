@@ -215,6 +215,9 @@ const cases = {
       measure: (id) => real.measure(id),
       hitTest: (x, y) => real.hitTest(x, y),
       onDispatch: (callback) => real.onDispatch(callback),
+      serviceCall: (id, service, method, args) => real.serviceCall(id, service, method, args),
+      serviceCancel: (id) => real.serviceCancel(id),
+      onAnswers: (callback) => real.onAnswers(callback),
     };
 
     const writer = new OpWriter(counting);

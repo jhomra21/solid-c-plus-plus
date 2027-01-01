@@ -108,6 +108,13 @@ class Session {
    */
   Dispatched dispatch_events();
 
+  /**
+   * Gives JS the answers of its service calls, all in one entry, then drains the microtasks (frame
+   * order: after the events, before the timers). An app that the engine refused a batch of gets
+   * none. Enters JS zero times when nothing waits.
+   */
+  void deliver_answers();
+
   /** The buffer the engine's pointer router writes records into. */
   tree::EventBuffer& events() { return *events_; }
 
@@ -118,15 +125,17 @@ class Session {
 
   /**
    * Moves a virtual clock to `target`, running the timers on the way in due order, each with its
-   * own pump (headless `--at` and a script's wait). Fails, with the reason, when more than
-   * kMaxTimerRuns timers run and more are due: a timer that keeps arming itself at the same time.
+   * own pump (headless `--at` and a script's wait). Answers that wait are given before the clock
+   * moves on, one pump for each round of them. Fails, with the reason, when more than
+   * kMaxTimerRuns rounds run and more are due: a timer that keeps arming itself at the same time,
+   * or a call that is made again for each answer.
    */
   Result<std::size_t> advance_virtual(VirtualClock& clock, Millis target);
 
   /** True when JS asked for a frame (requestFrame) or the host entered JS since the last pump. */
   bool frame_wanted() const { return frame_wanted_; }
 
-  /** Whether a turn at `now` has work for JS: event records, a due timer or a requested frame. */
+  /** Whether a turn at `now` has work: event records, answers, a due timer, a requested frame. */
   bool turn_due(Millis now) const;
 
   /**
@@ -165,6 +174,8 @@ class Session {
   HostBridge& bridge() { return *bridge_; }
 
  private:
+  /** An error when something is still due at `target` after advance_virtual's last round. */
+  Result<void> check_settled(Millis target) const;
   explicit Session(Runtime& runtime) : runtime_(&runtime) {}
 
   void run_timer_callback(const Object& callback, std::span<const Value> args);

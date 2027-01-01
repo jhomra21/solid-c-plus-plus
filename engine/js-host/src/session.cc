@@ -239,11 +239,35 @@ Result<void> Session::set_global_object(std::string_view name,
   return runtime_->set_property(runtime_->global(), name, Value::object(object));
 }
 
+Result<void> Session::check_settled(Millis target) const {
+  const auto endless = [](std::string_view what) {
+    return std::unexpected(Error{
+        .message = std::format("{} passes of timers and service answers ran and more {}: they do "
+                               "not settle",
+                               kMaxTimerRuns, what),
+    });
+  };
+
+  const std::optional<Millis> due = timers_->next_due();
+
+  if (due && *due <= target) return endless("timers are due");
+
+  if (bridge_->answers_ready()) return endless("answers wait");
+
+  return {};
+}
+
 Result<std::size_t> Session::advance_virtual(VirtualClock& clock, Millis target) {
   std::size_t total = 0;
   const bool leaves_overdue = planted::active(planted::kOverdueAtNow);
 
   for (int round = 0; round < kMaxTimerRuns; ++round) {
+    if (bridge_->answers_ready()) {
+      deliver_answers();
+      pump();
+      continue;
+    }
+
     const std::optional<Millis> due = timers_->next_due();
 
     if (!due || *due > target || (leaves_overdue && *due == target)) break;
@@ -254,11 +278,8 @@ Result<std::size_t> Session::advance_virtual(VirtualClock& clock, Millis target)
 
   if (planted::active(planted::kIdleEntersJs)) pump();
 
-  if (const auto due = timers_->next_due(); due && *due <= target && !leaves_overdue) {
-    return std::unexpected(Error{
-        .message = std::format("{} timer passes ran and more are due: the timers do not settle",
-                               kMaxTimerRuns),
-    });
+  if (!leaves_overdue) {
+    if (auto settled = check_settled(target); !settled) return std::unexpected(settled.error());
   }
 
   clock.advance_to(target);
@@ -269,6 +290,8 @@ Result<std::size_t> Session::advance_virtual(VirtualClock& clock, Millis target)
 bool Session::turn_due(Millis now) const {
   // A header that JS broke has no size to trust: the dispatch reports it.
   if (frame_wanted_ || events_->size() != 0 || !events_->check().empty()) return true;
+
+  if (bridge_->answers_ready()) return true;
   const std::optional<Millis> timer = timers_->next_due();
 
   return timer && *timer <= now;
@@ -368,6 +391,37 @@ Dispatched Session::dispatch_events() {
   }
 
   return out;
+}
+
+void Session::deliver_answers() {
+  if (!bridge_->answers_ready()) return;
+  const std::vector<services::Item> items = bridge_->take_answers();
+  const Object& callback = bridge_->answers_callback();
+
+  if (broken_ || items.empty() || !callback) return;
+  constexpr std::size_t kItemArguments = 4;
+  std::vector<Value> args;
+
+  args.reserve(items.size() * kItemArguments);
+
+  for (const services::Item& item : items) {
+    args.push_back(Value::string(item.kind == services::Item::Kind::kAnswer ? "answer" : "event"));
+    args.push_back(Value::number(static_cast<double>(item.key.id)));
+    args.push_back(Value::number(item.ok ? 1 : 0));
+    args.push_back(Value::string(item.text));
+  }
+
+  frame_wanted_ = true;
+  std::optional<Result<Value>> called;
+
+  {
+    const JsTimer timer(js_time_, js_entries_);
+
+    called.emplace(runtime_->call(callback, args));
+  }
+
+  if (!*called) record_error("answers", called->error());
+  drain("microtasks");
 }
 
 std::vector<Report> Session::take_reports() { return std::exchange(reports_, {}); }

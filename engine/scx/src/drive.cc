@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-#include "json.h"
+#include "scx/core/json.h"
 #include "scx/tree/dump.h"
 #include "scx/tree/hit_test.h"
 #include "scx/tree/op_buffer.h"

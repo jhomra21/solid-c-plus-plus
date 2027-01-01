@@ -110,6 +110,7 @@ std::expected<void, std::string> JsApp::start(tree::Document& document) {
           [this] {
             if (frame_requester_) frame_requester_();
           },
+      .services = options_.services,
   };
 
   auto session = js_host::Session::create(
@@ -285,6 +286,8 @@ tree::ApplyResult JsApp::pump() {
 }
 
 void JsApp::frame(Millis now) {
+  session_->deliver_answers();
+
   if (const auto due = session_->next_timer(); due && *due <= now) session_->run_timers(now);
 
   if (zombie_session_) zombie_session_->run_timers(now);

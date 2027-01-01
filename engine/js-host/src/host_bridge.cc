@@ -1,9 +1,11 @@
 #include "scx/js_host/host_bridge.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 #include "scx/core/nth.h"
 #include "scx/core/planted.h"
@@ -61,6 +63,18 @@ std::span<std::byte> bytes_of(std::vector<double>& doubles) {
   return {reinterpret_cast<std::byte*>(doubles.data()), doubles.size() * sizeof(double)};
 }
 
+/** The id of a service call: a whole number that a double holds exactly. */
+std::optional<services::CallId> call_id(std::span<const Value> args) {
+  constexpr double kLargest = 9007199254740991;
+  const std::optional<double> number = args.empty() ? std::nullopt : args.front().as_number();
+
+  if (!number || !(*number >= 1) || *number > kLargest || *number != std::floor(*number)) {
+    return std::nullopt;
+  }
+
+  return static_cast<services::CallId>(*number);
+}
+
 /** True when a number can be a node id: a whole number that fits 32 bits. */
 bool is_node_id(double number) {
   return std::isfinite(number) && number >= 0 &&
@@ -77,6 +91,8 @@ HostBridge::HostBridge(Runtime& runtime, tree::Document& document, tree::EventBu
       events_(&events),
       hooks_(std::move(hooks)),
       scratch_(kScratchDoubles, 0.0),
+      services_(hooks_.services),
+      service_session_(services_ != nullptr ? services_->open_session() : 0),
       anchor_(std::make_shared<HostBridge*>(this)) {}
 
 HostBridge::~HostBridge() { release(); }
@@ -137,6 +153,9 @@ Result<void> HostBridge::define_all() {
       {"hitTest", bind(&HostBridge::hit_test)},
       {"requestFrame", bind(&HostBridge::request_frame)},
       {"onDispatch", bind(&HostBridge::on_dispatch)},
+      {"serviceCall", bind(&HostBridge::service_call)},
+      {"serviceCancel", bind(&HostBridge::service_cancel)},
+      {"onAnswers", bind(&HostBridge::on_answers)},
   };
 
   for (const auto& [name, function] : functions) {
@@ -163,6 +182,9 @@ void HostBridge::release() {
   *anchor_ = nullptr;
   detach_views();
   dispatch_.reset();
+  answers_.reset();
+
+  if (services_ != nullptr) std::exchange(services_, nullptr)->close_session(service_session_);
 }
 
 Result<Object> HostBridge::view_of(std::span<std::byte> memory, Object& cache) {
@@ -339,7 +361,68 @@ std::uint32_t HostBridge::take_events_dropped() {
   return was >= 0 && was < 4294967295.0 ? static_cast<std::uint32_t>(was) : 0;
 }
 
-void HostBridge::mark_broken() { nth(scratch_, kScratchBroken) = 1; }
+void HostBridge::mark_broken() {
+  broken_ = true;
+  nth(scratch_, kScratchBroken) = 1;
+}
+
+std::vector<services::Item> HostBridge::take_answers() {
+  std::vector<services::Item> items = services_->take();
+
+  // A script that is gone has closed its session, so this finds something only if that is wrong.
+  std::erase_if(
+      items, [this](const services::Item& item) { return item.key.session != service_session_; });
+
+  return items;
+}
+
+Result<Value> HostBridge::service_call(std::span<const Value> args) {
+  constexpr std::size_t kCallArguments = 4;
+  const std::optional<services::CallId> id = call_id(args);
+
+  const bool texts =
+      args.size() == kCallArguments && std::ranges::all_of(args.subspan(1), [](const Value& value) {
+        return value.as_string() != nullptr;
+      });
+
+  if (!id || !texts) {
+    return std::unexpected(type_error("expected a call id, a service, a method and JSON text"));
+  }
+
+  services::Refusal refused = services::Refusal::kUnknownService;
+
+  if (broken_) {
+    refused = services::Refusal::kBroken;
+  } else if (services_ != nullptr) {
+    refused = services_->call({
+        .key = {.session = service_session_, .id = *id},
+        .service = *nth(args, 1).as_string(),
+        .method = *nth(args, 2).as_string(),
+        .arguments = *nth(args, 3).as_string(),
+    });
+  }
+
+  return Value::number(static_cast<double>(refused));
+}
+
+Result<Value> HostBridge::service_cancel(std::span<const Value> args) {
+  const std::optional<services::CallId> id = call_id(args);
+
+  if (!id) return std::unexpected(type_error("expected the id of a call"));
+
+  if (services_ != nullptr) services_->cancel({.session = service_session_, .id = *id});
+
+  return Value();
+}
+
+Result<Value> HostBridge::on_answers(std::span<const Value> args) {
+  const Object callback = args.empty() ? nullptr : args.front().as_object();
+
+  if (!callback) return std::unexpected(type_error("onAnswers expects a function"));
+  answers_ = callback;
+
+  return Value();
+}
 
 Result<Value> HostBridge::on_dispatch(std::span<const Value> args) {
   const Object callback = args.empty() ? nullptr : args.front().as_object();
