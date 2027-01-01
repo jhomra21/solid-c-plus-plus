@@ -32,6 +32,8 @@ const LISTS: readonly (readonly [string, readonly string[]])[] = [
   [join("tools", "e2e", "text-layout.test.ts"), ["text-layout.test.ts", "text-cache.test.ts"]],
   // Phase 3 M1, second stage: carets, hits and selection rectangles, and the Unicode conformance data.
   [join("tools", "e2e", "text-caret.test.ts"), ["text-caret.test.ts", "text-conformance.test.ts"]],
+  // Phase 3 M2: text that wraps in the tree.
+  [join("tools", "e2e", "text-wrap.test.ts"), ["text-wrap.test.ts"]],
 ];
 
 /** The names in brackets inside the comment lines of a source file. */
