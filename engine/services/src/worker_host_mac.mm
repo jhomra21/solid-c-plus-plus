@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <new>
+#include <utility>
 
 #include "worker_host.h"
 
@@ -25,6 +26,25 @@ void WakeEvent::set() { dispatch_semaphore_signal((__bridge dispatch_semaphore_t
 
 void WakeEvent::wait() {
   dispatch_semaphore_wait((__bridge dispatch_semaphore_t)handle_, DISPATCH_TIME_FOREVER);
+}
+
+WorkerThread::WorkerThread(std::function<void()> body) {
+  std::promise<void> ended;
+
+  ended_ = ended.get_future();
+  thread_ = std::thread([body = std::move(body), ended = std::move(ended)]() mutable {
+    // Ready after the destructors of the thread_local objects, whatever `body` leaves there.
+    ended.set_value_at_thread_exit();
+    body();
+  });
+}
+
+bool WorkerThread::join_within(std::chrono::milliseconds limit) {
+  if (ended_.wait_for(limit) != std::future_status::ready) return false;
+  // What is left is the end of the thread in the system's own library.
+  thread_.join();
+
+  return true;
 }
 
 void with_thread_setup(const std::function<void()>& body) {

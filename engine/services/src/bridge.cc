@@ -8,6 +8,7 @@
 
 #include "call_queue.h"
 #include "scx/core/planted.h"
+#include "steps.h"
 #include "worker.h"
 #include "worker_host.h"
 
@@ -15,7 +16,7 @@ namespace scx::services {
 
 namespace {
 
-/** How long the calls that wait at the end of a run may take together. */
+/** How long the calls that wait at the end of a run, and the end of their thread, may take. */
 constexpr std::chrono::seconds kShutdownLimit{1};
 
 /** The exit code of a run that ends inside a destructor because a call hangs. */
@@ -23,8 +24,9 @@ constexpr int kExitFailed = 1;
 
 }  // namespace
 
-Bridge::Bridge(Registry registry)
+Bridge::Bridge(Registry registry, Now now)
     : registry_(std::move(registry)),
+      now_(now),
       calls_(std::make_shared<CallQueue>()),
       outbox_(std::make_shared<Outbox>()) {}
 
@@ -39,12 +41,13 @@ Bridge::~Bridge() {
 }
 
 bool Bridge::start_thread() {
-  if (thread_.joinable()) return true;
+  if (thread_ != nullptr) return true;
 
   if (planted::active(planted::kServiceNoThread)) return false;
 
   try {
-    thread_ = std::thread([calls = calls_, outbox = outbox_] { run_worker(calls, outbox); });
+    thread_ = std::make_unique<WorkerThread>(
+        [calls = calls_, outbox = outbox_] { run_worker(calls, outbox); });
   } catch (const std::system_error&) {
     return false;
   }
@@ -76,7 +79,7 @@ Refusal Bridge::queue(const Request& request, std::shared_ptr<const MethodEntry>
 
   Live live;
 
-  if (on_worker) live.due = Clock::now() + method->deadline;
+  if (on_worker) live.due = now_() + method->deadline;
 
   Job job{
       .key = request.key,
@@ -97,6 +100,7 @@ Refusal Bridge::queue(const Request& request, std::shared_ptr<const MethodEntry>
 
   live_.insert_or_assign(request.key, live);
   ++call_count_;
+  reach(Step::kQueued, request.key);
 
   return Refusal::kNone;
 }
@@ -104,13 +108,16 @@ Refusal Bridge::queue(const Request& request, std::shared_ptr<const MethodEntry>
 void Bridge::cancel(CallKey key) {
   if (live_.erase(key) == 0) return;
   outbox_->forget(key);
+  reach(Step::kForgotten, key);
   calls_->cancel(key);
   std::erase_if(frame_jobs_, [key](const Job& job) { return job.key == key; });
 }
 
 void Bridge::close_session(SessionId session) {
+  if (planted::active(planted::kServiceAnswerCrossesReload)) return;
   std::erase_if(live_, [session](const auto& entry) { return entry.first.session == session; });
   outbox_->forget_session(session);
+  reach(Step::kForgotten, {.session = session});
 
   // At the end of a run the calls that wait still run (shutdown), whoever asked for them.
   if (closing_) return;
@@ -125,7 +132,7 @@ bool Bridge::ready() const {
   if (!frame_jobs_.empty() || !outbox_->empty()) return true;
   const auto due = next_due();
 
-  return due && *due <= Clock::now();
+  return due && *due <= now_();
 }
 
 std::optional<Provider::Clock::time_point> Bridge::next_due() const {
@@ -152,13 +159,16 @@ void Bridge::expire(Clock::time_point now) {
     const Reply late =
         std::unexpected(Failure{.code = "timeout", .message = "the call took too long"});
 
-    if (outbox_->answer_here(key, late)) calls_->time_out(key);
+    if (!outbox_->answer_here(key, late)) continue;
+    reach(Step::kTimedOut, key);
+    calls_->time_out(key);
+    reach(Step::kMarked, key);
   }
 }
 
 std::vector<Item> Bridge::take() {
   run_frame_jobs();
-  expire(Clock::now());
+  expire(now_());
   std::vector<Item> items = outbox_->take();
 
   for (const Item& item : items) live_.erase(item.key);
@@ -170,14 +180,19 @@ void Bridge::shutdown() {
   if (std::exchange(closing_, true)) return;
   run_frame_jobs();
 
-  if (thread_.joinable()) {
-    if (calls_->finish(Clock::now() + kShutdownLimit)) {
-      thread_.join();
+  if (thread_ != nullptr) {
+    calls_->finish();
+    reach(Step::kFinishing, CallKey());
+
+    if (thread_->join_within(kShutdownLimit)) {
+      thread_.reset();
     } else {
+      calls_->abandon();
       stuck_ = true;
     }
   }
 
+  reach(Step::kClosing, CallKey());
   outbox_->close();
 }
 

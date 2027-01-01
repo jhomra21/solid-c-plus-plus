@@ -59,7 +59,7 @@ export type Host = {
   onDispatch(callback: () => void): void;
   /**
    * Asks a C++ service for an answer, which comes through onAnswers in a later turn. `args` is the JSON of a list. Returns 0, or why
-   * the call was refused at once (services::Refusal in engine/services).
+   * the call was refused at once (services::Refusal in engine/services). An id must be larger than the last one: a TypeError.
    */
   serviceCall(id: number, service: string, method: string, args: string): number;
   /** Nobody waits for that call any more. */

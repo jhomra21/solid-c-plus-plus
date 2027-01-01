@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -10,6 +9,7 @@
 
 #include "scx/services/provider.h"
 #include "scx/services/service.h"
+#include "scx/services/waiting_items.h"
 
 namespace scx::services {
 
@@ -33,8 +33,8 @@ class Outbox {
    */
   void answer(CallKey key, const Reply& reply);
   /**
-   * answer() from the frame thread, which is about to take() and needs no wake. False when the
-   * answer was dropped.
+   * answer() from the frame thread, which is about to take() and needs no wake. False when the call
+   * is not open. That is not counted: this answer comes from no service.
    */
   bool answer_here(CallKey key, const Reply& reply);
 
@@ -54,16 +54,15 @@ class Outbox {
   /** After this returns the waker is never called again, and answers are dropped. */
   void close();
 
-  /** Answers that had no open call. */
+  /** Answers of the service thread that had no open call. */
   std::uint64_t dropped() const;
 
  private:
-  bool put(CallKey key, const Reply& reply, bool wake);
+  bool put(CallKey key, const Reply& reply, bool from_service);
 
   mutable std::mutex mutex_;
   std::set<CallKey> open_;
-  std::vector<Item> waiting_;
-  std::size_t waiting_bytes_ = 0;
+  WaitingItems waiting_;
   std::function<void()> waker_;
   std::uint64_t dropped_ = 0;
   bool closed_ = false;

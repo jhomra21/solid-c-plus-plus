@@ -96,6 +96,19 @@ inline constexpr std::string_view kShaderFindTwice = "shader-find-twice";
 inline constexpr std::string_view kServiceSwapsIds = "service-swaps-ids";
 inline constexpr std::string_view kServiceNoThread = "service-no-thread";
 
+// One per rule of the model service-settles-once (tools/tear/models/services.tear.ts).
+inline constexpr std::string_view kServiceAnswersTwice = "service-answers-twice";
+inline constexpr std::string_view kServiceAnswerCrossesReload = "service-answer-crosses-reload";
+inline constexpr std::string_view kServiceTimeoutMarksNext = "service-timeout-marks-next";
+inline constexpr std::string_view kServiceDropsAtClose = "service-drops-at-close";
+inline constexpr std::string_view kServiceLostWake = "service-lost-wake";
+inline constexpr std::string_view kServiceCancelledRuns = "service-cancelled-runs";
+inline constexpr std::string_view kServiceCountsTimeouts = "service-counts-timeouts";
+inline constexpr std::string_view kServiceIdReused = "service-id-reused";
+
+// A lock left out of the bridge, for the thread sanitizer (tools/e2e/race.test.ts).
+inline constexpr std::string_view kServiceEmptyUnlocked = "service-empty-unlocked";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

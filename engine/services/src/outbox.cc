@@ -1,6 +1,5 @@
 #include "scx/services/outbox.h"
 
-#include <algorithm>
 #include <utility>
 
 #include "scx/core/planted.h"
@@ -61,26 +60,23 @@ void Outbox::answer(CallKey key, const Reply& reply) { put(key, reply, true); }
 
 bool Outbox::answer_here(CallKey key, const Reply& reply) { return put(key, reply, false); }
 
-bool Outbox::put(CallKey key, const Reply& reply, bool wake) {
+bool Outbox::put(CallKey key, const Reply& reply, bool from_service) {
   // Printed before the lock is taken: the frame thread never waits for a large answer.
   Item item = make_item(key, reply);
   const std::scoped_lock lock(mutex_);
 
-  if (closed_ || open_.erase(key) == 0) {
-    ++dropped_;
+  const bool open =
+      planted::active(planted::kServiceAnswersTwice) ? open_.contains(key) : open_.erase(key) != 0;
+
+  if (closed_ || !open) {
+    if (from_service || planted::active(planted::kServiceCountsTimeouts)) ++dropped_;
 
     return false;
   }
 
-  if (waiting_bytes_ + item.text.size() > kMaxWaitingBytes) {
-    item = failed(
-        key, {.code = "answers_full", .message = "more than 16 MiB of answers wait for the app"});
-  }
+  waiting_.add(std::move(item));
 
-  waiting_bytes_ += item.text.size();
-  waiting_.push_back(std::move(item));
-
-  if (wake && waker_) waker_();
+  if (from_service && waker_ && !planted::active(planted::kServiceLostWake)) waker_();
 
   return true;
 }
@@ -89,24 +85,14 @@ void Outbox::forget(CallKey key) {
   const std::scoped_lock lock(mutex_);
 
   open_.erase(key);
-  std::erase_if(waiting_, [this, key](const Item& item) {
-    if (item.key != key) return false;
-    waiting_bytes_ -= item.text.size();
-
-    return true;
-  });
+  waiting_.remove_if([key](const CallKey& each) { return each == key; });
 }
 
 void Outbox::forget_session(SessionId session) {
   const std::scoped_lock lock(mutex_);
 
   std::erase_if(open_, [session](const CallKey& key) { return key.session == session; });
-  std::erase_if(waiting_, [this, session](const Item& item) {
-    if (item.key.session != session) return false;
-    waiting_bytes_ -= item.text.size();
-
-    return true;
-  });
+  waiting_.remove_if([session](const CallKey& key) { return key.session == session; });
 }
 
 std::vector<Item> Outbox::take() {
@@ -115,8 +101,7 @@ std::vector<Item> Outbox::take() {
   {
     const std::scoped_lock lock(mutex_);
 
-    taken.swap(waiting_);
-    waiting_bytes_ = 0;
+    taken = waiting_.take();
   }
 
   if (planted::active(planted::kServiceSwapsIds) && taken.size() > 1) {
@@ -127,7 +112,10 @@ std::vector<Item> Outbox::take() {
 }
 
 bool Outbox::empty() const {
-  const std::scoped_lock lock(mutex_);
+  std::unique_lock lock(mutex_, std::defer_lock);
+
+  // Without the lock this is the race that the thread sanitizer must report (race.test.ts).
+  if (!planted::active(planted::kServiceEmptyUnlocked)) lock.lock();
 
   return waiting_.empty();
 }
@@ -145,7 +133,6 @@ void Outbox::close() {
   waker_ = nullptr;
   open_.clear();
   waiting_.clear();
-  waiting_bytes_ = 0;
 }
 
 std::uint64_t Outbox::dropped() const {

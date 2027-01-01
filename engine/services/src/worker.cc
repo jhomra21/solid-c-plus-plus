@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "scx/core/json.h"
+#include "steps.h"
 #include "worker_host.h"
 
 namespace scx::services {
@@ -41,21 +42,28 @@ void run_worker(const std::shared_ptr<CallQueue>& calls, const std::shared_ptr<O
       std::optional<Job> job = calls->next();
 
       if (!job) {
+        reach(Step::kIdle, CallKey());
         calls->wait_for_work();
+        reach(Step::kWoke, CallKey());
         continue;
       }
+
+      reach(Step::kTook, job->key);
 
       // The answer is put in after the call is over, so JS that reads it finds the thread free.
       with_call_setup([&] {
         const Reply reply = run_job(*job, CancelToken(calls, job->key));
 
+        reach(Step::kReturned, job->key);
         calls->ran();
+        reach(Step::kFree, job->key);
         outbox->answer(job->key, reply);
+        reach(Step::kAnswered, job->key);
       });
     }
-  });
 
-  calls->ended();
+    reach(Step::kDone, CallKey());
+  });
 }
 
 }  // namespace scx::services

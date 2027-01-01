@@ -36,14 +36,17 @@ class CallQueue {
   /** Takes the call back when it has not started; tells the one that runs. */
   void cancel(CallKey key);
   void cancel_session(SessionId session);
-  /** cancel(), and until the thread is free push() refuses. */
+  /**
+   * cancel(), and when the call held the thread, or waited for the one that does, push() refuses
+   * until the thread is free. Not when it has ended by itself meanwhile: the call that runs then
+   * has all of its time.
+   */
   void time_out(CallKey key);
 
-  /**
-   * No more calls. The ones that wait still run, until `limit`: then they are dropped and the
-   * running one is told. True when the thread has ended, or is about to without touching anything.
-   */
-  bool finish(std::chrono::steady_clock::time_point limit);
+  /** No more calls. The thread runs the ones that wait and ends. */
+  void finish();
+  /** The thread did not end in time: no other call starts, and the running one is told. */
+  void abandon();
 
   // --- the service thread ---
 
@@ -55,8 +58,6 @@ class CallQueue {
   void wait_for_work() { arrived_.wait(); }
   /** The running call is over. */
   void ran();
-  /** The last thing the thread does. */
-  void ended();
 
   // --- the running call's token ---
 
@@ -80,7 +81,6 @@ class CallQueue {
   /** The running call, or one that waited for it, ran out of time. */
   bool overdue_ = false;
   bool finishing_ = false;
-  bool ended_ = false;
 };
 
 }  // namespace scx::services

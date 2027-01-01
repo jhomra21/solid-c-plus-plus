@@ -4,6 +4,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 #include "scx/core/json.h"
@@ -121,7 +122,8 @@ std::optional<std::string> printed(std::string_view text) {
   const auto parsed = json::parse(text);
 
   if (!parsed) return std::nullopt;
-  auto again = json::print(*parsed, kMaxTextBytes);
+  // The size was checked when the call was made, on the text that JS wrote.
+  auto again = json::print(*parsed, std::numeric_limits<std::size_t>::max());
 
   return again ? std::optional(std::move(*again)) : std::nullopt;
 }
@@ -205,19 +207,19 @@ Refusal Fixture::call(const Request& request) {
 
   if (waiting_.size() >= kMaxWaitingCalls) return Refusal::kTooManyCalls;
 
-  waiting_.push_back(answer_to(request, method->second));
+  waiting_.add(answer_to(request, method->second));
 
   return Refusal::kNone;
 }
 
 void Fixture::cancel(CallKey key) {
-  std::erase_if(waiting_, [key](const Item& item) { return item.key == key; });
+  waiting_.remove_if([key](const CallKey& each) { return each == key; });
 }
 
 void Fixture::close_session(SessionId session) {
-  std::erase_if(waiting_, [session](const Item& item) { return item.key.session == session; });
+  waiting_.remove_if([session](const CallKey& key) { return key.session == session; });
 }
 
-std::vector<Item> Fixture::take() { return std::exchange(waiting_, {}); }
+std::vector<Item> Fixture::take() { return waiting_.take(); }
 
 }  // namespace scx::services

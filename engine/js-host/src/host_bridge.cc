@@ -369,6 +369,8 @@ void HostBridge::mark_broken() {
 std::vector<services::Item> HostBridge::take_answers() {
   std::vector<services::Item> items = services_->take();
 
+  if (planted::active(planted::kServiceAnswerCrossesReload)) return items;
+
   // A script that is gone has closed its session, so this finds something only if that is wrong.
   std::erase_if(
       items, [this](const services::Item& item) { return item.key.session != service_session_; });
@@ -389,6 +391,11 @@ Result<Value> HostBridge::service_call(std::span<const Value> args) {
     return std::unexpected(type_error("expected a call id, a service, a method and JSON text"));
   }
 
+  if (*id <= last_call_ && !planted::active(planted::kServiceIdReused)) {
+    return std::unexpected(type_error("a call id must be larger than the one before it"));
+  }
+
+  last_call_ = *id;
   services::Refusal refused = services::Refusal::kUnknownService;
 
   if (broken_) {

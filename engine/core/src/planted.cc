@@ -93,6 +93,15 @@ std::expected<void, std::string> check_environment() {
       kShaderFindTwice,
       kServiceSwapsIds,
       kServiceNoThread,
+      kServiceAnswersTwice,
+      kServiceAnswerCrossesReload,
+      kServiceTimeoutMarksNext,
+      kServiceDropsAtClose,
+      kServiceLostWake,
+      kServiceCancelledRuns,
+      kServiceCountsTimeouts,
+      kServiceIdReused,
+      kServiceEmptyUnlocked,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

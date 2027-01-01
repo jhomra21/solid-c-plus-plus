@@ -13,6 +13,8 @@ type Test = {
   say(name: string): ServiceCall<boolean>;
   waitFile(path: string): ServiceCall<boolean>;
   append(path: string, text: string): ServiceCall<boolean>;
+  /** Leaves an object on the service thread whose destructor takes that long. */
+  leaves(ms: number): ServiceCall<boolean>;
   throws(): ServiceCall<never>;
   fails(code: string, message: string): ServiceCall<never>;
   bytes(count: number): ServiceCall<string>;
@@ -21,7 +23,7 @@ type Test = {
 
 type TestFrame = Pick<Test, "echo" | "hold" | "say" | "throws"> & { print(text: string): ServiceCall<string> };
 
-export const test = service<Test>("test", ["echo", "sleep", "hang", "hold", "say", "waitFile", "append", "throws", "fails", "bytes", "unprintable"]);
+export const test = service<Test>("test", ["echo", "sleep", "hang", "hold", "say", "waitFile", "append", "leaves", "throws", "fails", "bytes", "unprintable"]);
 
 export const other = service<Pick<Test, "echo">>("other", ["echo"]);
 

@@ -65,7 +65,9 @@ inline constexpr std::size_t kScratchBroken = 9;
  *   onDispatch(fn)   keeps the event callback; the session calls it once per frame that has
  *                    records waiting, and it reads the `events` words itself
  *   serviceCall(id, service, method, json)
- *                    asks a service (scx/services/provider.h): 0, or a services::Refusal
+ *                    asks a service (scx/services/provider.h): 0, or a services::Refusal. An id
+ *                    must be larger than the last one, or it throws a TypeError: a call that was
+ *                    cancelled may still run, and its answer must find nobody
  *   serviceCancel(id)  JS no longer waits for that call
  *   onAnswers(fn)    keeps the callback for answers; the session calls it at most once per turn,
  *                    with four plain arguments for each: "answer" (or later "event"), the id, 1 or
@@ -185,6 +187,7 @@ class HostBridge {
   services::Provider* services_;
   /** This script among all that the process runs: a reload makes another bridge. */
   services::SessionId service_session_ = 0;
+  services::CallId last_call_ = 0;
   Object answers_;
   bool broken_ = false;
   bool busy_ = false;

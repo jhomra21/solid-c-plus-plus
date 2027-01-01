@@ -62,6 +62,8 @@ export class LabRun {
   readonly title: string;
   out = "";
   err = "";
+  private closeAskedAt: number | undefined;
+  private endedAt: number | undefined;
   private readonly child: Bun.Subprocess<"ignore", "pipe", "pipe">;
   private readonly finished: Promise<number>;
 
@@ -94,9 +96,16 @@ export class LabRun {
     };
 
     const [code] = await Promise.all([
-      this.child.exited,
+      this.child.exited.then((exited) => {
+        this.endedAt = performance.now();
+
+        return exited;
+      }),
       read(this.child.stdout, (text) => {
         this.out += text;
+
+        // --exit-after-ms prints this line and then closes the window.
+        if (this.out.includes('{"type":"stats"')) this.closeAsked();
       }),
       read(this.child.stderr, (text) => {
         this.err += text;
@@ -107,6 +116,18 @@ export class LabRun {
     writeFileSync(join(this.folder, "stderr.log"), this.err);
 
     return code;
+  }
+
+  /** The window is being closed from now on. Only the first time counts. */
+  closeAsked(): void {
+    this.closeAskedAt ??= performance.now();
+  }
+
+  /** How long the process lived after its window was told to close. */
+  closingMs(): number {
+    if (this.closeAskedAt === undefined || this.endedAt === undefined) throw new Error(`${this.title}: nobody saw it close and end`);
+
+    return this.endedAt - this.closeAskedAt;
   }
 
   /** What the fixture last reported under that name. */

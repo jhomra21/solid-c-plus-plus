@@ -9,14 +9,19 @@ import { file, report, test, testframe } from "./shared.ts";
 
 const seen: string[] = [];
 
-/** An answer and a timer that are both ready in the same turn. */
+/** An answer and a timer that are both ready in the turn after this one. */
 async function answerAndTimer(signal: string): Promise<void> {
+  // Later than the time this turn has for its timers, and reached before the next turn begins.
+  const due = performance.now() + 1;
+
   const timer = new Promise<void>((resolve) => {
     setTimeout(() => {
       seen.push("timer");
       resolve();
-    }, 0);
+    }, 1);
   });
+
+  while (performance.now() <= due + 1);
 
   const answer = test.echo().then(() => seen.push("answer"));
 

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -75,20 +76,38 @@ const double* number_at(Args args, std::size_t index) {
   return index < args.size() ? std::get_if<double>(&nth(args, index).data) : nullptr;
 }
 
+/** A whole number from 0 to `most`. A double outside the range of an integer must not be cast. */
+std::optional<std::int64_t> count_at(Args args, std::size_t index, std::int64_t most) {
+  const double* number = number_at(args, index);
+
+  if (number == nullptr || !(*number >= 0) || *number > static_cast<double>(most)) {
+    return std::nullopt;
+  }
+
+  return static_cast<std::int64_t>(*number);
+}
+
+/** A number of milliseconds, at most a day. */
+std::optional<std::chrono::milliseconds> time_at(Args args, std::size_t index) {
+  constexpr std::chrono::milliseconds kDay = std::chrono::hours(24);
+  const auto count = count_at(args, index, kDay.count());
+
+  return count ? std::optional(std::chrono::milliseconds(*count)) : std::nullopt;
+}
+
 Reply echo(Args args, const CancelToken& /*cancel*/) {
   return args.empty() ? Value{nullptr} : args.front();
 }
 
 /** sleep(ms, name): says `name`, then true after that time. A cancel ends it early. */
 Reply sleep(Args args, const CancelToken& cancel) {
-  const double* milliseconds = number_at(args, 0);
+  const auto time = time_at(args, 0);
 
-  if (milliseconds == nullptr) return bad_argument("a number of milliseconds");
-  const std::chrono::milliseconds time(static_cast<std::int64_t>(*milliseconds));
+  if (!time) return bad_argument("a number of milliseconds");
 
   if (const std::string* name = text_at(args, 1); name != nullptr) signals().say(*name);
 
-  if (cancel.wait_for(time)) {
+  if (cancel.wait_for(*time)) {
     return std::unexpected(Failure{.code = "stopped", .message = "the sleep was cancelled"});
   }
 
@@ -148,6 +167,30 @@ Reply append(Args args, const CancelToken& /*cancel*/) {
   return Value{true};
 }
 
+/** Ends slowly, as what a shell extension leaves on a thread may. */
+class SlowEnd {
+ public:
+  explicit SlowEnd(std::chrono::milliseconds time) : time_(time) {}
+  SlowEnd(const SlowEnd&) = delete;
+  SlowEnd& operator=(const SlowEnd&) = delete;
+  SlowEnd(SlowEnd&&) = delete;
+  SlowEnd& operator=(SlowEnd&&) = delete;
+  ~SlowEnd() { std::this_thread::sleep_for(time_); }
+
+ private:
+  std::chrono::milliseconds time_;
+};
+
+/** leaves(ms): true at once, and the thread then takes that long to end. */
+Reply leaves(Args args, const CancelToken& /*cancel*/) {
+  const auto time = time_at(args, 0);
+
+  if (!time) return bad_argument("a number of milliseconds");
+  const thread_local SlowEnd kLeft(*time);
+
+  return Value{true};
+}
+
 Reply throws(Args /*args*/, const CancelToken& /*cancel*/) {
   throw std::runtime_error("thrown on purpose");
 }
@@ -164,9 +207,10 @@ Reply fails(Args args, const CancelToken& /*cancel*/) {
 
 /** bytes(count): a text whose JSON, with its quotes, has that many bytes. */
 Reply bytes(Args args, const CancelToken& /*cancel*/) {
-  const double* count = number_at(args, 0);
+  constexpr std::int64_t kMost = std::int64_t{64} * 1024 * 1024;
+  const auto count = count_at(args, 0, kMost);
 
-  if (count == nullptr || *count < 2) return bad_argument("a count of 2 or more");
+  if (!count || *count < 2) return bad_argument("a count from 2 to 64 MiB");
 
   return Value{std::string(static_cast<std::size_t>(*count) - 2, 'x')};
 }
@@ -222,6 +266,7 @@ void add_services(services::Registry& registry) {
   registry.add("test", "say", say);
   registry.add("test", "waitFile", wait_file, kLong);
   registry.add("test", "append", append);
+  registry.add("test", "leaves", leaves);
   registry.add("test", "throws", throws);
   registry.add("test", "fails", fails);
   registry.add("test", "bytes", bytes);

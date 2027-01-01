@@ -1,6 +1,6 @@
 # Typed C++ services for JS apps, and the one thread they run on (D-74).
 find_package(Threads REQUIRED)
-add_library(scx-services STATIC src/bridge.cc src/call_queue.cc src/fixture.cc src/outbox.cc src/registry.cc src/worker.cc)
+add_library(scx-services STATIC src/bridge.cc src/call_queue.cc src/fixture.cc src/outbox.cc src/registry.cc src/steps.cc src/waiting_items.cc src/worker.cc)
 add_library(scx::services ALIAS scx-services)
 target_include_directories(scx-services PUBLIC include)
 target_link_libraries(scx-services PUBLIC scx::core Threads::Threads)
