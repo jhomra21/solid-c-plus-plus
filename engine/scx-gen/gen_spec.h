@@ -19,7 +19,7 @@ namespace scx::gen {
  * writes it: the TypeScript side expands the shorthands. The edits are the TypeScript model's own
  * results, so the reconciler is what turns one tree into the next.
  */
-enum class Kind : std::uint8_t { kView, kText, kPressable };
+enum class Kind : std::uint8_t { kView, kText, kPressable, kTextInput };
 
 struct Node {
   Kind kind = Kind::kView;

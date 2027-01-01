@@ -99,20 +99,13 @@ std::optional<Kind> kind_of(const std::string* name) {
 
   if (*name == "Pressable") return Kind::kPressable;
 
+  if (*name == "TextInput") return Kind::kTextInput;
+
   return std::nullopt;
 }
 
-Result read_parent(const json::Value& value, const Tree& so_far, Node& node, long& parent,
-                   std::string_view where) {
-  const json::Value* at = json::member(value, "parent");
-  const double* number = at != nullptr ? std::get_if<double>(&at->data) : nullptr;
-  const std::optional<Kind> kind = kind_of(text_of(json::member(value, "kind")));
-
-  if (number == nullptr || !kind)
-    return bad(std::format("{} needs a parent and a kind of View, Text or Pressable", where));
-  parent = static_cast<long>(*number);
-  node.kind = *kind;
-
+/** A parent is an earlier node that takes children; the first node alone has none. */
+Result check_parent(const Tree& so_far, long parent, std::string_view where) {
   if (parent < -1 || (parent >= 0 && static_cast<std::size_t>(parent) >= so_far.size()) ||
       (parent == -1) != so_far.empty()) {
     return bad(std::format("{}: parent {} is not an earlier node", where, parent));
@@ -122,7 +115,26 @@ Result read_parent(const json::Value& value, const Tree& so_far, Node& node, lon
     return bad(std::format("{}: the parent is a Text", where));
   }
 
+  if (parent >= 0 && nth(so_far, static_cast<std::size_t>(parent)).kind == Kind::kTextInput) {
+    return bad(std::format("{}: the parent is a TextInput", where));
+  }
+
   return {};
+}
+
+Result read_parent(const json::Value& value, const Tree& so_far, Node& node, long& parent,
+                   std::string_view where) {
+  const json::Value* at = json::member(value, "parent");
+  const double* number = at != nullptr ? std::get_if<double>(&at->data) : nullptr;
+  const std::optional<Kind> kind = kind_of(text_of(json::member(value, "kind")));
+
+  if (number == nullptr || !kind)
+    return bad(
+        std::format("{} needs a parent and a kind of View, Text, Pressable or TextInput", where));
+  parent = static_cast<long>(*number);
+  node.kind = *kind;
+
+  return check_parent(so_far, parent, where);
 }
 
 Result read_leaf_fields(const json::Value& value, Node& node, std::string_view where) {

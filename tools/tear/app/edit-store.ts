@@ -17,6 +17,8 @@ export type Item = {
   readonly key: string | undefined;
   readonly kind: Cell<Primitive>;
   readonly style: Cell<Style>;
+  /** Read once, where a node is made. */
+  props: readonly StyleEntry[];
   readonly text: Cell<string>;
   readonly handler: Cell<boolean>;
   readonly disabled: Cell<boolean>;
@@ -25,7 +27,7 @@ export type Item = {
   node?: SceneNode;
 };
 
-type Init = Pick<NodeSpec, "kind" | "key" | "style" | "text" | "handler" | "disabled">;
+type Init = Pick<NodeSpec, "kind" | "key" | "style" | "props" | "text" | "handler" | "disabled">;
 
 // SAFETY: a style entry is a prop or shorthand name with the value an app would write; props.ts checks it where it is set.
 const styleOf = (entries: readonly StyleEntry[]) => Object.fromEntries(entries.map((entry) => [entry.key, entry.value])) as Style;
@@ -56,7 +58,7 @@ export function item(init: Init, kids: readonly Item[]): Item {
     },
   ];
 
-  return { key: init.key, kind: cell(init.kind), style: cell(styleOf(init.style)), text: cell(init.text ?? ""), handler: cell(init.handler ?? true), disabled: cell(init.disabled ?? false), kids: list };
+  return { key: init.key, kind: cell(init.kind), style: cell(styleOf(init.style)), props: init.props ?? [], text: cell(init.text ?? ""), handler: cell(init.handler ?? true), disabled: cell(init.disabled ?? false), kids: list };
 }
 
 const at = (root: Item, path: Path): Item => path.reduce((found, index) => must(found.kids[0]()[index], "child " + String(index)), root);
@@ -109,7 +111,11 @@ function reorder(root: Item, edit: Of<"reorder">): void {
 }
 
 function swap(root: Item, edit: Of<"swap">): void {
-  at(root, edit.path).kind[1](edit.kind);
+  const found = at(root, edit.path);
+
+  if (edit.style !== undefined) found.style[1](styleOf(edit.style));
+  found.props = edit.props ?? found.props;
+  found.kind[1](edit.kind);
   at(root, edit.path).text[1](edit.text ?? "");
 }
 

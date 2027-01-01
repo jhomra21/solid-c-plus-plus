@@ -30,9 +30,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { appGen } from "../gen/app.ts";
 import { childrenOf } from "../gen/spec.ts";
-import { SCHEMA_TABLES } from "../gen/tables.ts";
 import { fnv1a, observe, observeShared } from "../hosts/observe.ts";
 import { killStrays } from "../hosts/native.ts";
 import { appsFor, fail, SEED, TIMEOUT_MS } from "./mount-apps.ts";
@@ -131,13 +129,16 @@ propTest(
 
 /** The hashes of a fixed batch, one per app: the same on every OS (D-57, D-58), reported per app when they are not. */
 const FIXTURE = join("tools", "tear", "fixtures", "tree-hashes.json");
+
+/** The batch itself: the 20 apps the generator drew with seed 1 at commit c6b33e3, kept so a generator change does not change what is hashed. */
+const APPS = join("tools", "tear", "fixtures", "phase2-apps.json");
 const BATCH = 20;
 const ARTIFACTS = join("artifacts", "tear", "t1");
 
 describe("tree hashes", () => {
   test("[tree-hashes-reported] the fixed batch has the recorded hashes on every side", async () => {
-    const { sample } = await import("@anomaly/tear/pbt");
-    const specs = sample(appGen(SCHEMA_TABLES), { seed: 1, count: BATCH }).map((drawn) => drawn.value);
+    // SAFETY: the file is this test's own: { "specs": AppSpec[] }.
+    const { specs } = JSON.parse(readFileSync(APPS, "utf8")) as { specs: readonly AppSpec[] };
     const computed: string[] = [];
     const differing: string[] = [];
 

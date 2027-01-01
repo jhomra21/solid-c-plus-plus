@@ -2,11 +2,12 @@ import { gen } from "@anomaly/tear/pbt";
 
 import type { Gen } from "@anomaly/tear/pbt";
 
-import { PRIMITIVES } from "./spec.ts";
+import { ELEMENT_OF, PRIMITIVES, isLeaf } from "./spec.ts";
 import type { AppSpec, NodeSpec, Primitive, StyleEntry } from "./spec.ts";
+import { SCHEMA_TABLES, takes, takesProp } from "./tables.ts";
 import type { Tables } from "./tables.ts";
 import type { Json } from "./values.ts";
-import { styleEntryGen } from "./writes.ts";
+import { elementEntryGen, styleEntryGen } from "./writes.ts";
 
 /**
  * The app generator (T1): a spec of 1 to 30 nodes, depth to about 6, built from the tables (schema/generated and tokens) through the
@@ -60,6 +61,7 @@ type Raw = {
   readonly kind: Primitive;
   readonly key: string | undefined;
   readonly style: readonly StyleEntry[];
+  readonly props: readonly StyleEntry[];
   readonly text: string;
 };
 
@@ -113,34 +115,46 @@ function rawGen(tables: Tables): Gen<Raw> {
       [3, gen.constant("View")],
       [3, gen.constant("Text")],
       [2, gen.constant("Pressable")],
+      [1, gen.constant("TextInput")],
     ]),
     key: gen.frequency<string | undefined>([
       [1, gen.constant(undefined)],
       [2, gen.constantFrom(...KEY_NAMES)],
     ]),
     style: styleGen(tables),
+    // Drawn for any kind and cut to what the node's element type takes, so a shrunk list stays a valid app.
+    props: gen.array(elementEntryGen(tables).map((entry) => ({ key: entry.key, value: tame(entry.value) })), { minLength: 0, maxLength: 4 }),
     text: textGen(),
   });
 }
 
-/** The parent of node `index`: `back` steps behind it, and above any Text on the way (a Text has no children). */
+/** The parent of node `index`: `back` steps behind it, and above any Text or TextInput on the way (neither has children). */
 function parentOf(nodes: readonly NodeSpec[], index: number, back: number): number {
   if (index === 0) return -1;
   let parent = Math.max(0, index - 1 - back);
 
-  while (parent > 0 && nodes[parent]?.kind === "Text") parent = nodes[parent]?.parent ?? 0;
+  while (parent > 0 && isLeaf(nodes[parent]?.kind ?? "View")) parent = nodes[parent]?.parent ?? 0;
 
   return parent;
 }
 
-/** The nodes of a raw list. A root that is a Text is made a View, so no candidate parent of node 0 is a Text. */
-export function specOf(raws: readonly Raw[]): AppSpec {
+/** The entries the element type takes, one per key: the last one written wins. */
+export function entriesFor(tables: Tables, kind: Primitive, entries: readonly StyleEntry[]): readonly StyleEntry[] {
+  const kept = new Map(entries.flatMap((entry): [string, StyleEntry][] => (takesProp(tables, entry.key, ELEMENT_OF[kind]) ? [[entry.key, entry]] : [])));
+
+  return [...kept.values()];
+}
+
+/** The nodes of a raw list. A root that cannot hold children is made a View. */
+export function specOf(raws: readonly Raw[], tables: Tables = SCHEMA_TABLES): AppSpec {
   const nodes: NodeSpec[] = [];
 
   for (const [index, raw] of raws.entries()) {
-    const kind: Primitive = index === 0 && raw.kind === "Text" ? "View" : raw.kind;
-    const plain: NodeSpec = { parent: parentOf(nodes, index, raw.back), kind, style: raw.style };
-    const keyed: NodeSpec = raw.key === undefined ? plain : { ...plain, key: raw.key };
+    const kind: Primitive = index === 0 && isLeaf(raw.kind) ? "View" : raw.kind;
+    const plain: NodeSpec = { parent: parentOf(nodes, index, raw.back), kind, style: raw.style.filter((entry) => takes(tables, entry.key, ELEMENT_OF[kind], false)) };
+    const props = entriesFor(tables, kind, raw.props);
+    const shown: NodeSpec = props.length === 0 ? plain : { ...plain, props };
+    const keyed: NodeSpec = raw.key === undefined ? shown : { ...shown, key: raw.key };
 
     nodes.push(kind === "Text" ? { ...keyed, text: raw.text } : keyed);
   }
@@ -150,7 +164,7 @@ export function specOf(raws: readonly Raw[]): AppSpec {
 
 /** A whole app. */
 export function appGen(tables: Tables): Gen<AppSpec> {
-  return gen.array(rawGen(tables), { minLength: 1, maxLength: MAX_NODES }).map(specOf);
+  return gen.array(rawGen(tables), { minLength: 1, maxLength: MAX_NODES }).map((raws) => specOf(raws, tables));
 }
 
 export { PRIMITIVES };

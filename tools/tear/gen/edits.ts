@@ -1,7 +1,8 @@
 import { bitsOf, propInfo } from "../../../packages/solid/src/props.ts";
 import { expandStyle } from "../../../packages/solid/src/shorthand.ts";
 
-import { childrenOf } from "./spec.ts";
+import { ELEMENT_OF, childrenOf, isLeaf } from "./spec.ts";
+import { SCHEMA_TABLES, takes, takesProp } from "./tables.ts";
 import type { AppSpec, NodeSpec, Primitive, StyleEntry } from "./spec.ts";
 import type { Json } from "./values.ts";
 
@@ -27,7 +28,7 @@ export type Refused = "cycle" | "anchor" | "dead";
 const REFUSALS: readonly Refused[] = ["cycle", "anchor", "dead"];
 
 /** A node to insert: a leaf (it has no children). */
-export type NodeInit = { readonly kind: Primitive; readonly key?: string; readonly style: readonly StyleEntry[]; readonly text?: string };
+export type NodeInit = { readonly kind: Primitive; readonly key?: string; readonly style: readonly StyleEntry[]; readonly props?: readonly StyleEntry[]; readonly text?: string };
 
 export type RawEdit = {
   readonly op: EditOp;
@@ -48,7 +49,8 @@ export type Edit =
   | { readonly op: "style"; readonly path: Path; readonly key: string; readonly value: Json; readonly set: boolean; readonly style: readonly StyleEntry[] }
   /** `times`: the node takes `text` that many times over. The app makes a long text itself, because a host that sends it spends seconds on the launch script. */
   | { readonly op: "text"; readonly path: Path; readonly text: string; readonly times?: number }
-  | { readonly op: "swap"; readonly path: Path; readonly kind: Primitive; readonly text?: string }
+  /** `style` and `props` are there when the new element type does not take some the node had: what is left. */
+  | { readonly op: "swap"; readonly path: Path; readonly kind: Primitive; readonly text?: string; readonly style?: readonly StyleEntry[]; readonly props?: readonly StyleEntry[] }
   | { readonly op: "press"; readonly path: Path; readonly handler: boolean; readonly disabled: boolean }
   | { readonly op: "refused"; readonly kind: "cycle"; readonly parent: Path; readonly node: Path }
   | { readonly op: "refused"; readonly kind: "anchor"; readonly parent: Path; readonly node: Path; readonly anchor: Path }
@@ -67,6 +69,7 @@ type Model = {
   kind: Primitive;
   key: string | undefined;
   style: Map<string, Json>;
+  props: readonly StyleEntry[];
   text: string | undefined;
   handler: boolean | undefined;
   disabled: boolean | undefined;
@@ -84,6 +87,7 @@ function modelOf(spec: AppSpec, index: number): Model {
     kind: node.kind,
     key: node.key,
     style: new Map(node.style.map((entry) => [entry.key, entry.value])),
+    props: node.props ?? [],
     text: node.text,
     handler: node.handler,
     disabled: node.disabled,
@@ -96,6 +100,7 @@ function fromInit(init: NodeInit): Model {
     kind: init.kind,
     key: init.key,
     style: new Map(init.style.map((entry) => [entry.key, entry.value])),
+    props: init.props ?? [],
     text: init.kind === "Text" ? (init.text ?? "") : undefined,
     handler: undefined,
     disabled: undefined,
@@ -146,7 +151,7 @@ const INSERTED = new WeakMap<Model, Model[]>();
 
 function insertEdit(root: Model, raw: RawEdit): Edit | undefined {
   const parent = pick(
-    placed(root).filter((entry) => entry.node.kind !== "Text"),
+    placed(root).filter((entry) => !isLeaf(entry.node.kind)),
     raw.a,
   );
 
@@ -200,7 +205,7 @@ function moveEdit(root: Model, raw: RawEdit): Edit | undefined {
   const target = pick(placed(root).slice(1), raw.a);
 
   if (target === undefined) return undefined;
-  const destinations = placed(root).filter((entry) => entry.node.kind !== "Text" && !startsWith(entry.path, target.path));
+  const destinations = placed(root).filter((entry) => !isLeaf(entry.node.kind) && !startsWith(entry.path, target.path));
   const destination = pick(destinations, raw.b);
 
   if (destination === undefined) return undefined;
@@ -237,7 +242,7 @@ function styleEdit(root: Model, raw: RawEdit): Edit | undefined {
   if (target === undefined) return undefined;
   const style = target.node.style;
 
-  if (raw.entry !== undefined && raw.flag !== false) {
+  if (raw.entry !== undefined && raw.flag !== false && takes(SCHEMA_TABLES, raw.entry.key, ELEMENT_OF[target.node.kind], false)) {
     style.set(raw.entry.key, raw.entry.value);
 
     return { op: "style", path: target.path, key: raw.entry.key, value: raw.entry.value, set: true, style: entriesOf(style) };
@@ -269,6 +274,9 @@ function swapKinds(entry: Placed): readonly Primitive[] {
 
   if (entry.node.kind === "Text") return ["View", "Pressable"];
 
+  // Nothing swaps into a TextInput: a longer list would change which kind a pinned edit picks. Inserts make new ones.
+  if (entry.node.kind === "TextInput") return ["View", "Pressable", "Text"];
+
   const other: Primitive = entry.node.kind === "View" ? "Pressable" : "View";
 
   return leaf && !isRoot ? [other, "Text"] : [other];
@@ -286,7 +294,15 @@ function swapEdit(root: Model, raw: RawEdit): Edit | undefined {
   target.node.handler = undefined;
   target.node.disabled = undefined;
 
-  return text === undefined ? { op: "swap", path: target.path, kind } : { op: "swap", path: target.path, kind, text };
+  const swapped: Edit = text === undefined ? { op: "swap", path: target.path, kind } : { op: "swap", path: target.path, kind, text };
+  const style = entriesOf(target.node.style).filter((entry) => takes(SCHEMA_TABLES, entry.key, ELEMENT_OF[kind], false));
+  const props = target.node.props.filter((entry) => takesProp(SCHEMA_TABLES, entry.key, ELEMENT_OF[kind]));
+
+  if (style.length === target.node.style.size && props.length === target.node.props.length) return swapped;
+  target.node.style = new Map(style.map((entry) => [entry.key, entry.value]));
+  target.node.props = props;
+
+  return { ...swapped, style, props };
 }
 
 function pressEdit(root: Model, raw: RawEdit): Edit | undefined {
@@ -318,7 +334,7 @@ function refusedEdit(root: Model, raw: RawEdit): Edit | readonly Edit[] | undefi
   const all = placed(root);
 
   const parent = pick(
-    all.filter((entry) => entry.node.kind !== "Text"),
+    all.filter((entry) => !isLeaf(entry.node.kind)),
     raw.a,
   );
 
@@ -366,7 +382,8 @@ function flatten(root: Model): NodeSpec[] {
   const visit = (node: Model, parent: number): void => {
     const at = nodes.length;
     const base: NodeSpec = { parent, kind: node.kind, style: entriesOf(node.style) };
-    const keyed: NodeSpec = node.key === undefined ? base : { ...base, key: node.key };
+    const shown: NodeSpec = node.props.length === 0 ? base : { ...base, props: node.props };
+    const keyed: NodeSpec = node.key === undefined ? shown : { ...shown, key: node.key };
     const texted: NodeSpec = node.text === undefined ? keyed : { ...keyed, text: node.text };
     const handled: NodeSpec = node.handler === undefined ? texted : { ...texted, handler: node.handler };
 
@@ -426,7 +443,7 @@ export type CppSpec = { readonly nodes: readonly CppNode[]; readonly edits: read
 
 function cppNode(node: NodeSpec): CppNode {
   // SAFETY: the entry went through expandStyle, which checks it against the schema; bitsOf takes the checked value.
-  const props = propStyle(node.style).map((entry) => ({ prop: entry.key, bits: bitsOf(propInfo(entry.key), entry.value as Parameters<typeof bitsOf>[1]) }));
+  const props = [...propStyle(node.style), ...(node.props ?? [])].map((entry) => ({ prop: entry.key, bits: bitsOf(propInfo(entry.key), entry.value as Parameters<typeof bitsOf>[1]) }));
   const base = { parent: node.parent, kind: node.kind, props };
   const keyed = node.key === undefined ? base : { ...base, key: node.key };
 

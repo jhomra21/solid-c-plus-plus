@@ -5,17 +5,18 @@ import { createElement, opsView, render, setProp } from "@scx/solid";
 
 import { appConfig } from "../../../engine/wasm/web/apps.ts";
 import { WasmEngine } from "../../../engine/wasm/web/wasm-host.ts";
-import { commitPending } from "../../../packages/solid/src/renderer.ts";
+import { commitPending, insertNode } from "../../../packages/solid/src/renderer.ts";
+import { ELEMENT_NAMES } from "../gen/writes.ts";
 import { SITE } from "../../web/build.ts";
 
 import type { CreateScx } from "../../../engine/wasm/web/scx-module.ts";
 import type { SceneNode } from "@scx/solid";
 
-import type { Write } from "../gen/writes.ts";
+import type { ElementName, Write } from "../gen/writes.ts";
 
 /**
- * One engine and one element, in this process: the WebAssembly module as tools/web/node-run.ts loads it (build/web, no GPU), the
- * real @scx/solid writer in front of it, and one <view> an app's own code would set props on. A write goes through the same
+ * One engine and one element of each type, in this process: the WebAssembly module as tools/web/node-run.ts loads it (build/web, no GPU), the
+ * real @scx/solid writer in front of it, and a <view>, a <text> and a <text_input> an app's own code would set props on. A write goes through the same
  * setProp the compiled templates call, so a value is checked where the app sets it (D-61 Q5). Nothing is mocked.
  *
  * Ways it can fail, each with its own message: the site is not built (run `bun run web:build`), or the module cannot start.
@@ -75,7 +76,7 @@ function outcomeOf(status: { readonly reason: string; readonly detail: string })
   return { refused: status.reason !== "none", reason: status.reason, detail: status.detail };
 }
 
-/** A fresh engine with one element under the window root. */
+/** A fresh engine with one view under the window root, holding one element of each type. */
 export async function openScene(): Promise<Scene> {
   const create = await sharedFactory();
   const site = resolve(SITE);
@@ -87,19 +88,24 @@ export async function openScene(): Promise<Scene> {
   engine.create(config.opWords, config.stringBytes, config.atlasSide, config.clear, false, VIEWPORT.width, VIEWPORT.height);
   engine.setViewport(VIEWPORT.width, VIEWPORT.height, 1);
   const host = engine.host();
-  const elements: SceneNode[] = [];
+  const elements = new Map<ElementName, SceneNode>();
 
   const dispose = render(() => {
-    const element = createElement("view");
+    const holder = createElement("view");
 
-    elements.push(element);
+    for (const name of ELEMENT_NAMES) {
+      const made = createElement(name);
 
-    return element;
+      elements.set(name, made);
+      insertNode(holder, made);
+    }
+
+    return holder;
   }, host);
 
-  const element = elements[0];
+  const element = elements.get("view");
 
-  if (element === undefined) throw new Error("render() did not create the element");
+  if (element === undefined) throw new Error("render() did not create the elements");
   let probes = 0;
 
   const settle = (): Outcome => {
@@ -110,10 +116,12 @@ export async function openScene(): Promise<Scene> {
 
   const scene: Scene = {
     write(write) {
+      const target = elements.get(write.on ?? "view") ?? element;
+
       if (write.element) {
-        setProp(element, write.key, write.value);
+        setProp(target, write.key, write.value);
       } else {
-        setProp(element, "style", { [write.key]: write.value });
+        setProp(target, "style", { [write.key]: write.value });
       }
     },
     settle,

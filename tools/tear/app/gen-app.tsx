@@ -1,4 +1,4 @@
-import { For, Show, flush, render } from "@scx/solid";
+import { For, Show, flush, render, setProp } from "@scx/solid";
 import { Pressable, Text, View } from "@scx/primitives";
 
 import type { Child, SceneNode } from "@scx/solid";
@@ -41,10 +41,14 @@ function Entry(props: { readonly item: Item }) {
 
   const keep = (node: SceneNode) => {
     it.node = node;
+
+    for (const entry of it.props) setProp(node, entry.key, entry.value);
   };
 
   const entry = (kind: Primitive): SceneNode =>
-        kind === "Text" ? (
+        kind === "TextInput" ? (
+          <text_input key={it.key} style={it.style[0]()} ref={keep} />
+        ) : kind === "Text" ? (
           <Text key={it.key} style={it.style[0]()} ref={keep}>
             {it.text[0]()}
           </Text>
