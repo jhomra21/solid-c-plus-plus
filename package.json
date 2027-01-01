@@ -43,7 +43,11 @@
     "stall": "bun tools/bench/stall.ts",
     "bench:typecheck": "tsc -p tools/bench",
     "schema": "bun tools/schema/generate.ts",
-    "schema:check": "bun tools/schema/generate.ts --check"
+    "schema:check": "bun tools/schema/generate.ts --check",
+    "launch:generate": "bun tools/unicode/gen-fold.ts && bun tools/zones/gen-zones.ts",
+    "launch:test": "bun test apps/scx-launch/test",
+    "launch:test:plants": "bun apps/scx-launch/test/run-plants.ts",
+    "launch:check": "bun tools/unicode/gen-fold.ts --check && bun tools/zones/gen-zones.ts --check"
   },
   "devDependencies": {
     "@anomaly/tear": "0.4.0",
