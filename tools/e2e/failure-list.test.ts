@@ -26,6 +26,8 @@ const LISTS: readonly (readonly [string, readonly string[]])[] = [
   [join("tools", "e2e", "dev.test.ts"), ["dev.test.ts"]],
   // Phase 3 M0: the cases that need no engine are in schema.test.ts, the rest in text-input.test.ts.
   [join("tools", "e2e", "schema.test.ts"), ["schema.test.ts", "text-input.test.ts"]],
+  // Step L1b: the service bridge. The cases that need no worker are in services-headless.test.ts, the loop's in wake.test.ts.
+  [join("tools", "e2e", "services.test.ts"), ["services.test.ts", "services-headless.test.ts", "wake.test.ts", "race.test.ts", "wasm.test.ts"]],
 ];
 
 /** The names in brackets inside the comment lines of a source file. */
