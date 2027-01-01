@@ -18,11 +18,8 @@ WakeEvent::WakeEvent() {
   handle_ = (__bridge_retained void*)semaphore;
 }
 
-WakeEvent::~WakeEvent() {
-  dispatch_semaphore_t semaphore = (__bridge_transfer dispatch_semaphore_t)handle_;
-
-  semaphore = nil;
-}
+// The transfer gives the reference back to ARC, which releases it at the end of the statement.
+WakeEvent::~WakeEvent() { (void)(__bridge_transfer dispatch_semaphore_t)handle_; }
 
 void WakeEvent::set() { dispatch_semaphore_signal((__bridge dispatch_semaphore_t)handle_); }
 
