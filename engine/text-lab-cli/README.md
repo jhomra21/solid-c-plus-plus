@@ -1,6 +1,6 @@
 # scx-text-lab-cli
 
-Runs text operations on one `FontEngine` and prints what each gave. It uses the public API only, with no GPU and no window, natively and under Bun (`build/wasm-release/bin/scx-text-lab-cli.js`). `tools/e2e/text-layout.test.ts` drives it.
+Runs text operations on one `FontEngine` and prints what each gave. It uses the public API only (but for `inside`), with no GPU and no window, natively and under Bun (`build/wasm-release/bin/scx-text-lab-cli.js`). `tools/e2e/text-layout.test.ts` drives it.
 
 ```
 scx-text-lab-cli --font 400:assets/fonts/Inter-Regular.ttf --ops ops.json
@@ -21,6 +21,7 @@ Each operation prints one line of JSON. A bad command line or list exits with co
 | `again` | `name`, `detail` | Reads the named layout through the pointer it got earlier in the frame. After the next `frame` or `reset` that is an error. |
 | `paint` | `name`, `value` | The quads of line `value` of the named layout, as `again` reads it |
 | `shape` | `text`, `size_units`, `weight` | The one-line `FontEngine::shape` |
+| `inside` | `text` (one paragraph), `direction` | What the engine resolved before shaping: the base level, the level of each code point, the visual runs, and for each byte the flags 1 (a cluster starts), 2 (a line may start) and 4 (a hanging space) |
 | `segment` | `text` | Every function of `segment.h`, at every offset |
 | `steps` | `text` | How many word steps and cluster steps go through the text and back, and what they allocate |
 | `frame`, `retry`, `reset`, `budget`, `stats` | `value`: the scale of `frame`, the bytes of `budget` | The engine call of that name, then the cache counters |

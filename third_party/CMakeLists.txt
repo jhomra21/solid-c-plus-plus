@@ -6,7 +6,7 @@
 #   scx::v8         V8's C++ API with the prebuilt v8_monolith for this platform (D-28, D-29)
 #   scx::freetype   FreeType 2, built from source
 #   scx::harfbuzz   HarfBuzz, built from source as one translation unit (no FreeType glue)
-#   scx::sheenbidi  SheenBidi, the Unicode bidirectional algorithm (UAX #9), built from source
+#   scx::sheenbidi  SheenBidi, the Unicode bidirectional algorithm (UAX #9), built from a modified source: patches/sheenbidi-l1-reset.patch
 #   scx::libunibreak  libunibreak, line, word and grapheme breaks (UAX #14, UAX #29), built from source
 #   scx::stb_image_write  stb_image_write.h with its implementation compiled once
 #   scx::yoga       Yoga flexbox layout, built from a modified source: patches/yoga-exact-cache.patch (D-67)
