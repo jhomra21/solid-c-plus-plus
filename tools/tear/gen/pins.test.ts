@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 /**
  * [pins-run-every-commit] (T5 row 2): a pin is a file in tools/tear/pins that a rule runs as an `.example`, so it runs wherever the rule
- * runs: the tear `rules` and `pictures` jobs of .github/workflows/native.yml (Windows from ci.yml, macOS from macos.yml) run the two
- * halves of `test:props`, and the ubuntu wasm job of ci.yml runs it whole. A pin that no rule imports would be a file that checks
+ * runs: the tear `rules`, `pictures` and `models` jobs of .github/workflows/native.yml (Windows from ci.yml, macOS from macos.yml) run the
+ * three parts of `test:props`, and the ubuntu wasm job of ci.yml runs it whole. A pin that no rule imports would be a file that checks
  * nothing, so this fails when one is not imported by a file of tools/tear/props or tools/tear/models.
  */
 
@@ -30,6 +30,7 @@ describe("pins", () => {
 
     expect(runs("native.yml", "test:props:trees")).toBe(1);
     expect(runs("native.yml", "test:props:pictures")).toBe(1);
+    expect(runs("native.yml", "test:props:text")).toBe(1);
     expect(runs("ci.yml", "test:props")).toBe(1);
 
     for (const caller of ["ci.yml", "macos.yml"]) expect(workflow(caller)).toContain("uses: ./.github/workflows/native.yml");

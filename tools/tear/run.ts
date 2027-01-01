@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | props-text | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -178,7 +178,7 @@ const REFERENCE_FILE = "reference.prop.test.ts";
 
 const TREE_FILE = "tree.prop.test.ts";
 
-/** The rules over generated texts, whose plants are a step of their own. */
+/** The rules over generated texts, which are a step of their own, and so are their plants. */
 const TEXT_FILE = "text-layout.prop.test.ts";
 
 const PICTURE_FILES: ReadonlySet<string> = new Set(["metamorphic.prop.test.ts", "pixels.prop.test.ts", REFERENCE_FILE]);
@@ -204,10 +204,12 @@ async function reportOnly(command: readonly string[], env: Readonly<Record<strin
 }
 
 /** The parts CI runs the rule files in; `all` is every file. */
-type PropSet = "all" | "pictures" | "trees" | "instances";
+type PropSet = "all" | "pictures" | "trees" | "instances" | "text";
 
 function propSetOf(file: string): PropSet {
   if (file === TREE_FILE) return "instances";
+
+  if (file === TEXT_FILE) return "text";
 
   return PICTURE_FILES.has(file) ? "pictures" : "trees";
 }
@@ -559,6 +561,9 @@ async function main(mode: string | undefined): Promise<void> {
     case "props-pictures":
       await propsStep({}, "pictures");
       break;
+    case "props-text":
+      await propsStep({}, "text");
+      break;
     case "props-trees":
       await propsStep({}, "trees");
       break;
@@ -615,7 +620,7 @@ async function main(mode: string | undefined): Promise<void> {
       await plantStep(false, "services");
       break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | props-text | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });

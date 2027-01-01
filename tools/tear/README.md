@@ -299,7 +299,7 @@ Written before the code (D-18). This part of T5 deletes nothing: it proves which
 | `bun run test:tear` | `bunx --bun tear --version` (must be 0.4.0) and `bun test tools/tear/gen` |
 | `bun run test:tear:models` | `tear test` over `models/`, 50 runs, seed 1, side by side; the reload model is left out of a machine with no native build |
 | `bun run test:props` | `bun test tools/tear/props`: every rule, 100 cases each, seed 1 |
-| `bun run test:props:pictures`, `test:props:trees`, `test:props:instances` | The same in three parts, for CI: the files that read pictures (`pixels`, `metamorphic`, `reference`), every other file but `tree`, and `tree` (`instances-match-tree`) |
+| `bun run test:props:pictures`, `test:props:trees`, `test:props:instances`, `test:props:text` | The same in four parts, for CI: the files that read pictures (`pixels`, `metamorphic`, `reference`), every other file, `tree` (`instances-match-tree`), and `text-layout` (the rules over generated texts) |
 | `bun run test:tear:plant:props`, `:ref`, `:instances`, `:models`, `:reload` | The plants that run on every commit, one script a CI step: the other property tests', those of `picture-equals-reference`, of `instances-match-tree`, of the models but the reload one, and of the reload model |
 | `bun run test:tear:plant:text` | The plants of the rules over generated texts |
 | `bun run test:tear:plant` | Each plant: the rule fails with its own name and a token, the token fails the same way, and passes without the plant. A test with no plant fails the script. Output goes to `artifacts/tear/t0/`. |
@@ -656,7 +656,7 @@ Each rule runs 100 cases at seed 1. The floors of the shares are in `props/text-
 
 U+001C to U+001E are not generated, and the cases of BidiCharacterTest.txt with a paragraph separator before their end are left out: the engine's paragraphs end at the hard breaks of UAX #14, as `[bidi-conformance]` reads them too.
 
-In CI the rules run in the `rules` job of Windows and macOS (`test:props:trees`) and in the ubuntu job (`test:props`, on WebAssembly alone). The plants run in the `ref-plants` job of Windows and macOS (`test:tear:plant:text`); ubuntu has no native build and names each one that it skips.
+In CI the rules run in the `models` job of Windows and macOS (`test:props:text`) and in the ubuntu job (`test:props`, on WebAssembly alone). The plants run in the `ref-plants` job of Windows and macOS (`test:tear:plant:text`); ubuntu has no native build and names each one that it skips.
 
 `fixtures/text-hashes.json` has 120 cases that the generator drew at seed 1, kept so that a change of the generator does not change what is hashed. `SCX_UPDATE_TEXT_HASH=1` writes the hashes of the native host again, and the WebAssembly one must then meet them in the same run.
 
