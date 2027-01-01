@@ -78,6 +78,14 @@ inline constexpr std::string_view kReadbackKeepsBgra = "readback-keeps-bgra";
 inline constexpr std::string_view kShaderOneLevelDim = "shader-one-level-dim";
 inline constexpr std::string_view kUploadFirstGlyphTwice = "upload-first-glyph-twice";
 
+// The plants of the tear rule `instances-match-tree` (tools/tear/props/tree.prop.test.ts): wrong
+// numbers in what paint emits, which every rule comparing the engine with itself has on both
+// sides.
+inline constexpr std::string_view kPaintBorderUnscaled = "paint-border-unscaled";
+inline constexpr std::string_view kPaintGradientUnmirrored = "paint-gradient-unmirrored";
+inline constexpr std::string_view kPaintShadowAxisSwapped = "paint-shadow-axis-swapped";
+inline constexpr std::string_view kPaintClipRadiusOfAbove = "paint-clip-radius-of-above";
+
 // Not faults of a picture: their text is not in a shader once, so the run must stop
 // (drive.test.ts).
 inline constexpr std::string_view kShaderFindMissing = "shader-find-missing";

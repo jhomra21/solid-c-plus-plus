@@ -24,7 +24,7 @@ import { visible } from "./visible.ts";
 
 import type { RefScene } from "../../ref/scene.ts";
 import type { Matched } from "../../ref/tree-match.ts";
-import type { AppSpec, StyleEntry } from "../gen/spec.ts";
+import type { AppSpec, NodeSpec, StyleEntry } from "../gen/spec.ts";
 import type { Frame } from "../hosts/tree.ts";
 
 const RULE = "instances-match-tree";
@@ -79,9 +79,7 @@ async function compare(spec: AppSpec, scale: number): Promise<Matched> {
 
   if (matched.problem === undefined) return matched;
   const folder = keep(spec, scale, frame);
-  const replay = `bun tools/ref/tree-check.ts ${join(folder, "tree.json")} ${join(folder, "scene.bin")}`;
-
-  throw failure(RULE, spec, `${matched.problem}\nscale: ${scale}\nreplay: ${replay}`);
+  throw failure(RULE, spec, `${matched.problem}\nscale: ${scale}\nkept: ${folder}`);
 }
 
 function cover(scale: number, { boxes, shadows, glyphs }: Matched): void {
@@ -93,10 +91,18 @@ function cover(scale: number, { boxes, shadows, glyphs }: Matched): void {
   }
 }
 
+/** The shared generators mirror texts only and stretch nothing, so no generated box would show what a scale does to its paint. */
+const stretched = gen
+  .record({ spec: lookAppGen(), scaleX: gen.constantFrom(-1, -2, 2), scaleY: gen.constantFrom(1, -1, 3) })
+  .map(({ spec, scaleX, scaleY }): AppSpec => ({
+    nodes: spec.nodes.map((node) => (node.parent < 0 || node.kind !== "View" ? node : { ...node, style: [...node.style, { key: "scaleX", value: scaleX }, { key: "scaleY", value: scaleY }] })),
+  }));
+
 const apps = gen.frequency<AppSpec>([
   [1, editedAppGen(SCHEMA_TABLES).map(visible)],
   [1, paintAppGen()],
   [3, lookAppGen()],
+  [2, stretched],
 ]);
 
 /** A machine with no native build compares nothing; only Linux may have none. */
@@ -121,40 +127,45 @@ const entries = (style: Readonly<Record<string, StyleEntry["value"]>>): readonly
 
 const at = (left: number, top: number, style: Readonly<Record<string, StyleEntry["value"]>>): readonly StyleEntry[] => entries({ positionType: "absolute", left, top, ...style });
 
-/** States the generators seldom make, each one a formula of the model: one app each, so a failure names one of them. */
+/** The apps' nodes after a dark root, which is node 0. */
+function onDark(...nodes: readonly NodeSpec[]): AppSpec {
+  return { nodes: [{ parent: -1, kind: "View", style: entries({ fill: "#101418" }) }, ...nodes] };
+}
+
+/** States the generators seldom make, each one a rule of the model: one app each, so a failure names one of them. */
 const FIXED = {
-  "an odd gradient angle": {
-    nodes: [
-      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
-      { parent: 0, kind: "View", style: at(20, 20, { width: 120, height: 60, fill: "#3050d0", gradientTo: "#d03030", gradientAngle: 30, gradientFromStop: 0.25 }) },
-    ],
-  },
-  "a mirrored shadow": {
-    nodes: [
-      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
-      { parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, fill: "#30a040", radiusTopLeft: 16, shadowX: 8, shadowY: 4, shadowBlur: 6, shadowColor: "#000000a0", scaleX: -1 }) },
-    ],
-  },
-  "a shadow with a spread": {
-    nodes: [
-      { parent: -1, kind: "View", style: entries({ fill: "#e0e0e0" }) },
-      { parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, fill: "#30a040", radius: 12, borderWidth: 3, borderColor: "#c0a020", shadowSpread: 4, shadowBlur: 8, shadowColor: "#000000a0" }) },
-    ],
-  },
-  "nested clips": {
-    nodes: [
-      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
-      { parent: 0, kind: "View", style: at(20, 20, { width: 120, height: 80, fill: "#c0a020", clip: true, radius: 18 }) },
-      { parent: 1, kind: "View", style: at(40, 30, { width: 120, height: 80, fill: "#3050d0", clip: true, radius: 6 }) },
-      { parent: 2, kind: "Text", text: "Clipped twice", style: at(4, 4, { textColor: "#ffffff" }) },
-    ],
-  },
-  "a level meter": {
-    nodes: [
-      { parent: -1, kind: "View", style: entries({ fill: "#101418" }) },
-      { parent: 0, kind: "View", style: at(20, 20, { width: 16, height: 120, fill: "#30a040", radius: 6, fillLevel: 0.4, opacity: 0.8 }) },
-    ],
-  },
+  "an odd gradient angle": onDark({ parent: 0, kind: "View", style: at(20, 20, { width: 120, height: 60, fill: "#3050d0", gradientTo: "#d03030", gradientAngle: 30, gradientFromStop: 0.25 }) }),
+  "a mirrored shadow": onDark({ parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, fill: "#30a040", radiusTopLeft: 16, shadowX: 8, shadowY: 4, shadowBlur: 6, shadowColor: "#000000a0", scaleX: -1 }) }),
+  "a fill level with a border, a shadow and a clip": onDark(
+    { parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 80, fill: "#30a040", gradientTo: "#3050d0", radius: 12, fillLevel: 0.25, borderWidth: 14, borderColor: "#c0a020", shadowX: 5, shadowBlur: 8, shadowColor: "#000000a0", clip: true }) },
+    { parent: 1, kind: "View", style: at(4, 4, { width: 30, height: 30, fill: "#d03030" }) },
+  ),
+  "a fill level of 0 with a shadow": onDark({ parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, fill: "#30a040", fillLevel: 0, shadowSpread: 6, shadowColor: "#000000a0" }) }),
+  "gradientTo without fill": onDark({ parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, gradientTo: "#d03030", borderWidth: 2, borderColor: "#c0a020" }) }),
+  "a border wider than half the box": onDark({ parent: 0, kind: "View", style: at(40, 40, { width: 30, height: 20, fill: "#30a040", borderWidth: 40, borderColor: "#c0a020" }) }),
+  "a border color with alpha 0": onDark({ parent: 0, kind: "View", style: at(40, 40, { width: 100, height: 60, fill: "#30a040", borderWidth: 6, borderColor: "#c0a02000" }) }),
+  "a pill under an uneven scale, drawn and as a clip": onDark(
+    { parent: 0, kind: "View", style: at(80, 80, { width: 60, height: 30, fill: "#30a040", radius: 9999, scaleY: 3, clip: true }) },
+    { parent: 1, kind: "View", style: at(0, 0, { width: 20, height: 10, fill: "#d03030" }) },
+  ),
+  "a spread larger than the radius": onDark({ parent: 0, kind: "View", style: at(60, 60, { width: 100, height: 60, fill: "#30a040", radius: 4, shadowSpread: 10, shadowBlur: 8, shadowColor: "#000000a0" }) }),
+  "a negative spread with one rounded corner": onDark({ parent: 0, kind: "View", style: at(40, 40, { width: 80, height: 40, fill: "#30a040", radiusTopLeft: 30, shadowY: 20, shadowSpread: -6, shadowColor: "#000000a0" }) }),
+  "a blur above the sigma cap": onDark({ parent: 0, kind: "View", style: at(100, 60, { width: 80, height: 40, fill: "#30a040", shadowBlur: 1000, shadowColor: "#000000" }) }),
+  "an odd angle under an uneven scale, also mirrored": onDark(
+    { parent: 0, kind: "View", style: at(60, 20, { width: 60, height: 60, fill: "#3050d0", gradientTo: "#d03030", gradientAngle: 30, scaleX: 2 }) },
+    { parent: 0, kind: "View", style: at(60, 110, { width: 60, height: 60, fill: "#3050d0", gradientTo: "#d03030", gradientAngle: 30, scaleX: -2 }) },
+  ),
+  "an inner clip inside the outer one, sharing an edge": onDark(
+    { parent: 0, kind: "View", style: at(20, 20, { width: 120, height: 80, fill: "#c0a020", clip: true, radius: 18 }) },
+    { parent: 1, kind: "View", style: at(0, 20, { width: 60, height: 40, fill: "#3050d0", clip: true, radius: 4 }) },
+    { parent: 2, kind: "View", style: at(0, 0, { width: 30, height: 30, fill: "#d03030" }) },
+  ),
+  "an inner clip that crosses the outer one": onDark(
+    { parent: 0, kind: "View", style: at(20, 20, { width: 120, height: 80, fill: "#c0a020", clip: true, radius: 18 }) },
+    { parent: 1, kind: "View", style: at(40, 30, { width: 120, height: 80, fill: "#3050d0", clip: true, radius: 6 }) },
+    { parent: 2, kind: "Text", text: "Clipped twice", style: at(4, 4, { textColor: "#ffffff" }) },
+  ),
+  "a level meter": onDark({ parent: 0, kind: "View", style: at(20, 20, { width: 16, height: 120, fill: "#30a040", radius: 6, fillLevel: 0.4, opacity: 0.8 }) }),
 } satisfies Record<string, AppSpec>;
 
 test(
