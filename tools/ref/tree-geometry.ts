@@ -78,18 +78,11 @@ export function mirrored(radii: Vec4, frame: Frame): Vec4 {
   return frame.sy < 0 ? [across[3], across[2], across[1], across[0]] : across;
 }
 
-/** CSS Backgrounds 3, box-shadow spread: a sharp corner stays sharp, and a radius smaller than the spread grows by less than it. */
-function spreadRadius(radius: number, spread: number): number {
-  if (radius <= 0) return 0;
-
-  if (spread <= 0) return Math.max(0, radius + spread);
-  const short = radius < spread ? 1 + (radius / spread - 1) ** 3 : 1;
-
-  return radius + spread * short;
-}
-
+/** A shadow's corners: a rounded one changes by the whole spread, never below 0, and a square one stays square. */
 export function spreadRadii([a, b, c, d]: Vec4, spread: number): Vec4 {
-  return [f(spreadRadius(a, spread)), f(spreadRadius(b, spread)), f(spreadRadius(c, spread)), f(spreadRadius(d, spread))];
+  const grown = (radius: number) => (radius > 0 ? f(Math.max(0, radius + spread)) : 0);
+
+  return [grown(a), grown(b), grown(c), grown(d)];
 }
 
 export type Clip = { readonly rect: Vec4; readonly radius: number };
@@ -105,16 +98,17 @@ export function overlaps(a: Vec4, b: Vec4): boolean {
 }
 
 /**
- * Nested clips intersect. The radius is that of the clip that supplies an edge of the intersection, the larger when both do
- * (engine/tree/README.md, "Clips, transforms and hit-testing"). Undefined when nothing is left.
+ * Nested clips intersect. One clip that supplies all four edges lends its radius (the larger, if both do); edges from both take
+ * the larger (engine/tree/README.md, "Clips, transforms and hit-testing"). Undefined when nothing is left.
  */
 export function intersect(outer: Clip | undefined, inner: Clip): Clip | undefined {
   if (outer === undefined) return sized(inner.rect) ? inner : undefined;
   const a = edges(outer.rect);
   const b = edges(inner.rect);
   const both: Vec4 = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
-  const supplies = (own: Vec4) => own.some((edge, at) => edge === both[at]);
-  const radius = Math.max(0, ...(supplies(a) ? [outer.radius] : []), ...(supplies(b) ? [inner.radius] : []));
+  const supplies = (own: Vec4) => own.every((edge, at) => edge === both[at]);
+  const whole = [...(supplies(a) ? [outer.radius] : []), ...(supplies(b) ? [inner.radius] : [])];
+  const radius = Math.max(...(whole.length > 0 ? whole : [outer.radius, inner.radius]));
   const rect: Vec4 = [both[0], both[1], f(both[2] - both[0]), f(both[3] - both[1])];
 
   return sized(rect) ? { rect, radius } : undefined;
