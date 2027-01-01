@@ -53,7 +53,7 @@ jobs:
         if: matrix.part == 'all' || matrix.part == 'check'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/launch-data
+          path: build/launch-data/scx-downloads
           key: launch-data-${{ runner.os }}-${{ hashFiles('deps.lock.json') }}
 
       # The generated schema files are checked in; this fails when schema/*.json changed without `bun run schema`.
