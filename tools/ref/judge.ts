@@ -1,16 +1,17 @@
 /**
  * One picture of an adapter against the reference's picture of its scene: every pixel counted once by class (design section 6) and
- * once by the kind of the instance that last changed it. A pixel over the ceiling, a safe pixel that differs, or a finding of the
- * reference fails the picture.
+ * once by the kind of the instance that last changed it. A pixel over the cap of its class (the ceiling unless the caller gives
+ * the adapter's own), a safe pixel that differs, or a finding of the reference fails the picture.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { encodePng } from "../e2e/png.ts";
-import { CEILING } from "./caps.ts";
+import { CEILING, CEILING_CAPS } from "./caps.ts";
 import { addHistogram, countDelta, pixelDelta } from "./compare.ts";
 import { render } from "./render.ts";
 
+import type { ClassCaps } from "./caps.ts";
 import type { Histogram, Picture } from "./compare.ts";
 import type { Blend, RefFrame } from "./render.ts";
 import type { BoxInstance, RefScene } from "./scene.ts";
@@ -90,7 +91,7 @@ function classOf(draws: number): PixelClass {
   return draws === 1 ? "single" : "composite";
 }
 
-export type Spot = { readonly x: number; readonly y: number; readonly expected: readonly number[]; readonly actual: readonly number[]; readonly delta: number; readonly safe: boolean; readonly owner: string };
+export type Spot = { readonly x: number; readonly y: number; readonly expected: readonly number[]; readonly actual: readonly number[]; readonly delta: number; readonly safe: boolean; readonly pixelClass: PixelClass; readonly owner: string };
 
 /** The owner of a pixel, with its fields, for a report. */
 function ownerText(scene: RefScene, draw: number): string {
@@ -106,29 +107,32 @@ function spotAt(scene: RefScene, frame: RefFrame, gpu: Picture, at: number | und
   if (at === undefined) return undefined;
   const bytes = (rgba: Uint8Array) => [...rgba.subarray(at * 4, at * 4 + 4)];
 
-  return { x: at % scene.width, y: Math.floor(at / scene.width), expected: bytes(frame.rgba), actual: bytes(gpu.rgba), delta: pixelDelta(frame.rgba, at * 4, gpu.rgba, at * 4), safe: frame.safe[at] === 1, owner: ownerText(scene, frame.owner[at] ?? -1) };
+  return { x: at % scene.width, y: Math.floor(at / scene.width), expected: bytes(frame.rgba), actual: bytes(gpu.rgba), delta: pixelDelta(frame.rgba, at * 4, gpu.rgba, at * 4), safe: frame.safe[at] === 1, pixelClass: classOf(frame.drawsPerPixel[at] ?? 0), owner: ownerText(scene, frame.owner[at] ?? -1) };
 }
 
 export type Judged = {
   readonly expected: Picture;
   readonly tally: Tally;
-  /** Pixels over the ceiling. */
+  /** Pixels over the cap of their class. */
   readonly over: number;
-  /** The first pixel with the largest delta, the first over the ceiling and the first safe one that differs. */
+  /** The first pixel with the largest delta, the first over its cap and the first safe one that differs. */
   readonly worst: Spot | undefined;
   readonly firstOver: Spot | undefined;
   readonly firstUnsafe: Spot | undefined;
   readonly findings: readonly string[];
   readonly failed: boolean;
+  /** The draws that last changed at least one pixel, and the most draws any pixel had. */
+  readonly owners: ReadonlySet<number>;
+  readonly deepest: number;
   readonly milliseconds: number;
 };
 
 type Marks = { over: number; worst: number | undefined; firstOver: number | undefined; firstUnsafe: number | undefined };
 
-function mark(marks: Marks, tally: Tally, at: number, delta: number, safe: boolean): void {
+function mark(marks: Marks, tally: Tally, at: number, delta: number, safe: boolean, cap: number): void {
   if (delta > tally.all.maxDelta) marks.worst = at;
 
-  if (delta > CEILING) {
+  if (delta > cap) {
     marks.over += 1;
     marks.firstOver ??= at;
   }
@@ -145,7 +149,7 @@ function assertSameSize({ width, height }: RefScene, gpu: Picture): void {
   if (gpu.width !== width || gpu.height !== height || gpu.rgba.length !== width * height * 4) throw new Error(`the picture is ${gpu.width}x${gpu.height} and the scene ${width}x${height}`);
 }
 
-export function judge(scene: RefScene, gpu: Picture, blend: Blend): Judged {
+export function judge(scene: RefScene, gpu: Picture, blend: Blend, caps: ClassCaps = CEILING_CAPS): Judged {
   const { width, height } = scene;
 
   assertSameSize(scene, gpu);
@@ -161,9 +165,11 @@ export function judge(scene: RefScene, gpu: Picture, blend: Blend): Judged {
   for (let at = 0; at < width * height; at += 1) {
     const delta = pixelDelta(frame.rgba, at * 4, gpu.rgba, at * 4);
 
-    mark(marks, tally, at, delta, frame.safe[at] === 1);
+    const draws = frame.drawsPerPixel[at] ?? 0;
+
+    mark(marks, tally, at, delta, frame.safe[at] === 1, caps[classOf(draws)]);
     count(tally.all, delta);
-    count(classes[Math.min(2, frame.drawsPerPixel[at] ?? 0)] ?? tally.all, delta);
+    count(classes[Math.min(2, draws)] ?? tally.all, delta);
     count(kinds[frame.owner[at] ?? -1] ?? nobody, delta);
   }
 
@@ -175,7 +181,32 @@ function judged(scene: RefScene, frame: RefFrame, gpu: Picture, tally: Tally, ma
   const failed = marks.over > 0 || tally.differ > 0 || frame.findings.length > 0;
   const expected = { width: scene.width, height: scene.height, rgba: frame.rgba };
 
-  return { expected, tally, over: marks.over, worst: spot(marks.worst), firstOver: spot(marks.firstOver), firstUnsafe: spot(marks.firstUnsafe), findings: frame.findings, failed, milliseconds };
+  const owners = new Set(frame.owner);
+
+  owners.delete(-1);
+  const deepest = frame.drawsPerPixel.reduce((most, draws) => Math.max(most, draws), 0);
+
+  return { expected, tally, over: marks.over, worst: spot(marks.worst), firstOver: spot(marks.firstOver), firstUnsafe: spot(marks.firstUnsafe), findings: frame.findings, failed, owners, deepest, milliseconds };
+}
+
+const bytesText = (bytes: readonly number[]) => bytes.join(",");
+
+function spotText(spot: Spot, why: string): string {
+  return `pixel (${spot.x}, ${spot.y}) is ${bytesText(spot.actual)} where the reference has ${bytesText(spot.expected)}, ${why}`;
+}
+
+/** What a failed picture says first, and the instance that owns the pixel. */
+export type Problem = { readonly line: string; readonly owner: string };
+
+/** One line about why a failed picture failed, the same on every run of the same picture, and the owner of the pixel. */
+export function problemOf({ findings, firstOver, firstUnsafe }: Judged, caps: ClassCaps): Problem {
+  if (findings.length > 0) return { line: `the reference refuses the scene: ${findings[0] ?? ""}`, owner: "no pixel was compared" };
+
+  if (firstOver !== undefined) return { line: spotText(firstOver, `${firstOver.delta} levels in a ${firstOver.pixelClass} pixel whose cap is ${caps[firstOver.pixelClass]}`), owner: firstOver.owner };
+
+  if (firstUnsafe !== undefined) return { line: spotText(firstUnsafe, `a safe pixel, which must be exact`), owner: firstUnsafe.owner };
+
+  return { line: "", owner: "" };
 }
 
 export const otherThan = (blend: Blend): Blend => (blend === "exact" ? "rounded" : "exact");
