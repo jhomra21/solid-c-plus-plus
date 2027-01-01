@@ -63,6 +63,36 @@
       "sha256": "4caa105ecc62260454e1302618a7d47938fe5f77fbab1fc88f0ce5b22e9ea473",
       "provides": ["emdawnwebgpu.port.py", "webgpu/include/webgpu/webgpu.h"],
       "note": "The emdawnwebgpu Emscripten port from the same Dawn release as dawn_windows_x64 (commit 012d339b80be5c3eed5222a915f866ab0c15958f), so its webgpu.h matches the native one. Use it with --use-port=<dir>/emdawnwebgpu_pkg/emdawnwebgpu.port.py."
+    },
+    "unicode_data": {
+      "version": "18.0.0",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt",
+      "sha256": "0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950",
+      "note": "Unicode Character Database, Unicode License v3. Read by tools/unicode/gen-fold.ts only; nothing of it is downloaded by a build."
+    },
+    "unicode_case_folding": {
+      "version": "18.0.0",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/CaseFolding.txt",
+      "sha256": "a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d",
+      "note": "Unicode Character Database, Unicode License v3. Read by tools/unicode/gen-fold.ts."
+    },
+    "tzdata": {
+      "version": "2026.6",
+      "url": "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl",
+      "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+      "note": "The PyPI package tzdata (Python Software Foundation, Apache-2.0): zic-compiled files of IANA tzdata 2026f, whose data is in the public domain. Read by tools/zones/gen-zones.ts."
+    },
+    "tzdata_2026a": {
+      "version": "2026.1",
+      "url": "https://files.pythonhosted.org/packages/b0/70/d460bd685a170790ec89317e9bd33047988e4bce507b831f5db771e142de/tzdata-2026.1-py2.py3-none-any.whl",
+      "sha256": "4b1d2be7ac37ceafd7327b961aa3a54e467efbdb563a23655fbfe0d39cfc42a9",
+      "note": "IANA tzdata 2026a, from the same PyPI package. Only apps/scx-launch/test reads it: an Intl with an older database than the table's has to agree with it."
+    },
+    "tzdata_2025c": {
+      "version": "2025.3",
+      "url": "https://files.pythonhosted.org/packages/c7/b0/003792df09decd6849a5e39c28b513c06e84436a54440380862b5aeff25d/tzdata-2025.3-py2.py3-none-any.whl",
+      "sha256": "06a47e5700f3081aab02b2e513160914ff0694bce9947d6b76ebd6bf57cfc5d1",
+      "note": "IANA tzdata 2025c, from the same PyPI package. Only apps/scx-launch/test reads it: an Intl with an older database than the table's has to agree with it."
     }
   }
 }
