@@ -161,6 +161,7 @@ std::expected<Operation, std::string> read(const json::Value& value) {
   Operation made;
   Reader reader(value);
   double weight = made.style.weight;
+  double line_height = made.spec.line_height_px;
 
   reader.text("op", made.op);
   reader.text("text", made.text);
@@ -169,7 +170,9 @@ std::expected<Operation, std::string> read(const json::Value& value) {
   reader.number("weight", weight);
   reader.choice("direction", kDirections, made.style.direction);
   reader.whole("width", made.spec.width_px);
-  reader.whole("line_height", made.spec.line_height_px);
+  reader.number("line_height", line_height);
+  reader.whole("break_size", made.spec.break_size_units);
+  reader.whole("break_width", made.spec.break_width_units);
   reader.whole("max_lines", made.spec.max_lines);
   reader.choice("wrap", kWraps, made.spec.wrap);
   reader.choice("align", kAligns, made.spec.align);
@@ -183,6 +186,7 @@ std::expected<Operation, std::string> read(const json::Value& value) {
 
   if (made.op.empty()) return std::unexpected("an operation has no op");
   made.style.weight = static_cast<float>(weight);
+  made.spec.line_height_px = static_cast<float>(line_height);
 
   return made;
 }

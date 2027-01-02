@@ -81,6 +81,8 @@ export type Style = {
   readonly direction?: "auto" | "ltr" | "rtl";
   readonly width?: number;
   readonly line_height?: number;
+  readonly break_size?: number;
+  readonly break_width?: number;
   readonly max_lines?: number;
   readonly wrap?: "wrap" | "none";
   readonly align?: "start" | "end" | "left" | "right" | "center";

@@ -2,8 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace scx::text {
+
+/** The width of a line that is never broken to fit. */
+inline constexpr std::int32_t kNoWidth = std::numeric_limits<std::int32_t>::max();
 
 /**
  * A node's shortcut to the cache entry that holds its shaped line. It is valid while `epoch` is the

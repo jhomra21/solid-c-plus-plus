@@ -14,7 +14,6 @@ namespace scx::text {
 namespace {
 
 constexpr std::int64_t kUnits = 64;
-constexpr std::int64_t kNoLimit = std::numeric_limits<std::int64_t>::max();
 
 static_assert(std::numeric_limits<std::int32_t>::max() / kUnits == kMaxPenPixels);
 
@@ -160,6 +159,20 @@ Stop cut_line(const Stop& from, std::uint32_t end, std::int64_t room) {
   return best;
 }
 
+/** The line from `from` to a place found in the same paragraph at another size. */
+Stop advanced(const Stop& from, std::uint32_t to) {
+  Stop now = from;
+
+  while (!now.walk.done() && now.at < to) {
+    ClusterWalk after = now.walk;
+    const GlyphCluster cluster = after.next();
+
+    now = taken(now, after, cluster);
+  }
+
+  return now;
+}
+
 /** Collects the visual runs of one line, and its ink. */
 class LineRuns {
  public:
@@ -267,43 +280,62 @@ std::uint32_t last_cluster(const Stop& from, std::uint32_t end) {
 /** Breaks one paragraph, line by line, until its end or the cap. */
 class Breaker {
  public:
-  Breaker(const ShapedParagraph& shaped, std::uint32_t size, const ParagraphSpec& spec,
-          const Ellipsis& ellipsis, std::vector<DirectionRun>& directions, ParagraphLines& out)
-      : shaped_(&shaped),
+  Breaker(const SizedParagraph& measured, const SizedParagraph& painted, std::uint32_t size,
+          const ParagraphSpec& spec, std::vector<DirectionRun>& directions, ParagraphLines& out)
+      : measured_(&measured),
+        painted_(&painted),
+        shaped_(painted.shape),
         size_(size),
         spec_(spec),
-        ellipsis_(ellipsis),
         directions_(&directions),
-        out_(&out),
-        limit_(spec.width_px == kNoWidth ? kNoLimit : spec.width_px * kUnits) {}
+        out_(&out) {}
 
   void run() {
-    const std::int64_t wrap_at = spec_.wrap == Wrap::kWrap ? limit_ : kNoLimit;
-    Stop start{.walk = ClusterWalk(*shaped_, size_)};
+    const std::int64_t wrap_at = spec_.wrap == Wrap::kWrap ? spec_.width_units : kNoLimit;
+    Stop start{.walk = ClusterWalk(*measured_->shape, size_)};
+    Stop painted_start{.walk = ClusterWalk(*shaped_, size_)};
 
     while (true) {
       const Stop end = fill_line(start, wrap_at);
+      const Stop painted_end = painted_at(painted_start, end);
       const bool capped = spec_.max_lines != 0 && out_->lines.size() + 1 >= spec_.max_lines;
       const bool last = end.at >= size_;
+      const bool leaves_out = capped && (!last || spec_.text_follows);
 
-      finish(start, end, capped && (!last || spec_.text_follows));
+      if (ends_in_ellipsis(end, leaves_out)) {
+        const Stop cut = cut_line(start, end.at, ellipsis_room());
+
+        finish_with_ellipsis(painted_start, painted_at(painted_start, cut));
+      } else {
+        finish_plain(painted_start, painted_end, leaves_out);
+      }
 
       if (last || capped) return;
-      start = {.walk = end.walk, .at = end.at, .content_end = end.at};
+      start = next_line(end);
+      painted_start = next_line(painted_end);
     }
   }
 
  private:
-  void finish(const Stop& from, const Stop& end, bool leaves_out) {
-    const bool overflows = spec_.wrap == Wrap::kNone && end.content > limit_;
-
-    if (spec_.overflow == Overflow::kEllipsis && (leaves_out || overflows)) {
-      finish_with_ellipsis(from, end);
-    } else {
-      finish_plain(from, end, leaves_out);
-    }
+  static Stop next_line(const Stop& end) {
+    return {.walk = end.walk, .at = end.at, .content_end = end.at};
   }
 
+  /** A place in the measured paragraph, in the painted one. */
+  Stop painted_at(const Stop& painted_from, const Stop& found) const {
+    return measured_->shape == shaped_ ? found : advanced(painted_from, found.at);
+  }
+
+  bool ends_in_ellipsis(const Stop& end, bool leaves_out) const {
+    const bool overflows = spec_.wrap == Wrap::kNone && end.content > spec_.width_units;
+
+    return spec_.overflow == Overflow::kEllipsis && (leaves_out || overflows);
+  }
+
+  std::int64_t ellipsis_room() const {
+    return spec_.width_units == kNoLimit ? kNoLimit
+                                         : spec_.width_units - measured_->ellipsis.width();
+  }
   void finish_plain(const Stop& from, const Stop& end, bool leaves_out) {
     const bool rtl = shaped_->bidi.rtl();
     // White space at the end of a line that does not wrap is part of it, as in shape().
@@ -314,29 +346,29 @@ class Breaker {
 
     add_text(runs, from.at, drops ? last_cluster(from, end.at) : end.at);
     push_line({.start = from.at, .end = end.at, .width = ceil_pixels(width), .rtl = rtl}, runs,
-              leaves_out);
+              width, leaves_out);
   }
 
-  void finish_with_ellipsis(const Stop& from, const Stop& end) {
+  void finish_with_ellipsis(const Stop& from, const Stop& cut) {
     const bool rtl = shaped_->bidi.rtl();
-    const std::int64_t room = limit_ == kNoLimit ? kNoLimit : limit_ - ellipsis_.width();
-    const Stop cut = cut_line(from, end.at, room);
+    const Ellipsis& ellipsis = painted_->ellipsis;
+    const std::int64_t width = cut.content + ellipsis.width();
     LineRuns runs = begin(0);
 
     // The ellipsis is at the end of the text, so at the left of a right-to-left line.
-    if (rtl) runs.add_ellipsis(ellipsis_);
+    if (rtl) runs.add_ellipsis(ellipsis);
     add_text(runs, from.at, cut.content_end);
 
-    if (!rtl) runs.add_ellipsis(ellipsis_);
+    if (!rtl) runs.add_ellipsis(ellipsis);
 
     push_line(
         {
             .start = from.at,
             .end = cut.content_end,
-            .width = ceil_pixels(cut.content + ellipsis_.width()),
+            .width = ceil_pixels(width),
             .rtl = rtl,
         },
-        runs, true);
+        runs, width, true);
   }
 
   LineRuns begin(std::int64_t pen) {
@@ -352,7 +384,8 @@ class Breaker {
     for (const DirectionRun& part : *directions_) runs.add(part);
   }
 
-  void push_line(Line line, const LineRuns& runs, bool truncated) {
+  void push_line(Line line, const LineRuns& runs, std::int64_t width, bool truncated) {
+    out_->widest_units = std::max(out_->widest_units, clamp_to_int32(width));
     line.first_run = first_run_;
     line.run_count = static_cast<std::uint32_t>(out_->runs.size()) - first_run_;
     line.truncated = truncated;
@@ -361,13 +394,13 @@ class Breaker {
     out_->ink.push_back(runs.ink());
   }
 
+  const SizedParagraph* measured_;
+  const SizedParagraph* painted_;
   const ShapedParagraph* shaped_;
   std::uint32_t size_;
   ParagraphSpec spec_;
-  Ellipsis ellipsis_;
   std::vector<DirectionRun>* directions_;
   ParagraphLines* out_;
-  std::int64_t limit_;
   std::uint32_t first_run_ = 0;
 };
 
@@ -397,14 +430,15 @@ void ParagraphLines::clear() {
   lines.clear();
   ink.clear();
   runs.clear();
+  widest_units = 0;
   truncated = false;
 }
 
-void break_paragraph(const ShapedParagraph& shaped, std::uint32_t size, const ParagraphSpec& spec,
-                     const Ellipsis& ellipsis, std::vector<DirectionRun>& direction_scratch,
-                     ParagraphLines& out) {
+void break_paragraph(const SizedParagraph& measured, const SizedParagraph& painted,
+                     std::uint32_t size, const ParagraphSpec& spec,
+                     std::vector<DirectionRun>& direction_scratch, ParagraphLines& out) {
   out.clear();
-  Breaker(shaped, size, spec, ellipsis, direction_scratch, out).run();
+  Breaker(measured, painted, size, spec, direction_scratch, out).run();
 }
 
 }  // namespace scx::text

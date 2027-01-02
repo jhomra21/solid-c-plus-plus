@@ -41,6 +41,10 @@ class TextIdentity {
     return fonts_epoch_ == key.fonts_epoch && style_ == key.style && (own || text_ == key.text);
   }
 
+  bool is_styled(const TextStyle& style, std::uint32_t fonts_epoch) const {
+    return fonts_epoch_ == fonts_epoch && style_ == style;
+  }
+
   StyledText key() const { return {.text = text_, .style = style_, .fonts_epoch = fonts_epoch_}; }
   std::size_t hash() const { return hash_; }
 
@@ -60,7 +64,7 @@ class TextIdentity {
 using IdentityPtr = std::shared_ptr<const TextIdentity>;
 
 /** A paragraph's shape, found by its identity. */
-struct ShapeEntry : CacheEntry {
+struct ShapeEntry : ListedEntry<ShapeEntry> {
   IdentityPtr identity;
   ShapedParagraph shape;
 };
@@ -77,11 +81,11 @@ struct PaintedLine {
   std::uint32_t epoch = 0;
   /** Set when a glyph did not fit the atlas: the next frame tries again. */
   std::uint64_t incomplete_in = 0;
-  std::vector<GlyphQuad> quads;
+  std::vector<PlacedGlyph> quads;
 };
 
-/** The quads of a layout's painted lines, found by the layout's id. */
-struct PaintEntry : CacheEntry {
+/** The quads of the painted lines of a layout with more than one, found by the layout's id. */
+struct PaintEntry : ListedEntry<PaintEntry> {
   std::vector<PaintedLine> lines;
 };
 
@@ -109,7 +113,12 @@ struct LayoutEntry : VersionedEntry<LayoutEntry> {
   /** Of every line. */
   std::int32_t line_height = 0;
   PixelSize size;
+  std::int32_t widest_units = 0;
+  LineOverhang overhang;
+  bool has_rtl = false;
   PixelRect ink;
+  /** The quads of a layout with one line. */
+  PaintedLine only;
   Layout view;
 };
 
@@ -121,8 +130,9 @@ std::size_t hash_of(const StyledText& key);
  *
  * 1. lines and layouts that were left behind, a layout with its quads: a resize makes one for each
  *    width it passes, and nothing asks for them again;
- * 2. shapes and quads, which can be made again from a kept key;
- * 3. other lines and layouts.
+ * 2. shapes of texts whose one line is painted, which are of use only for another width;
+ * 3. other shapes and the quads of longer texts, which can be made again from a kept key;
+ * 4. other lines and layouts.
  *
  * Nothing that this frame uses is dropped, except as `trim` says.
  */
@@ -137,6 +147,10 @@ class LayoutCache {
   LayoutEntry* find_ref(const LayoutRef& ref, const StyledText& key, const LineSpec& spec,
                         bool cut);
 
+  /** The same for a caller that knows the text has not changed since the ref was made. */
+  LayoutEntry* find_named(const LayoutRef& ref, const TextStyle& style, std::uint32_t fonts_epoch,
+                          const LineSpec& spec);
+
   /** The key kept for a text that has a layout, or null. */
   IdentityPtr find_identity(const StyledText& key, std::size_t hash) const;
 
@@ -147,8 +161,11 @@ class LayoutCache {
   /** Counted here; `repaint` counts the quads of its lines. */
   PaintEntry& add_paint(const LayoutEntry& layout);
 
-  /** Counts the quads of one line again, which took `before` of them. */
-  void repaint(PaintEntry& entry, const PaintedLine& line, std::size_t before);
+  /** Counts the quads of one line of an entry again, which took `before` of them. */
+  void repaint(CacheEntry& entry, const PaintedLine& line, std::size_t before);
+
+  /** Lets the shape of a text go first, until it is asked for again. */
+  void leave_shape(const TextIdentity& text);
 
   IdentityPtr make_identity(const StyledText& key, std::size_t hash);
 
@@ -197,7 +214,16 @@ class LayoutCache {
   template <typename A, typename B>
   bool drop_older(A& a, B& b, bool even_if_used);
 
+  template <typename Entry>
+  void shrink(Entry& entry) {
+    drop(entry);
+  }
+
+  /** The quads first: without them it still answers a measure call. */
+  void shrink(LayoutEntry& entry);
+
   bool drop_left();
+  bool drop_left_shape();
 
   void drop(ShapeEntry& entry);
   void drop(LinesEntry& entry);

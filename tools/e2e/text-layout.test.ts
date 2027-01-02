@@ -1118,7 +1118,7 @@ describe("the cache while a window is resized", () => {
     const kept = layoutOf(text, { width: 90, detail: "lines", name: "huge" });
     const lines = (await layoutText(text, { width: 90 })).lines;
     const order = lines.map((_, index) => paint(index));
-    const QUAD_BYTES = 32;
+    const QUAD_BYTES = 16;
 
     // A quad has room for each glyph of its line, and each character of these lines but the hard break is one.
     const glyphs = (from: number): number => lines.slice(from).reduce((sum, { start, end }) => sum + sliceBytes(text, start, end).replace("\n", "").length, 0);

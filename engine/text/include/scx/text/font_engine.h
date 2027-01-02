@@ -17,6 +17,7 @@ namespace scx::text {
 
 class Layout;
 struct LineSpec;
+struct TextMeasure;
 struct TextStyle;
 
 /*
@@ -48,6 +49,45 @@ struct GlyphQuad {
   /** Atlas rectangle in normalized texture coordinates. */
   Rect uv;
 };
+
+/**
+ * The same in whole pixels, which is all a bitmap's place can be: half the size, for the quads the
+ * cache keeps.
+ */
+struct PlacedGlyph {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  /** The bitmap's place in the atlas, and its size. */
+  std::uint16_t u = 0;
+  std::uint16_t v = 0;
+  std::uint16_t width = 0;
+  std::uint16_t height = 0;
+
+  /** `texel` is 1 over the side of the atlas. */
+  GlyphQuad quad(float texel) const {
+    const auto wide = static_cast<float>(width);
+    const auto high = static_cast<float>(height);
+
+    return {
+        .rect =
+            {
+                .x = static_cast<float>(x),
+                .y = static_cast<float>(y),
+                .width = wide,
+                .height = high,
+            },
+        .uv =
+            {
+                .x = static_cast<float>(u) * texel,
+                .y = static_cast<float>(v) * texel,
+                .width = wide * texel,
+                .height = high * texel,
+            },
+    };
+  }
+};
+
+static_assert(sizeof(PlacedGlyph) == 16, "the cache holds one for each glyph that was painted");
 
 /** A shaped line. */
 struct TextLayout {
@@ -93,6 +133,8 @@ struct TextCacheStats {
   /** Lines and paragraphs that had to be shaped. */
   std::uint64_t misses = 0;
   std::uint64_t evictions = 0;
+  /** Calls of `layout` and of the measure functions, which read the text. `cached` reads none. */
+  std::uint64_t texts_read = 0;
   /** Times the glyph atlas was emptied: it was full, or the scale changed. */
   std::uint64_t atlas_resets = 0;
   std::size_t entries = 0;
@@ -199,8 +241,22 @@ class FontEngine {
   const Layout* layout(std::string_view utf8, const TextStyle& style, const LineSpec& spec,
                        LayoutRef* ref = nullptr);
 
+  /**
+   * The layout a ref names, when it is for this style and these lines and still there; null
+   * otherwise, and the caller asks `layout`. The text is not looked at: whoever holds the ref sets
+   * it to {} when the text changes.
+   */
+  const Layout* cached(const LayoutRef& ref, const TextStyle& style, const LineSpec& spec);
+
   /** The size of that layout, from the same cache entry. */
   PixelSize measure(std::string_view utf8, const TextStyle& style, const LineSpec& spec);
+
+  /**
+   * The lines of that layout in numbers. The shapes are kept for painting, but the layout is not:
+   * most of the texts a tree measures are never on the screen, and their layouts would take the
+   * room of the shapes.
+   */
+  TextMeasure measure_lines(std::string_view utf8, const TextStyle& style, const LineSpec& spec);
 
   /**
    * What the face for `weight` can put on screen at `pixel_size`, without shaping or rasterizing:
@@ -208,6 +264,9 @@ class FontEngine {
    * for the line.
    */
   FontMetrics metrics(float pixel_size, std::uint32_t weight) const;
+
+  /** The height of a line with no height of its own: the ascent plus the descent, not rounded. */
+  float line_height(float pixel_size, std::uint32_t weight) const;
 
   /**
    * Starts a frame at device scale `scale`. A scale different from the last one empties the atlas

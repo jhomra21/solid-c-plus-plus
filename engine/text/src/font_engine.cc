@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <string>
 #include <tuple>
@@ -36,8 +37,7 @@ struct FtLibraryDeleter {
 };
 
 struct CachedGlyph {
-  Rect rect;
-  Rect uv;
+  PlacedGlyph place;
   bool visible = false;
 };
 
@@ -55,6 +55,17 @@ std::expected<std::vector<std::uint8_t>, std::string> read_file(const std::files
 
 /** The error `rasterize` gives when a glyph does not fit; `ensure_quads` looks for it. */
 constexpr const char* kAtlasFull = "glyph atlas is full";
+
+/** A place in the atlas is kept in 16 bits. */
+std::expected<void, std::string> check_side(std::uint32_t atlas_side) {
+  if (atlas_side == 0) return std::unexpected("the glyph atlas needs a positive size");
+
+  if (atlas_side > std::numeric_limits<std::uint16_t>::max()) {
+    return std::unexpected("the glyph atlas is at most 65535 pixels wide");
+  }
+
+  return {};
+}
 
 std::uint32_t scaled_units(float pixel_size) {
   return static_cast<std::uint32_t>(std::lround(pixel_size * kUnitsPerPixel));
@@ -106,7 +117,7 @@ struct FontEngine::Impl final : GlyphSource {
   std::uint32_t fonts_epoch() const override { return static_cast<std::uint32_t>(faces.size()); }
   std::uint32_t atlas_epoch() const override { return epoch; }
   Placement place(std::uint32_t face, std::uint32_t id, std::int32_t size_units,
-                  GlyphQuad& quad) override;
+                  PlacedGlyph& quad) override;
   void make_room() override;
   std::size_t layout_room() const override;
   void layouts_take(std::size_t bytes) override;
@@ -216,24 +227,16 @@ std::expected<CachedGlyph, std::string> FontEngine::Impl::rasterize(std::size_t 
                                 std::span<const std::uint8_t>(bitmap.buffer, length));
 
   if (!placed) return std::unexpected(kAtlasFull);
-  const auto side = static_cast<float>(atlas_side);
-  const auto width = static_cast<float>(bitmap.width);
-  const auto height = static_cast<float>(bitmap.rows);
 
   return CachedGlyph{
-      .rect =
+      .place =
           {
-              .x = static_cast<float>(slot->bitmap_left),
-              .y = -static_cast<float>(slot->bitmap_top),
-              .width = width,
-              .height = height,
-          },
-      .uv =
-          {
-              .x = static_cast<float>(placed->x) / side,
-              .y = static_cast<float>(placed->y) / side,
-              .width = width / side,
-              .height = height / side,
+              .x = slot->bitmap_left,
+              .y = -slot->bitmap_top,
+              .u = static_cast<std::uint16_t>(placed->x),
+              .v = static_cast<std::uint16_t>(placed->y),
+              .width = static_cast<std::uint16_t>(bitmap.width),
+              .height = static_cast<std::uint16_t>(bitmap.rows),
           },
       .visible = true,
   };
@@ -274,7 +277,7 @@ bool FontEngine::Impl::too_large(const Face& face, std::uint32_t id) const {
 }
 
 Placement FontEngine::Impl::place(std::uint32_t face, std::uint32_t id, std::int32_t size_units,
-                                  GlyphQuad& quad) {
+                                  PlacedGlyph& quad) {
   const float pixel_size = static_cast<float>(size_units) / kUnitsPerPixel;
   const Face& from = *nth(faces, face);
 
@@ -291,7 +294,7 @@ Placement FontEngine::Impl::place(std::uint32_t face, std::uint32_t id, std::int
     return made.error() == kAtlasFull && fits ? Placement::kFull : Placement::kNothing;
   }
 
-  quad = {.rect = made->rect, .uv = made->uv};
+  quad = made->place;
 
   return made->visible ? Placement::kPlaced : Placement::kNothing;
 }
@@ -337,7 +340,7 @@ std::expected<FontEngine, std::string> FontEngine::load_family(std::span<const F
                                                                std::uint32_t atlas_side) {
   if (files.empty()) return std::unexpected("no font files given");
 
-  if (atlas_side == 0) return std::unexpected("the glyph atlas needs a positive size");
+  if (auto sized = check_side(atlas_side); !sized) return std::unexpected(sized.error());
   auto impl = std::make_unique<Impl>(atlas_side);
 
   for (const FontFile& file : files) {
@@ -351,7 +354,7 @@ std::expected<FontEngine, std::string> FontEngine::load_family_from_memory(
     std::vector<FontData> faces, std::uint32_t atlas_side) {
   if (faces.empty()) return std::unexpected("no font data given");
 
-  if (atlas_side == 0) return std::unexpected("the glyph atlas needs a positive size");
+  if (auto sized = check_side(atlas_side); !sized) return std::unexpected(sized.error());
   auto impl = std::make_unique<Impl>(atlas_side);
 
   for (FontData& face : faces) {
@@ -482,11 +485,11 @@ std::expected<void, std::string> FontEngine::Impl::fill_quads(CachedLine& line, 
     if (!made) return std::unexpected(made.error());
 
     if (!made->visible) continue;
-    Rect rect = made->rect;
+    GlyphQuad quad = made->place.quad(1.0F / static_cast<float>(atlas_side));
 
-    rect.x += placed.x;
-    rect.y += placed.y;
-    line.layout.glyphs.push_back({.rect = rect, .uv = made->uv});
+    quad.rect.x += placed.x;
+    quad.rect.y += placed.y;
+    line.layout.glyphs.push_back(quad);
   }
 
   line.quads_epoch = epoch;
@@ -545,6 +548,11 @@ const Layout* FontEngine::layout(std::string_view utf8, const TextStyle& style,
   return impl_->layouts.layout(utf8, style, spec, ref);
 }
 
+const Layout* FontEngine::cached(const LayoutRef& ref, const TextStyle& style,
+                                 const LineSpec& spec) {
+  return impl_->layouts.cached(ref, style, spec);
+}
+
 PixelSize FontEngine::measure(std::string_view utf8, const TextStyle& style, const LineSpec& spec) {
   if (planted::active(planted::kMeasureReadsLastWidth)) {
     static std::int32_t last_width = kNoWidth;
@@ -556,6 +564,11 @@ PixelSize FontEngine::measure(std::string_view utf8, const TextStyle& style, con
   }
 
   return impl_->layouts.layout(utf8, style, spec, nullptr)->size();
+}
+
+TextMeasure FontEngine::measure_lines(std::string_view utf8, const TextStyle& style,
+                                      const LineSpec& spec) {
+  return impl_->layouts.measure_lines(utf8, style, spec);
 }
 
 const TextLayout* FontEngine::cached(const TextRef& ref, float pixel_size) {
@@ -584,6 +597,16 @@ FontMetrics FontEngine::metrics(float pixel_size, std::uint32_t weight) const {
       .ink_up = std::max(0.0F, static_cast<float>(face.bbox.yMax)) * per_unit,
       .ink_down = std::max(0.0F, -static_cast<float>(face.bbox.yMin)) * per_unit,
   };
+}
+
+float FontEngine::line_height(float pixel_size, std::uint32_t weight) const {
+  const FT_FaceRec_& face = *nth(impl_->faces, impl_->face_index(weight))->face;
+  const float size = static_cast<float>(scaled_units(pixel_size)) / kUnitsPerPixel;
+  const auto em = static_cast<float>(face.units_per_EM);
+  const float ascent = static_cast<float>(face.ascender) * size / em;
+  const float descent = -static_cast<float>(face.descender) * size / em;
+
+  return ascent + descent;
 }
 
 void FontEngine::begin_frame(float device_scale) {
@@ -626,6 +649,7 @@ TextCacheStats FontEngine::cache_stats() const {
   stats.hits += impl_->layouts.hits();
   stats.misses += impl_->layouts.shaped();
   stats.evictions += layouts.evictions();
+  stats.texts_read = impl_->layouts.texts_read();
   stats.entries += layouts.entries();
   stats.bytes += layouts.bytes();
   stats.budget_bytes = impl_->text_budget;

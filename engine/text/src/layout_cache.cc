@@ -23,7 +23,9 @@ std::size_t hash_with(std::size_t seed, const LineSpec& spec, bool cut) {
   const bool no_width = planted::active(planted::kLineCacheIgnoresWidth);
 
   seed = mixed(seed, no_width ? 0 : static_cast<std::uint32_t>(spec.width_px));
-  seed = mixed(seed, static_cast<std::uint32_t>(spec.line_height_px));
+  seed = mixed(seed, std::bit_cast<std::uint32_t>(spec.line_height_px));
+  seed = mixed(seed, static_cast<std::uint32_t>(spec.break_size_units));
+  seed = mixed(seed, static_cast<std::uint32_t>(spec.break_width_units));
   seed = mixed(seed, spec.max_lines);
   seed = mixed(seed, static_cast<std::size_t>(spec.wrap));
   seed = mixed(seed, static_cast<std::size_t>(spec.align));
@@ -49,7 +51,12 @@ bool is_named_as(const LayoutEntry& entry, StyledText key, LineSpec spec) {
 }
 
 std::size_t hash_with(std::size_t seed, const ParagraphSpec& spec) {
-  seed = mixed(seed, static_cast<std::uint32_t>(spec.width_px));
+  // Both halves, as std::size_t has 32 bits in WebAssembly.
+  const auto width = static_cast<std::uint64_t>(spec.width_units);
+
+  seed = mixed(seed, static_cast<std::uint32_t>(width));
+  seed = mixed(seed, static_cast<std::uint32_t>(width >> 32U));
+  seed = mixed(seed, static_cast<std::uint32_t>(spec.break_size_units));
   seed = mixed(seed, spec.max_lines);
   seed = mixed(seed, static_cast<std::size_t>(spec.wrap));
   seed = mixed(seed, static_cast<std::size_t>(spec.overflow));
@@ -82,7 +89,19 @@ TextIdentity::~TextIdentity() { *live_bytes_ -= bytes(); }
 std::size_t TextIdentity::bytes() const { return sizeof(TextIdentity) + text_.capacity(); }
 
 ShapeEntry* LayoutCache::find_shape(const StyledText& key, std::size_t hash) {
-  return used(shapes_.find(hash, [&](const ShapeEntry& entry) { return entry.identity->is(key); }));
+  ShapeEntry* const found =
+      shapes_.find(hash, [&](const ShapeEntry& entry) { return entry.identity->is(key); });
+
+  if (found != nullptr && found->left) shapes_.come_back(*found);
+
+  return used(found);
+}
+
+void LayoutCache::leave_shape(const TextIdentity& text) {
+  ShapeEntry* const found = shapes_.find(
+      text.hash(), [&](const ShapeEntry& entry) { return entry.identity.get() == &text; });
+
+  if (found != nullptr && !found->left) shapes_.leave(*found);
 }
 
 template <typename Entry>
@@ -123,6 +142,16 @@ LayoutEntry* LayoutCache::find_ref(const LayoutRef& ref, const StyledText& key,
   }));
 }
 
+LayoutEntry* LayoutCache::find_named(const LayoutRef& ref, const TextStyle& style,
+                                     std::uint32_t fonts_epoch, const LineSpec& spec) {
+  if (ref.id == 0) return nullptr;
+
+  return used(layouts_, layouts_.find(ref.hash, [&](const LayoutEntry& entry) {
+    return entry.id == ref.id && entry.spec == spec &&
+           entry.identity->is_styled(style, fonts_epoch);
+  }));
+}
+
 PaintEntry* LayoutCache::find_paint(std::uint64_t layout_id) {
   return used(
       paints_.find(static_cast<std::size_t>(layout_id), [](const PaintEntry&) { return true; }));
@@ -155,9 +184,9 @@ PaintEntry& LayoutCache::add_paint(const LayoutEntry& layout) {
   return made;
 }
 
-void LayoutCache::repaint(PaintEntry& entry, const PaintedLine& line, std::size_t before) {
-  count(entry,
-        entry.bytes + (line.quads.capacity() * sizeof(GlyphQuad)) - (before * sizeof(GlyphQuad)));
+void LayoutCache::repaint(CacheEntry& entry, const PaintedLine& line, std::size_t before) {
+  count(entry, entry.bytes + (line.quads.capacity() * sizeof(PlacedGlyph)) -
+                   (before * sizeof(PlacedGlyph)));
 }
 
 IdentityPtr LayoutCache::find_identity(const StyledText& key, std::size_t hash) const {
@@ -208,7 +237,10 @@ void LayoutCache::drop(LinesEntry& entry) {
 }
 
 void LayoutCache::drop(LayoutEntry& entry) {
-  if (PaintEntry* paint = find_paint(entry.id); paint != nullptr) drop(*paint);
+  if (entry.lines.size() > 1) {
+    if (PaintEntry* paint = find_paint(entry.id); paint != nullptr) drop(*paint);
+  }
+
   forget(entry);
   layouts_.drop(entry);
 }
@@ -234,12 +266,25 @@ bool LayoutCache::drop_older(A& a, B& b, bool even_if_used) {
   if (!a_may && !b_may) return false;
 
   if (a_may && (!b_may || from_a->used < from_b->used)) {
-    drop(*from_a);
+    shrink(*from_a);
   } else {
-    drop(*from_b);
+    shrink(*from_b);
   }
 
   return true;
+}
+
+void LayoutCache::shrink(LayoutEntry& entry) {
+  if (entry.only.quads.capacity() == 0) {
+    drop(entry);
+
+    return;
+  }
+
+  const std::size_t before = entry.only.quads.capacity();
+
+  entry.only = {};
+  repaint(entry, entry.only, before);
 }
 
 bool LayoutCache::drop_left() {
@@ -257,9 +302,19 @@ bool LayoutCache::drop_left() {
   return true;
 }
 
+bool LayoutCache::drop_left_shape() {
+  ShapeEntry* const shape = shapes_.oldest_left();
+
+  if (shape == nullptr || shape->frame == frame_) return false;
+  drop(*shape);
+
+  return true;
+}
+
 void LayoutCache::trim(std::size_t room) {
-  while (bytes() > room && (drop_left() || drop_older(shapes_, paints_, false) ||
-                            drop_older(lines_, layouts_, false))) {
+  while (bytes() > room &&
+         (drop_left() || drop_left_shape() || drop_older(shapes_, paints_, false) ||
+          drop_older(lines_, layouts_, false))) {
   }
 
   while (bytes() > room + kMaxFrameOverdraftBytes && drop_older(shapes_, lines_, true)) {

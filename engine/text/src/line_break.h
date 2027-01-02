@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "scx/core/geometry.h"
@@ -45,9 +46,15 @@ inline constexpr std::uint32_t kMaxEllipsisGlyphs = 3;
 /** The ellipsis of a font, at the size the font is set to. */
 Ellipsis ellipsis_of(hb_font_t* font);
 
+/** The width of a line that is never broken to fit, as `kNoWidth`. */
+inline constexpr std::int64_t kNoLimit = std::numeric_limits<std::int64_t>::max();
+
 /** What the lines of one paragraph depend on, besides its shape. Part of a cache key. */
 struct ParagraphSpec {
-  std::int32_t width_px = kNoWidth;
+  /** In 26.6 units at the size lines are broken at. */
+  std::int64_t width_units = kNoLimit;
+  /** The size lines are broken at when it is not the paragraph's own, else 0. */
+  std::int32_t break_size_units = 0;
   /** 0 is no cap. */
   std::uint32_t max_lines = 0;
   Wrap wrap = Wrap::kWrap;
@@ -67,16 +74,27 @@ struct ParagraphLines {
   /** One for each line: its ink around its own pen start and baseline. */
   std::vector<PixelRect> ink;
   std::vector<VisualRun> runs;
+  std::int32_t widest_units = 0;
   bool truncated = false;
 
   std::size_t bytes() const;
   void clear();
 };
 
-/** Steps 6, 7 and 9 of plans/phase-3-design.md, 4.1.1. `direction_scratch` is reused. */
-void break_paragraph(const ShapedParagraph& shaped, std::uint32_t size, const ParagraphSpec& spec,
-                     const Ellipsis& ellipsis, std::vector<DirectionRun>& direction_scratch,
-                     ParagraphLines& out);
+/** A paragraph shaped at one size, and the ellipsis of that size. */
+struct SizedParagraph {
+  const ShapedParagraph* shape = nullptr;
+  Ellipsis ellipsis;
+};
+
+/**
+ * Steps 6, 7 and 9 of plans/phase-3-design.md, 4.1.1. `measured` says where lines end and `painted`
+ * is what is on them; they are the same paragraph, and usually the same shape.
+ * `direction_scratch` is reused.
+ */
+void break_paragraph(const SizedParagraph& measured, const SizedParagraph& painted,
+                     std::uint32_t size, const ParagraphSpec& spec,
+                     std::vector<DirectionRun>& direction_scratch, ParagraphLines& out);
 
 /** 26.6 units as whole pixels, rounded up. */
 std::int32_t ceil_pixels(std::int64_t units);

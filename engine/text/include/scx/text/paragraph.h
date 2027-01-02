@@ -1,12 +1,14 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <vector>
 
 #include "scx/core/geometry.h"
 #include "scx/text/font_engine.h"
+#include "scx/text/limits.h"
 
 namespace scx::text {
 
@@ -16,9 +18,6 @@ struct LayoutEntry;
 enum class FamilyId : std::uint16_t {};
 
 inline constexpr FamilyId kDefaultFamily{};
-
-/** The width of a line that is never broken to fit. */
-inline constexpr std::int32_t kNoWidth = std::numeric_limits<std::int32_t>::max();
 
 enum class Direction : std::uint8_t { kAuto, kLtr, kRtl };
 
@@ -48,15 +47,26 @@ struct TextStyle {
 
 /** What line breaking depends on. Part of the line cache key. Lengths are in device pixels. */
 struct LineSpec {
-  /** `kNoWidth` gives one line per paragraph. */
+  /** The box lines are aligned in and, without `break_size_units`, broken to fit. `kNoWidth` gives
+   * one line per paragraph. */
   std::int32_t width_px = kNoWidth;
-  /** 0 is the ascent plus the descent of the primary face. */
-  std::int32_t line_height_px = 0;
+  /** Need not be whole: each line's top is rounded by itself, so the error does not add up. 0 is
+   * the ascent plus the descent of the primary face, rounded. */
+  float line_height_px = 0;
   /** 0 is no cap. */
   std::uint32_t max_lines = 0;
   Wrap wrap = Wrap::kWrap;
   Align align = Align::kStart;
   Overflow overflow = Overflow::kClip;
+  /**
+   * Not 0: lines end where they would if the text had this size, in 26.6 units, and
+   * `break_width_units` of room. So a text measured at one size and painted at another, for a
+   * display scale, has the same lines in both, which the rounding of advances does not give by
+   * itself.
+   */
+  std::int32_t break_size_units = 0;
+  /** In 26.6 units at that size. */
+  std::int32_t break_width_units = kNoWidth;
 
   bool operator==(const LineSpec&) const = default;
 };
@@ -111,10 +121,38 @@ struct CaretStop {
 
 static_assert(sizeof(CaretStop) == 12, "a long line has one CaretStop per cluster");
 
+/** How far ink goes past its own line on each side, at most, in whole pixels. */
+struct LineOverhang {
+  std::int32_t left = 0;
+  std::int32_t up = 0;
+  std::int32_t right = 0;
+  std::int32_t down = 0;
+};
+
+/** What a caller that keeps its own record of a text needs to know of its lines. */
+struct TextMeasure {
+  std::uint32_t lines = 0;
+  /** As `Layout` has them. */
+  std::int32_t widest_units = 0;
+  LineOverhang overhang;
+  bool has_rtl = false;
+};
+
+/** A pixel size in the 26.6 units of `TextStyle`. */
+inline std::int32_t size_units(float pixel_size) {
+  constexpr float kUnitsPerPixel = 64.0F;
+
+  // The comparison is false for a NaN.
+  if (!(pixel_size > 0)) return 0;
+
+  return static_cast<std::int32_t>(
+      std::lround(std::min(pixel_size * kUnitsPerPixel, static_cast<float>(kMaxSizeUnits))));
+}
+
 /** One laid-out text: read-only, owned by the cache, valid until the next begin_frame. */
 class Layout {
  public:
-  explicit Layout(const LayoutEntry& entry) : entry_(&entry) {}
+  explicit Layout(LayoutEntry& entry) : entry_(&entry) {}
   Layout(const Layout&) = delete;
   Layout& operator=(const Layout&) = delete;
   Layout(Layout&&) = delete;
@@ -123,6 +161,15 @@ class Layout {
 
   /** The widest line and the height of all lines. */
   PixelSize size() const;
+
+  /** The width of the widest line in 26.6 units, not rounded up to whole pixels as in `size`. */
+  std::int32_t widest_units() const;
+
+  /** What a line's ink can add to its own box, wherever it is aligned. */
+  LineOverhang overhang() const;
+
+  /** Some line's paragraph goes from right to left. */
+  bool has_rtl() const;
 
   /** Holds every pixel a glyph of the layout can cover, for culling and damage. */
   PixelRect ink_bounds() const;
@@ -135,7 +182,7 @@ class Layout {
    * out, and so is one that does not fit after `begin_retry`. As with `shape`, a full atlas is
    * emptied before that, and `atlas_reset_since_frame` then says the frame has to be made again.
    */
-  std::span<const GlyphQuad> glyphs(const Line& line) const;
+  std::span<const PlacedGlyph> glyphs(const Line& line) const;
 
   /**
    * Every place on one of this layout's lines that a caret can be, from left to right: the edges of
@@ -171,7 +218,7 @@ class Layout {
   bool truncated() const;
 
  private:
-  const LayoutEntry* entry_;
+  LayoutEntry* entry_;
 };
 
 }  // namespace scx::text

@@ -40,7 +40,7 @@ class GlyphSource {
   virtual std::uint32_t atlas_epoch() const = 0;
   /** Fills `quad` for a pen at the origin. */
   virtual Placement place(std::uint32_t face, std::uint32_t glyph, std::int32_t size_units,
-                          GlyphQuad& quad) = 0;
+                          PlacedGlyph& quad) = 0;
   /** Empties a full atlas, when this frame still may. */
   virtual void make_room() = 0;
   /** The bytes the layouts may take now. */
@@ -58,7 +58,13 @@ class Layouter {
   const Layout* layout(std::string_view text, const TextStyle& style, const LineSpec& spec,
                        LayoutRef* ref);
 
-  std::span<const GlyphQuad> glyphs(const LayoutEntry& entry, const Line& line);
+  /** What `layout` would find, without keeping the layout. */
+  TextMeasure measure_lines(std::string_view text, const TextStyle& style, const LineSpec& spec);
+
+  /** The layout of a ref whose text has not changed, or null. */
+  const Layout* cached(const LayoutRef& ref, const TextStyle& style, const LineSpec& spec);
+
+  std::span<const PlacedGlyph> glyphs(LayoutEntry& entry, const Line& line);
 
   // What `Layout` has under the same names (caret.cc). Nothing of it is kept: each call walks the
   // clusters of the lines it is about.
@@ -79,17 +85,25 @@ class Layouter {
   /** Layouts found in the cache, and paragraphs shaped. */
   std::uint64_t hits() const { return hits_; }
   std::uint64_t shaped() const { return shaped_; }
+  std::uint64_t texts_read() const { return texts_read_; }
 
  private:
   const LayoutEntry& find_or_make(const StyledText& key, const LineSpec& spec, bool cut,
                                   const LayoutRef* ref);
   LayoutEntry& make(const StyledText& key, const LineSpec& spec, bool cut, std::size_t hash);
+  /** Breaks the text of `key` into an entry that has its spec. */
+  void fill_lines(LayoutEntry& entry, const StyledText& key, std::size_t hash, IdentityPtr known);
   void add_paragraphs(LayoutEntry& entry, std::string_view text);
   const ParagraphLines& lines_of(const StyledText& key, const ParagraphSpec& spec,
                                  LayoutPart& part);
   const ParagraphLines& break_lines(const StyledText& key, const ParagraphSpec& spec,
                                     std::size_t hash, LayoutPart& part);
+  /** A shape with the ellipsis of its size, when the lines may need one. */
+  SizedParagraph sized(const ShapeEntry& shape, const TextStyle& style,
+                       const ParagraphSpec& spec) const;
   ShapeEntry& shape_of(const StyledText& key, std::size_t hash, IdentityPtr identity);
+  /** The quads of one line of a layout with more than one, which may be empty or old. */
+  PaintedLine& painted_line(const LayoutEntry& entry, const Line& line);
   /** The paragraph of a line that has runs, and its shape, made again if it was dropped. */
   static const LayoutPart& part_of(const LayoutEntry& entry, const Line& line);
   const ShapedParagraph& shape_of(const LayoutPart& part);
@@ -100,20 +114,22 @@ class Layouter {
    * full; with it, it goes on without that glyph. Returns whether every glyph was placed.
    */
   bool fill(const LayoutEntry& entry, const Line& line, bool leave_out,
-            std::vector<GlyphQuad>& quads);
+            std::vector<PlacedGlyph>& quads);
   bool place_run(std::span<const ParagraphGlyph> glyphs, const VisualRun& run, std::uint32_t face,
-                 std::int32_t size_units, bool leave_out, std::vector<GlyphQuad>& quads);
+                 std::int32_t size_units, bool leave_out, std::vector<PlacedGlyph>& quads);
 
   GlyphSource* source_;
   LayoutCache cache_;
   ShapeScratch shape_scratch_;
   std::vector<DirectionRun> direction_scratch_;
   ParagraphLines lines_scratch_;
+  LayoutEntry measured_scratch_;
   std::vector<PixelRect> ink_scratch_;
   std::vector<LineCell> cell_scratch_;
   std::vector<CaretStop> stop_scratch_;
   std::uint64_t hits_ = 0;
   std::uint64_t shaped_ = 0;
+  std::uint64_t texts_read_ = 0;
 };
 
 }  // namespace scx::text

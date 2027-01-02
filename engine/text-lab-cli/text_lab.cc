@@ -19,30 +19,41 @@ std::string rect(const Rect& box) {
   return digits(box.x) + "," + digits(box.y) + "," + digits(box.width) + "," + digits(box.height);
 }
 
-std::string quads(std::span<const text::GlyphQuad> glyphs) {
-  return list_of(glyphs, [](const text::GlyphQuad& quad) {
-    return "[" + rect(quad.rect) + "," + rect(quad.uv) + "]";
-  });
+std::string quad_text(const text::GlyphQuad& quad) {
+  return "[" + rect(quad.rect) + "," + rect(quad.uv) + "]";
+}
+
+std::string quads(std::span<const text::GlyphQuad> glyphs) { return list_of(glyphs, quad_text); }
+
+std::string quads(std::span<const text::PlacedGlyph> glyphs, float texel) {
+  return list_of(glyphs,
+                 [&](const text::PlacedGlyph& glyph) { return quad_text(glyph.quad(texel)); });
+}
+
+/** One pixel of the glyph atlas in texture coordinates. */
+float texel_of(const text::FontEngine& fonts) {
+  return 1.0F / static_cast<float>(fonts.atlas().size.width);
 }
 
 std::string size_of(const PixelSize& size) {
   return "[" + digits(size.width) + "," + digits(size.height) + "]";
 }
 
-std::string line_of(const text::Layout& layout, const text::Line& line, Detail detail) {
+std::string line_of(const text::Layout& layout, const text::Line& line, Detail detail,
+                    float texel) {
   std::string out = R"({"start":)" + digits(line.start) + R"(,"end":)" + digits(line.end) +
                     R"(,"x":)" + digits(line.x) + R"(,"top":)" + digits(line.top) +
                     R"(,"baseline":)" + digits(line.baseline) + R"(,"width":)" +
                     digits(line.width) + R"(,"runs":)" + digits(line.run_count) + R"(,"rtl":)" +
                     flag(line.rtl) + R"(,"truncated":)" + flag(line.truncated);
 
-  if (detail == Detail::kGlyphs) out += R"(,"glyphs":)" + quads(layout.glyphs(line));
+  if (detail == Detail::kGlyphs) out += R"(,"glyphs":)" + quads(layout.glyphs(line), texel);
 
   return out + "}";
 }
 
-/** A layout without the braces around it, so a caller can add to it. */
-std::string body_of(const text::Layout& layout, Detail detail) {
+/** A layout without the braces around it, so a caller can add to it. `texel` is as in `quad`. */
+std::string body_of(const text::Layout& layout, Detail detail, float texel) {
   const PixelRect ink = layout.ink_bounds();
 
   std::string out = R"("size":)" + size_of(layout.size()) + R"(,"ink":[)" + digits(ink.x) + "," +
@@ -53,7 +64,7 @@ std::string body_of(const text::Layout& layout, Detail detail) {
   if (detail == Detail::kSize) return out;
 
   return out + R"(,"lines":)" + list_of(layout.lines(), [&](const text::Line& line) {
-           return line_of(layout, line, detail);
+           return line_of(layout, line, detail, texel);
          });
 }
 
@@ -197,7 +208,7 @@ std::string Lab::layout(const Operation& operation) {
 
   const std::uint64_t painted = allocation_count();
 
-  return "{" + body_of(*kept.layout, operation.detail) + R"(,"allocations":[)" +
+  return "{" + body_of(*kept.layout, operation.detail, texel_of(*fonts_)) + R"(,"allocations":[)" +
          digits(laid_out - before) + "," + digits(painted - laid_out) + "]}";
 }
 
@@ -206,8 +217,9 @@ std::string Lab::carets(const Operation& operation) {
   const text::Layout& layout =
       *fonts_->layout(operation.text, operation.style, operation.spec, nullptr);
 
-  std::string out = "{" + body_of(layout, Detail::kLines) + R"(,"stops":)" + stops_of(layout) +
-                    R"(,"hits":)" + list_of(operation.points, [&](const Pair& point) {
+  std::string out = "{" + body_of(layout, Detail::kLines, texel_of(*fonts_)) + R"(,"stops":)" +
+                    stops_of(layout) + R"(,"hits":)" +
+                    list_of(operation.points, [&](const Pair& point) {
                       return "[" + caret_of(layout.hit(point.first, point.second)) + "]";
                     });
 
@@ -261,7 +273,7 @@ std::string Lab::again(const Operation& operation) {
 
   if (layout == nullptr) return error_line("nothing is kept under that name");
 
-  return "{" + body_of(*layout, operation.detail) + "}";
+  return "{" + body_of(*layout, operation.detail, texel_of(*fonts_)) + "}";
 }
 
 /** One line's quads, of a layout an earlier operation got in the same frame. */
@@ -277,7 +289,7 @@ std::string Lab::paint(const Operation& operation) {
 
   const text::Line& line = nth(lines, static_cast<std::size_t>(operation.value));
 
-  return R"({"glyphs":)" + quads(layout->glyphs(line)) + "}";
+  return R"({"glyphs":)" + quads(layout->glyphs(line), texel_of(*fonts_)) + "}";
 }
 
 std::string Lab::stats() const {

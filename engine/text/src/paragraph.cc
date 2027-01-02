@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 #include "layouter.h"
@@ -19,7 +21,7 @@ constexpr std::int64_t kUnits = 64;
 
 /** The line's place in the layout for its own lines and for one glyph's ink. */
 struct LineMetrics {
-  std::int32_t height = 0;
+  double height = 0;
   std::int32_t baseline = 0;
 };
 
@@ -29,13 +31,18 @@ std::int64_t round_ratio(std::int64_t value, std::int64_t divisor) {
   return value >= 0 ? (value + half) / divisor : -((-value + half) / divisor);
 }
 
+std::int32_t rounded(double value) {
+  constexpr double kMost = std::numeric_limits<std::int32_t>::max();
+
+  return static_cast<std::int32_t>(std::round(std::clamp(value, -kMost, kMost)));
+}
+
 /**
  * The height and baseline of every line, from the primary face alone. A set height is split above
  * and below the face's own, as paint's `text_origin` does; both are computed in font units, so they
  * are the same on every machine.
  */
-LineMetrics metrics_of(const FaceChain& chain, std::int32_t size_units,
-                       std::int32_t line_height_px) {
+LineMetrics metrics_of(const FaceChain& chain, std::int32_t size_units, float line_height_px) {
   const FT_FaceRec_& face = *nth(chain.faces, chain.primary)->face;
   // A font without outlines may say 0.
   const std::int64_t em = std::max<std::int64_t>(face.units_per_EM, 1) * kUnits;
@@ -44,14 +51,18 @@ LineMetrics metrics_of(const FaceChain& chain, std::int32_t size_units,
 
   if (line_height_px == 0) {
     return {
-        .height = clamp_to_int32(round_ratio(ascent + descent, em)),
+        .height = static_cast<double>(clamp_to_int32(round_ratio(ascent + descent, em))),
         .baseline = clamp_to_int32(round_ratio(ascent, em)),
     };
   }
 
+  const double height = line_height_px;
+  const auto face_shift = static_cast<double>(ascent - descent);
+
   return {
-      .height = line_height_px,
-      .baseline = clamp_to_int32(round_ratio((line_height_px * em) + ascent - descent, 2 * em)),
+      .height = height,
+      .baseline =
+          rounded(((height * static_cast<double>(em)) + face_shift) / static_cast<double>(2 * em)),
   };
 }
 
@@ -96,39 +107,62 @@ PixelRect united(const PixelRect& a, const PixelRect& b) {
 }
 
 /** Step 8: aligns the lines in the box, and sets the layout's size and ink. */
-void align_lines(LayoutEntry& entry, const std::vector<PixelRect>& ink, std::int32_t line_height) {
+void align_lines(LayoutEntry& entry, const std::vector<PixelRect>& ink, double line_height) {
   std::int32_t widest = 0;
 
   for (const Line& line : entry.lines) widest = std::max(widest, line.width);
   const std::int32_t box = entry.spec.width_px == kNoWidth ? widest : entry.spec.width_px;
   const auto count = entry.lines.size();
+  LineOverhang& over = entry.overhang;
 
   for (std::size_t index = 0; index < count; ++index) {
     Line& line = nth(entry.lines, index);
     PixelRect reach = nth(ink, index);
 
     line.x = aligned_x(line, box, entry.spec.align);
+    entry.has_rtl = entry.has_rtl || line.rtl;
     reach.x = clamp_to_int32(std::int64_t{reach.x} + line.x);
     reach.y = clamp_to_int32(std::int64_t{reach.y} + line.baseline);
+
+    if (reach.width != 0) {
+      const std::int64_t right = std::int64_t{reach.x} + reach.width;
+      const std::int64_t bottom = std::int64_t{reach.y} + reach.height;
+
+      over.left = std::max(over.left, clamp_to_int32(std::int64_t{line.x} - reach.x));
+      over.right = std::max(over.right, clamp_to_int32(right - line.x - line.width));
+      over.up = std::max(over.up, clamp_to_int32(std::int64_t{line.top} - reach.y));
+      over.down =
+          std::max(over.down, clamp_to_int32(bottom - line.top - std::int64_t{entry.line_height}));
+    }
+
     entry.ink = united(entry.ink, reach);
   }
 
-  const std::int64_t height = static_cast<std::int64_t>(count) * line_height;
-
   entry.size = {
       .width = static_cast<std::uint32_t>(widest),
-      .height = static_cast<std::uint32_t>(clamp_to_int32(height)),
+      .height = static_cast<std::uint32_t>(rounded(static_cast<double>(count) * line_height)),
   };
 }
 
-ParagraphSpec paragraph_spec(const LineSpec& spec, std::size_t lines_before, bool text_follows) {
+ParagraphSpec paragraph_spec(const LineSpec& spec, std::int32_t size_units,
+                             std::size_t lines_before, bool text_follows) {
+  const bool in_pixels = spec.break_size_units == 0;
+  const std::int32_t given = in_pixels ? spec.width_px : spec.break_width_units;
+  const std::int32_t break_size = spec.break_size_units == size_units ? 0 : spec.break_size_units;
+
   // Nothing of a clipped line that does not wrap depends on the width, so one entry serves all.
-  const bool any_width = spec.wrap == Wrap::kNone && spec.overflow == Overflow::kClip;
+  const bool any_width =
+      given == kNoWidth || (spec.wrap == Wrap::kNone && spec.overflow == Overflow::kClip);
+
+  const std::int64_t width = std::int64_t{given} * (in_pixels ? kUnits : 1);
+
+  const std::uint32_t lines_left =
+      spec.max_lines == 0 ? 0 : spec.max_lines - static_cast<std::uint32_t>(lines_before);
 
   return {
-      .width_px = any_width ? kNoWidth : spec.width_px,
-      .max_lines =
-          spec.max_lines == 0 ? 0 : spec.max_lines - static_cast<std::uint32_t>(lines_before),
+      .width_units = any_width ? kNoLimit : width,
+      .break_size_units = any_width ? 0 : break_size,
+      .max_lines = lines_left,
       .wrap = spec.wrap,
       .overflow = spec.overflow,
       .text_follows = spec.max_lines != 0 && text_follows,
@@ -145,12 +179,12 @@ void append_lines(LayoutEntry& entry, const ParagraphLines& from, const Paragrap
   const auto added = entry.lines.insert(entry.lines.end(), from.lines.begin(), from.lines.end());
 
   for (Line& line : std::ranges::subrange(added, entry.lines.end())) {
-    const std::int64_t top = index * metrics.height;
+    const std::int32_t top = rounded(static_cast<double>(index) * metrics.height);
 
     line.start += offset;
     line.end += offset;
-    line.top = clamp_to_int32(top);
-    line.baseline = clamp_to_int32(top + metrics.baseline);
+    line.top = top;
+    line.baseline = clamp_to_int32(std::int64_t{top} + metrics.baseline);
     line.first_run += first_run;
     ++index;
   }
@@ -161,6 +195,7 @@ void append_lines(LayoutEntry& entry, const ParagraphLines& from, const Paragrap
   // The hard break belongs to the line it ends. A cap or an ellipsis can end the lines before it.
   if (!ellipsis && last.end == span.end) last.end = static_cast<std::uint32_t>(span.next);
   entry.runs.insert(entry.runs.end(), from.runs.begin(), from.runs.end());
+  entry.widest_units = std::max(entry.widest_units, from.widest_units);
   entry.truncated = entry.truncated || from.truncated;
 }
 
@@ -174,7 +209,10 @@ TextStyle normalized(const TextStyle& style, const FaceChain& chain) {
 
 LineSpec normalized(LineSpec spec) {
   spec.width_px = std::max(spec.width_px, 0);
-  spec.line_height_px = std::max(spec.line_height_px, 0);
+  // The comparison is false for a NaN.
+  spec.line_height_px = spec.line_height_px > 0 ? spec.line_height_px : 0.0F;
+  spec.break_size_units = std::clamp(spec.break_size_units, 0, kMaxSizeUnits);
+  spec.break_width_units = std::max(spec.break_width_units, 0);
 
   return spec;
 }
@@ -187,11 +225,17 @@ Ellipsis ellipsis_in(const FaceChain& chain, std::int32_t size_units) {
 
 PixelSize Layout::size() const { return entry_->size; }
 
+std::int32_t Layout::widest_units() const { return entry_->widest_units; }
+
+LineOverhang Layout::overhang() const { return entry_->overhang; }
+
+bool Layout::has_rtl() const { return entry_->has_rtl; }
+
 PixelRect Layout::ink_bounds() const { return entry_->ink; }
 
 std::span<const Line> Layout::lines() const { return entry_->lines; }
 
-std::span<const GlyphQuad> Layout::glyphs(const Line& line) const {
+std::span<const PlacedGlyph> Layout::glyphs(const Line& line) const {
   return entry_->owner->glyphs(*entry_, line);
 }
 
@@ -247,8 +291,22 @@ const Layout* Layouter::layout(std::string_view text, const TextStyle& style, co
   return &entry.view;
 }
 
+const Layout* Layouter::cached(const LayoutRef& ref, const TextStyle& style, const LineSpec& spec) {
+  const LayoutEntry* found =
+      cache_.find_named(ref, normalized(style, source_->chain_for(style.weight)),
+                        source_->fonts_epoch(), normalized(spec));
+
+  if (found == nullptr) return nullptr;
+  ++hits_;
+
+  return &found->view;
+}
+
 const LayoutEntry& Layouter::find_or_make(const StyledText& key, const LineSpec& spec, bool cut,
                                           const LayoutRef* ref) {
+  // To hash it, or to compare it with that of the layout the ref names.
+  ++texts_read_;
+
   if (ref != nullptr) {
     if (const LayoutEntry* found = cache_.find_ref(*ref, key, spec, cut); found != nullptr) {
       ++hits_;
@@ -273,8 +331,19 @@ LayoutEntry& Layouter::make(const StyledText& key, const LineSpec& spec, bool cu
   IdentityPtr known = cache_.find_identity(key, hash);
   LayoutEntry& entry = cache_.add_layout(spec, cut, hash);
 
-  entry.truncated = cut;
   entry.owner = this;
+  fill_lines(entry, key, hash, std::move(known));
+  cache_.resize(entry);
+  trim();
+
+  return entry;
+}
+
+void Layouter::fill_lines(LayoutEntry& entry, const StyledText& key, std::size_t hash,
+                          IdentityPtr known) {
+  const bool cut = entry.cut;
+
+  entry.truncated = cut;
 
   // What follows the cut is not looked at, so its last cluster may be half of one.
   const std::string_view text =
@@ -292,10 +361,42 @@ LayoutEntry& Layouter::make(const StyledText& key, const LineSpec& spec, bool cu
   }
 
   add_paragraphs(entry, text);
-  cache_.resize(entry);
+}
+
+TextMeasure Layouter::measure_lines(std::string_view text, const TextStyle& style,
+                                    const LineSpec& spec) {
+  const bool cut = text.size() > kMaxLayoutBytes;
+
+  const StyledText key{
+      .text = cut ? text.substr(0, code_point_start(text, kMaxLayoutBytes)) : text,
+      .style = normalized(style, source_->chain_for(style.weight)),
+      .fonts_epoch = source_->fonts_epoch(),
+  };
+
+  LayoutEntry& entry = measured_scratch_;
+
+  ++texts_read_;
+
+  entry.lines.clear();
+  entry.runs.clear();
+  entry.widest_units = 0;
+  entry.overhang = {};
+  entry.has_rtl = false;
+  entry.ink = {};
+  entry.spec = normalized(spec);
+  entry.cut = cut;
+  fill_lines(entry, key, hash_of(key), nullptr);
+  // A key held here would keep a text alive that the cache drops.
+  entry.parts.clear();
+  entry.identity.reset();
   trim();
 
-  return entry;
+  return {
+      .lines = static_cast<std::uint32_t>(entry.lines.size()),
+      .widest_units = entry.widest_units,
+      .overhang = entry.overhang,
+      .has_rtl = entry.has_rtl,
+  };
 }
 
 void Layouter::add_paragraphs(LayoutEntry& entry, std::string_view text) {
@@ -303,7 +404,7 @@ void Layouter::add_paragraphs(LayoutEntry& entry, std::string_view text) {
   const FaceChain chain = source_->chain_for(whole.style.weight);
   const LineMetrics metrics = metrics_of(chain, whole.style.size_units, entry.spec.line_height_px);
 
-  entry.line_height = metrics.height;
+  entry.line_height = rounded(metrics.height);
   bool follows = true;
 
   ink_scratch_.clear();
@@ -319,7 +420,9 @@ void Layouter::add_paragraphs(LayoutEntry& entry, std::string_view text) {
         .text_start = static_cast<std::uint32_t>(span.start),
     };
 
-    const ParagraphSpec spec = paragraph_spec(entry.spec, entry.lines.size(), span.broken);
+    const ParagraphSpec spec =
+        paragraph_spec(entry.spec, whole.style.size_units, entry.lines.size(), span.broken);
+
     const bool alone = span.start == 0 && !span.broken;
 
     const ParagraphLines& lines =
@@ -364,17 +467,32 @@ const ParagraphLines& Layouter::lines_of(const StyledText& key, const ParagraphS
 const ParagraphLines& Layouter::break_lines(const StyledText& key, const ParagraphSpec& spec,
                                             std::size_t hash, LayoutPart& part) {
   const ShapeEntry& shape = shape_of(key, hash, nullptr);
-  Ellipsis ellipsis;
+  const SizedParagraph painted = sized(shape, key.style, spec);
+  SizedParagraph measured = painted;
 
-  if (spec.overflow == Overflow::kEllipsis) {
-    ellipsis = ellipsis_in(source_->chain_for(key.style.weight), key.style.size_units);
+  if (spec.break_size_units != 0) {
+    StyledText other = key;
+
+    other.style.size_units = spec.break_size_units;
+    measured = sized(shape_of(other, hash_of(other), nullptr), other.style, spec);
   }
 
-  break_paragraph(shape.shape, static_cast<std::uint32_t>(key.text.size()), spec, ellipsis,
+  break_paragraph(measured, painted, static_cast<std::uint32_t>(key.text.size()), spec,
                   direction_scratch_, lines_scratch_);
   part.paragraph = shape.identity;
 
   return lines_scratch_;
+}
+
+SizedParagraph Layouter::sized(const ShapeEntry& shape, const TextStyle& style,
+                               const ParagraphSpec& spec) const {
+  SizedParagraph made{.shape = &shape.shape, .ellipsis = {}};
+
+  if (spec.overflow == Overflow::kEllipsis) {
+    made.ellipsis = ellipsis_in(source_->chain_for(style.weight), style.size_units);
+  }
+
+  return made;
 }
 
 ShapeEntry& Layouter::shape_of(const StyledText& key, std::size_t hash, IdentityPtr identity) {
@@ -390,19 +508,21 @@ ShapeEntry& Layouter::shape_of(const StyledText& key, std::size_t hash, Identity
   return made;
 }
 
-std::span<const GlyphQuad> Layouter::glyphs(const LayoutEntry& entry, const Line& line) {
-  if (line.run_count == 0) return {};
+PaintedLine& Layouter::painted_line(const LayoutEntry& entry, const Line& line) {
   PaintEntry* paint = cache_.find_paint(entry.id);
 
-  if (paint == nullptr) {
-    paint = &cache_.add_paint(entry);
-  }
+  if (paint == nullptr) paint = &cache_.add_paint(entry);
 
   // The last line that starts at the run or before it: an empty line starts where the next does.
   const auto after = std::ranges::upper_bound(entry.lines, line.first_run, {}, &Line::first_run);
 
-  PaintedLine& painted =
-      nth(paint->lines, static_cast<std::size_t>(after - entry.lines.begin()) - 1);
+  return nth(paint->lines, static_cast<std::size_t>(after - entry.lines.begin()) - 1);
+}
+
+std::span<const PlacedGlyph> Layouter::glyphs(LayoutEntry& entry, const Line& line) {
+  if (line.run_count == 0) return {};
+  const bool alone = entry.lines.size() == 1;
+  PaintedLine& painted = alone ? entry.only : painted_line(entry, line);
 
   const bool fresh = painted.epoch == source_->atlas_epoch() &&
                      (painted.incomplete_in == 0 || painted.incomplete_in == cache_.frame());
@@ -419,7 +539,15 @@ std::span<const GlyphQuad> Layouter::glyphs(const LayoutEntry& entry, const Line
 
   painted.epoch = source_->atlas_epoch();
   painted.incomplete_in = complete ? 0 : cache_.frame();
-  cache_.repaint(*paint, painted, before);
+
+  if (alone) {
+    cache_.repaint(entry, painted, before);
+
+    if (complete) cache_.leave_shape(*part_of(entry, line).paragraph);
+  } else {
+    cache_.repaint(*cache_.find_paint(entry.id), painted, before);
+  }
+
   trim();
 
   return painted.quads;
@@ -435,7 +563,7 @@ const ShapedParagraph& Layouter::shape_of(const LayoutPart& part) {
 }
 
 bool Layouter::fill(const LayoutEntry& entry, const Line& line, bool leave_out,
-                    std::vector<GlyphQuad>& quads) {
+                    std::vector<PlacedGlyph>& quads) {
   const LayoutPart& part = part_of(entry, line);
   const StyledText key = part.paragraph->key();
   const ShapedParagraph& shape = shape_of(part);
@@ -470,14 +598,14 @@ bool Layouter::fill(const LayoutEntry& entry, const Line& line, bool leave_out,
 
 bool Layouter::place_run(std::span<const ParagraphGlyph> glyphs, const VisualRun& run,
                          std::uint32_t face, std::int32_t size_units, bool leave_out,
-                         std::vector<GlyphQuad>& quads) {
+                         std::vector<PlacedGlyph>& quads) {
   const std::size_t count = glyphs.size();
   std::int64_t pen = run.pen;
   bool complete = true;
 
   for (std::size_t index = 0; index < count; ++index) {
     const ParagraphGlyph& glyph = nth(glyphs, run.reversed != 0 ? count - 1 - index : index);
-    GlyphQuad quad;
+    PlacedGlyph quad;
     const Placement placed = source_->place(face, glyph.id, size_units, quad);
 
     if (placed == Placement::kFull) {
@@ -487,8 +615,8 @@ bool Layouter::place_run(std::span<const ParagraphGlyph> glyphs, const VisualRun
 
     if (placed == Placement::kPlaced) {
       // Whole-pixel pen positions: the atlas bitmaps are rendered with no sub-pixel offset.
-      quad.rect.x += static_cast<float>(round_pixels(pen + glyph.x_offset));
-      quad.rect.y -= static_cast<float>(round_pixels(glyph.y_offset));
+      quad.x = clamp_to_int32(quad.x + round_pixels(pen + glyph.x_offset));
+      quad.y = clamp_to_int32(quad.y - round_pixels(glyph.y_offset));
       quads.push_back(quad);
     }
 

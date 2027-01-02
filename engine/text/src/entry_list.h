@@ -2,10 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
-#include <list>
+#include <memory>
 #include <unordered_map>
 #include <utility>
+#include <vector>
+
+#include "scx/core/nth.h"
 
 namespace scx::text {
 
@@ -16,12 +18,35 @@ struct CacheEntry {
   std::uint64_t used = 0;
   /** The frame it was last used in. */
   std::uint64_t frame = 0;
-  /** Its text got other lines in a later frame, so it is the first to go. */
+  /** It is the first to go: nothing is expected to ask for it again. */
   bool left = false;
 };
 
-/** What a list node, its index entry and the allocator cost for one entry. */
-inline constexpr std::size_t kNodeBytes = 128;
+template <typename Entry>
+class EntryList;
+
+template <typename Entry>
+struct VersionedEntry;
+
+/** An entry with its own places in the list, so each text costs one allocation and not three. */
+template <typename Entry>
+struct ListedEntry : CacheEntry {
+ private:
+  friend Entry;
+  friend class EntryList<Entry>;
+  friend struct VersionedEntry<Entry>;
+
+  ListedEntry() = default;
+
+  /** The next one with the same place in the index. */
+  std::unique_ptr<Entry> chained_;
+  /** Its neighbours in order of use. */
+  Entry* before_ = nullptr;
+  Entry* after_ = nullptr;
+};
+
+/** What the allocator and the index cost for one entry. */
+inline constexpr std::size_t kNodeBytes = 32;
 
 /**
  * Entries in order of use, found by hash. Entries never move in memory. The ones that were left
@@ -33,15 +58,14 @@ class EntryList {
   /** The entry with this hash that `matches`, or null. */
   template <typename Matches>
   Entry* find(std::size_t hash, Matches matches) {
-    const auto [first, last] = index_.equal_range(hash);
+    if (index_.empty()) return nullptr;
 
-    for (auto at = first; at != last; ++at) {
-      if (matches(std::as_const(*at->second))) {
-        Entries& in = list_of(*at->second);
+    for (Entry* at = slot(hash).get(); at != nullptr; at = at->chained_.get()) {
+      if (at->hash == hash && matches(std::as_const(*at))) {
+        unlink(*at);
+        link(*at);
 
-        in.splice(in.begin(), in, at->second);
-
-        return &*at->second;
+        return at;
       }
     }
 
@@ -49,67 +73,112 @@ class EntryList {
   }
 
   Entry& add(std::size_t hash) {
-    Entry& made = entries_.emplace_front();
+    if (size_ == index_.size()) grow();
+    // PERF: one allocation for an entry that is not in the cache yet.
+    auto made = std::make_unique<Entry>();
+    Entry& entry = *made;
 
-    made.hash = hash;
-    index_.emplace(hash, entries_.begin());
+    entry.hash = hash;
+    chain(std::move(made));
+    link(entry);
+    ++size_;
 
-    return made;
+    return entry;
   }
 
   void leave(Entry& entry) { move(entry, true); }
   void come_back(Entry& entry) { move(entry, false); }
 
   /** The least recently used entry that was not left behind, or null. */
-  Entry* oldest() { return entries_.empty() ? nullptr : &entries_.back(); }
+  Entry* oldest() { return entries_.last; }
 
   /** The one that was left behind first, or null. */
-  Entry* oldest_left() { return left_.empty() ? nullptr : &left_.back(); }
+  Entry* oldest_left() { return left_.last; }
 
-  void drop(const Entry& entry) {
-    const auto at = place_of(entry);
-    const auto place = at->second;
-    Entries& in = list_of(entry);
+  void drop(Entry& entry) {
+    unlink(entry);
+    std::unique_ptr<Entry>* at = &slot(entry.hash);
 
-    index_.erase(at);
-    in.erase(place);
+    while (at->get() != &entry) at = &(*at)->chained_;
+    const std::unique_ptr<Entry> dropped = std::move(*at);
+
+    *at = std::move(dropped->chained_);
+    --size_;
   }
 
-  std::size_t size() const { return entries_.size() + left_.size(); }
+  std::size_t size() const { return size_; }
 
   void clear() {
     index_.clear();
-    entries_.clear();
-    left_.clear();
+    entries_ = {};
+    left_ = {};
+    size_ = 0;
   }
 
  private:
-  // PERF: as in TextCache, a hit moves the entry to the front with an O(1) splice, and the index,
-  // the layouts handed out and their spans hold addresses that must survive that move.
-  using Entries = std::list<Entry>;
-  using Index = std::unordered_multimap<std::size_t, typename Entries::iterator>;
+  struct Order {
+    Entry* first = nullptr;
+    Entry* last = nullptr;
+  };
 
-  Entries& list_of(const Entry& entry) { return entry.left ? left_ : entries_; }
+  /** The index has a power of two of places. The upper bits join in, as hashes are mixed unevenly.
+   */
+  std::unique_ptr<Entry>& slot(std::size_t hash) {
+    constexpr std::size_t kHalf = sizeof(std::size_t) * 4;
 
-  Index::iterator place_of(const Entry& entry) {
-    auto at = index_.equal_range(entry.hash).first;
+    return nth(index_, (hash ^ (hash >> kHalf)) & (index_.size() - 1));
+  }
 
-    while (&*at->second != &entry) ++at;
+  void chain(std::unique_ptr<Entry> entry) {
+    std::unique_ptr<Entry>& first = slot(entry->hash);
 
-    return at;
+    entry->chained_ = std::move(first);
+    first = std::move(entry);
+  }
+
+  void grow() {
+    constexpr std::size_t kFewest = 64;
+    std::vector<std::unique_ptr<Entry>> old(index_.empty() ? kFewest : index_.size() * 2);
+
+    old.swap(index_);
+
+    for (std::unique_ptr<Entry>& first : old) {
+      while (first != nullptr) {
+        std::unique_ptr<Entry> moved = std::move(first);
+
+        first = std::move(moved->chained_);
+        chain(std::move(moved));
+      }
+    }
+  }
+
+  void link(Entry& entry) {
+    Order& order = entry.left ? left_ : entries_;
+
+    entry.after_ = order.first;
+    (order.first != nullptr ? order.first->before_ : order.last) = &entry;
+    order.first = &entry;
+  }
+
+  void unlink(Entry& entry) {
+    Order& order = entry.left ? left_ : entries_;
+
+    (entry.before_ != nullptr ? entry.before_->after_ : order.first) = entry.after_;
+    (entry.after_ != nullptr ? entry.after_->before_ : order.last) = entry.before_;
+    entry.before_ = nullptr;
+    entry.after_ = nullptr;
   }
 
   void move(Entry& entry, bool left) {
-    Entries& from = list_of(entry);
-    Entries& to = left ? left_ : entries_;
-
-    to.splice(to.begin(), from, place_of(entry)->second);
+    unlink(entry);
     entry.left = left;
+    link(entry);
   }
 
-  Entries entries_;
-  Entries left_;
-  Index index_;
+  std::vector<std::unique_ptr<Entry>> index_;
+  Order entries_;
+  Order left_;
+  std::size_t size_ = 0;
 };
 
 template <typename Entry>
@@ -117,7 +186,7 @@ struct Versions;
 
 /** An entry made from a text for one of several line specs. */
 template <typename Entry>
-struct VersionedEntry : CacheEntry {
+struct VersionedEntry : ListedEntry<Entry> {
   Versions<Entry>* versions = nullptr;
   /** Its neighbours among the versions not left behind, in order of use. */
   Entry* newer = nullptr;
