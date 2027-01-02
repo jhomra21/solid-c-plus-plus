@@ -243,6 +243,9 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       expect(readdirSync(storage).sort()).toEqual([...stays, "settings.json"].sort());
     } finally {
       await release();
+
+      // CI uploads this folder, and cannot read the file either.
+      if (existsSync(join(storage, closed))) chmodSync(join(storage, closed), 0o600);
     }
   }, TIMEOUT_MS);
 
