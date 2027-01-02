@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <ranges>
+#include <span>
 #include <utility>
 
 #include "clean.h"
@@ -109,9 +110,10 @@ constexpr auto kDeletions = std::to_array<std::pair<Command, EditKind>>({
 
 /** kAlone for a command that is no deletion. */
 EditKind deletion_of(Command command) {
-  const auto found = std::ranges::find(kDeletions, command, &std::pair<Command, EditKind>::first);
+  const std::span deletions(kDeletions);
+  const auto found = std::ranges::find(deletions, command, &std::pair<Command, EditKind>::first);
 
-  return found == kDeletions.end() ? EditKind::kAlone : found->second;
+  return found == deletions.end() ? EditKind::kAlone : found->second;
 }
 
 Limits capped(Limits limits) {

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "scx/core/nth.h"
 
@@ -58,10 +59,12 @@ Unit unit_at(std::string_view text, std::size_t at) {
 
   if (first < kLow) return {.code = first, .valid = true};
 
-  const auto lead = std::ranges::find_if(
-      kLeads, [first](const Lead& row) { return first >= row.first && first <= row.last; });
+  const std::span leads(kLeads);
 
-  if (lead == kLeads.end()) return {};
+  const auto lead = std::ranges::find_if(
+      leads, [first](const Lead& row) { return first >= row.first && first <= row.last; });
+
+  if (lead == leads.end()) return {};
   char32_t code = first & lead->bits;
 
   for (std::size_t index = 1; index <= lead->following; ++index) {

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -72,11 +73,12 @@ constexpr auto kCommands = std::to_array<std::string_view>({
 static_assert(kCommands.size() == std::to_underlying(Command::kCancel) + std::size_t{1});
 
 std::optional<Command> command_named(std::string_view name) {
-  const auto found = std::ranges::find(kCommands, name);
+  const std::span commands(kCommands);
+  const auto found = std::ranges::find(commands, name);
 
-  if (found == kCommands.end()) return std::nullopt;
+  if (found == commands.end()) return std::nullopt;
 
-  return static_cast<Command>(found - kCommands.begin());
+  return static_cast<Command>(found - commands.begin());
 }
 
 json::Value number(std::size_t value) { return {.data = static_cast<double>(value)}; }
@@ -416,9 +418,10 @@ std::expected<json::Value, std::string> Driver::run(const json::Value& operation
       {"keys", &Driver::keys},
   });
 
-  const auto found = std::ranges::find(kOperations, name, &std::pair<std::string_view, Run>::first);
+  const std::span operations(kOperations);
+  const auto found = std::ranges::find(operations, name, &std::pair<std::string_view, Run>::first);
 
-  if (found == kOperations.end()) return std::unexpected("there is no operation " + name);
+  if (found == operations.end()) return std::unexpected("there is no operation " + name);
 
   return (this->*found->second)(reader);
 }
