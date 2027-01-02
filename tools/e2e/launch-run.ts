@@ -1,8 +1,9 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
-import { until } from "./dev-harness.ts";
+import { pidAlive, until } from "./dev-harness.ts";
 import { binary } from "./js.ts";
 import { LabRun } from "./services-run.ts";
 
@@ -88,7 +89,12 @@ const START_MENU = join(process.env["APPDATA"] ?? "", "Microsoft", "Windows", "S
 const USER_APPS = join(homedir(), "Applications");
 const quoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 const installedByUs = new Set<string>();
-let count = 0;
+
+/** Another program behind a Start menu entry (Windows), or a second entry with the name of a first one. */
+export type ProbeOptions = { readonly target?: string | undefined; readonly twinOf?: Probe };
+
+/** The process id in the name of the file that a probe leaves. */
+const startIn = (name: string): readonly number[] => /^opened-(\d+)\.txt$/u.exec(name)?.slice(1).map(Number) ?? [];
 
 /** A program of ours that the system lists as an app. */
 export class Probe {
@@ -97,47 +103,75 @@ export class Probe {
   readonly folder: string;
   /** What makes it an app: the Start menu entry, or the bundle. */
   readonly entry: string;
+  readonly program: string;
+  private systemId: string | undefined;
 
-  private constructor(name: string, folder: string, entry: string) {
+  private constructor(name: string, folder: string, entry: string, program: string) {
     this.name = name;
     this.folder = folder;
     this.entry = entry;
+    this.program = program;
     installedByUs.add(entry);
   }
 
-  /** `target` replaces the program a Start menu entry names (Windows). */
-  static async install(backend: Backend, target?: string): Promise<Probe> {
-    count += 1;
-    const name = `Scx Probe ${process.pid}-${count}`;
+  /** The name is random, so no app of the computer's owner has it. */
+  static async install(backend: Backend, options: ProbeOptions = {}): Promise<Probe> {
+    const token = randomUUID();
+    const name = options.twinOf?.name ?? `Scx Probe ${token}`;
+    const place = join(WINDOWS ? START_MENU : USER_APPS, ...(options.twinOf === undefined ? [] : [`Scx Probe twin ${token}`]));
 
-    return WINDOWS ? Probe.onWindows(backend, name, target) : Probe.onMac(backend, name);
+    return WINDOWS ? Probe.onWindows(backend, { name, token, place, target: options.target }) : Probe.onMac(backend, name, place);
   }
 
-  private static async onWindows(backend: Backend, name: string, target: string | undefined): Promise<Probe> {
-    const folder = labFolder(`probe ${process.pid}-${count}`);
-    const program = join(folder, `scx-probe-${process.pid}-${count}.exe`);
-    const entry = join(START_MENU, `${name}.lnk`);
+  private static async onWindows(backend: Backend, { name, token, place, target }: { readonly name: string; readonly token: string; readonly place: string; readonly target: string | undefined }): Promise<Probe> {
+    const folder = labFolder(`probe ${token}`);
+    const program = join(folder, `scx-probe-${token}.exe`);
+    const entry = join(place, `${name}.lnk`);
 
     copyFileSync(binary("scx-launch-probe", backend), program);
-    const probe = new Probe(name, folder, entry);
+    const probe = new Probe(name, folder, entry, program);
 
+    mkdirSync(place, { recursive: true });
     await powershell(`$link = (New-Object -ComObject WScript.Shell).CreateShortcut(${quoted(entry)}); $link.TargetPath = ${quoted(target ?? program)}; $link.Save()`);
 
     return probe;
   }
 
-  private static async onMac(backend: Backend, name: string): Promise<Probe> {
-    const entry = join(USER_APPS, `${name}.app`);
+  private static async onMac(backend: Backend, name: string, place: string): Promise<Probe> {
+    const entry = join(place, `${name}.app`);
     const folder = makeBundle(entry, name);
 
     copyFileSync(binary("scx-launch-probe", backend), join(folder, "probe"));
     chmodSync(join(folder, "probe"), 0o755);
 
-    return new Probe(name, folder, entry);
+    return new Probe(name, folder, entry, join(folder, "probe"));
   }
 
-  get program(): string {
-    return WINDOWS ? join(this.folder, `${basename(this.folder).replace("probe ", "scx-probe-")}.exe`) : join(this.folder, "probe");
+  /** What the system calls it. listed() must have come first. */
+  get id(): string {
+    if (this.systemId === undefined) throw new Error(`${this.name}: nobody looked for its id`);
+
+    return this.systemId;
+  }
+
+  /** This probe in the answer of a list. */
+  in(end: End | undefined): App {
+    const [app] = appsOf(end).filter((each) => each.name === this.name);
+
+    if (app === undefined) throw new Error(`no app is named ${this.name}`);
+
+    return app;
+  }
+
+  /** The processes of this probe that run now. */
+  running(): readonly number[] {
+    return readdirSync(this.folder).flatMap(startIn).filter(pidAlive);
+  }
+
+  /** Ends them. */
+  async end(): Promise<void> {
+    for (const pid of this.running()) process.kill(pid);
+    await until(`the end of ${this.name}`, () => (this.running().length === 0 ? true : undefined));
   }
 
   /** The command line of each start so far. */
@@ -154,8 +188,7 @@ export class Probe {
 
   /** Waits until Windows lists it: the Start menu is read again some time after a change. */
   async listed(): Promise<void> {
-    if (!WINDOWS) return;
-    await until(`${this.name} in the Start menu`, async () => ((await startApps()).some((app) => app.name === this.name) ? true : undefined), 60_000, 500);
+    this.systemId = WINDOWS ? await until(`${this.name} in the Start menu`, async () => (await startApps()).find((app) => app.name === this.name)?.id, 60_000, 500) : realpathSync(this.entry);
   }
 
   remove(): void {

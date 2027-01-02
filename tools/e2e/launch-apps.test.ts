@@ -62,7 +62,7 @@ afterAll(removeProbes);
 describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the apps service on %s", (_name, backend) => {
   /** Runs `use` with a program of ours that the system lists, and takes it away again. */
   const withProbe = async (use: (probe: Probe) => Promise<void>, target?: string): Promise<void> => {
-    const probe = await Probe.install(backend, target);
+    const probe = await Probe.install(backend, { target });
 
     try {
       await probe.listed();
@@ -86,18 +86,18 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
 
     test("[open-no-arguments] [apps-installed] an app of ours is found, has its time, and is started with no arguments", async () => {
       await withProbe(async (probe) => {
-        const [listed, ended] = await steps(backend, "open", [{ do: "list" }, { do: "openNamed", name: probe.name }]);
-        const found = appsOf(listed).find((app) => app.name === probe.name);
+        const [listed, ended] = await steps(backend, "open", [{ do: "list" }, { do: "open", id: probe.id }]);
+        const found = probe.in(listed);
 
         expect(ended?.code).toBeUndefined();
         expect(await probe.started()).toEqual(["arguments="]);
-        expect(Math.abs(Date.now() - (found?.installed ?? 0))).toBeLessThan(10 * 60_000);
+        expect(Math.abs(Date.now() - found.installed)).toBeLessThan(10 * 60_000);
       });
     }, TIMEOUT_MS);
 
     test("[open-gone] [open-no-dialog] an app that was removed after the list gives not_found and no dialog", async () => {
       await withProbe(async (probe) => {
-        const run = await startLab(backend, "gone", [{ do: "list" }, { do: "wait", ms: 6000 }, { do: "openNamed", name: probe.name }]);
+        const run = await startLab(backend, "gone", [{ do: "list" }, { do: "wait", ms: 6000 }, { do: "open", id: probe.id }]);
 
         try {
           await until("the list", () => (existsSync(join(ROOT, "labs", `${backend.name}-gone`, "listing")) ? true : undefined));
@@ -106,7 +106,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
           rmSync(probe.program, { force: true });
           const [listed, , ended] = await endsOf(run);
 
-          expect(appsOf(listed).some((app) => app.name === probe.name)).toBe(true);
+          expect(probe.in(listed).id).toBe(probe.id);
           expect(ended?.code).toBe("not_found");
           expect(ended?.ms).toBeLessThan(5000);
         } finally {
@@ -119,7 +119,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       await withProbe(async (probe) => {
         rmSync(probe.program, { force: true });
         const before = WINDOWS ? await windowTitles() : [];
-        const [listed, ended] = await steps(backend, "broken", [{ do: "list" }, { do: "openNamed", name: probe.name }]);
+        const [listed, ended] = await steps(backend, "broken", [{ do: "list" }, { do: "open", id: probe.id }]);
 
         expect(appsOf(listed).length).toBeGreaterThan(5);
         expect(["not_found", "open_failed"]).toContain(ended?.code ?? "opened");
@@ -132,7 +132,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
     test("[open-fails] a program that the system cannot start gives open_failed", async () => {
       await withProbe(async (probe) => {
         writeFileSync(probe.program, "this is no program");
-        const [, ended] = await steps(backend, "damaged", [{ do: "list" }, { do: "openNamed", name: probe.name }]);
+        const [, ended] = await steps(backend, "damaged", [{ do: "list" }, { do: "open", id: probe.id }]);
 
         expect(ended?.code).toBe("open_failed");
         expect(probe.starts()).toEqual([]);
@@ -141,8 +141,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
 
     test("[open-near-id] [open-unknown-id] what is only nearly an id, or a command, starts nothing", async () => {
       await withProbe(async (probe) => {
-        const [listed] = await steps(backend, "ids", [{ do: "list" }]);
-        const id = appsOf(listed).find((app) => app.name === probe.name)?.id ?? "";
+        const { id } = probe;
 
         const near = [
           id.toUpperCase(), `shell:AppsFolder\\${id}`, `${id} `, ` ${id}`, `${id} --flag`, `"${id}"`, `${id}\0`, `${id}\0x`, `.\\${id}`, `x\\..\\${id}`,
@@ -158,8 +157,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
 
     test("[open-at-exit] an app that is opened as the window closes still starts", async () => {
       await withProbe(async (probe) => {
-        const [listed] = await steps(backend, "exit-id", [{ do: "list" }]);
-        const id = appsOf(listed).find((app) => app.name === probe.name)?.id ?? "";
+        const { id } = probe;
         const run = await startLab(backend, "exit", [{ do: "list" }, { do: "startOpen", id }, { do: "startOpen", id }], { args: ["--exit-after-ms", "1500"] });
 
         expect(await run.ended()).toBe(0);
@@ -169,9 +167,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
 
     test("[open-late-handler] an open that is cancelled at once ends with its code, and what comes late harms nothing", async () => {
       await withProbe(async (probe) => {
-        const [listed] = await steps(backend, "late-id", [{ do: "list" }]);
-        const id = appsOf(listed).find((app) => app.name === probe.name)?.id ?? "";
-        const cancels = Array.from({ length: 5 }, () => ({ do: "cancelOpen", id }) as const);
+        const cancels = Array.from({ length: 5 }, () => ({ do: "cancelOpen", id: probe.id, ms: 0 }) as const);
         const ends = await steps(backend, "late", [{ do: "list" }, ...cancels, { do: "wait", ms: 2000 }, { do: "list" }]);
 
         for (const end of ends.slice(1, 6)) expect(["cancelled", undefined]).toContain(end.code);
@@ -183,17 +179,16 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       await withProbe(async (probe) => {
         const [listed] = await steps(backend, "remote", [{ do: "list" }]);
 
-        expect(appsOf(listed).find((app) => app.name === probe.name)?.installed).toBe(0);
+        expect(probe.in(listed).installed).toBe(0);
         expect(listed?.ms).toBeLessThan(5000);
       }, GONE_SERVER);
     }, TIMEOUT_MS);
 
     test.skipIf(!WINDOWS)("[open-web-link] a web link of the Start menu is not listed and cannot be opened", async () => {
       await withProbe(async (probe) => {
-        const link = (await startApps()).find((app) => app.name === probe.name);
-        const [listed, ended] = await steps(backend, "web", [{ do: "list" }, { do: "open", id: link?.id ?? "" }]);
+        const [listed, ended] = await steps(backend, "web", [{ do: "list" }, { do: "open", id: probe.id }]);
 
-        expect(link?.id).toStartWith("http");
+        expect(probe.id).toStartWith("http");
         expect(appsOf(listed).filter((app) => app.name === probe.name || /^https?:/iu.test(app.id))).toEqual([]);
         expect(ended?.code).toBe("not_found");
       }, "http://127.0.0.1:9/scx-probe");
@@ -204,6 +199,49 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       const ends = await steps(backend, "refused", numbers.map((number) => ({ do: "lab", method: "failure", args: [number] }) as const));
 
       expect(ends.map((end) => end.value)).toEqual(["refused", "not_found", "not_found", "open_failed"]);
+    }, TIMEOUT_MS);
+  });
+
+  describe("programs of the tests", () => {
+    test("[probe-one-name] two entries with the name of ours are an error, and not one of them opened by chance", async () => {
+      await withProbe(async (probe) => {
+        const twin = await Probe.install(backend, { twinOf: probe });
+
+        try {
+          const two = await until("both entries", async () => {
+            const [listed] = await steps(backend, "twins", [{ do: "list" }]);
+
+            return appsOf(listed).filter((app) => app.name === probe.name).length === 2 ? listed : undefined;
+          }, 60_000, 500);
+
+          expect(() => probe.in(two)).toThrow("2 apps are named");
+        } finally {
+          twin.remove();
+        }
+      });
+    }, TIMEOUT_MS);
+
+    test("[probe-half-made] an install that fails half way leaves nothing", async () => {
+      await expect(Probe.install({ name: backend.name, preset: "no-such-preset" })).rejects.toThrow();
+      removeProbes();
+      expect(probesLeft()).toEqual([]);
+    }, TIMEOUT_MS);
+
+    test("[probe-own-process] a process id that another program has by now is left alone", async () => {
+      await withProbe(async (probe) => {
+        const other = Bun.spawn([process.execPath, "-e", "await Bun.sleep(60_000)"]);
+
+        try {
+          writeFileSync(join(probe.folder, `opened-${other.pid}.txt`), "");
+          expect(probe.running()).toEqual([]);
+          await probe.end();
+          await Bun.sleep(300);
+          expect(other.exitCode ?? other.signalCode).toBeNull();
+        } finally {
+          other.kill();
+          await other.exited;
+        }
+      });
     }, TIMEOUT_MS);
   });
 
@@ -250,6 +288,29 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       expect(ends[2]?.code).toBe("cancelled");
       expect(ends[3]?.code).toBeUndefined();
       expect(opened(folder)).toEqual(["app-49"]);
+    }, TIMEOUT_MS);
+
+    test("[apps-cancelled-late] a list that was cancelled after its last entry, or has none, does not replace the last whole one", async () => {
+      const folder = labFolder(`${backend.name}-cancelled-late`);
+      const plan = (apps: readonly JsonValue[]) => ({ do: "lab", method: "plan", args: [JSON.stringify(made(apps, { endPauseMs: 600 }))] }) as const;
+
+      const ends = await steps(backend, "cancelled-late", [
+        { do: "list" }, plan([{ id: "new", name: "New" }]), { do: "cancelList", ms: 250 }, { do: "open", id: "old" }, { do: "open", id: "new" },
+        plan([]), { do: "cancelList", ms: 250 }, { do: "open", id: "old" },
+      ], { plan: made([{ id: "old", name: "Old" }]), folder });
+
+      expect(ends.map((end) => end.code)).toEqual([undefined, undefined, "cancelled", undefined, "not_found", undefined, "cancelled", undefined]);
+      expect(opened(folder)).toEqual(["old", "old"]);
+    }, TIMEOUT_MS);
+
+    // With the planted bug the list does not look at the cancel, so open has to look by itself.
+    test.each(["", "launch-list-ignores-cancel"])("[open-cancelled-late] an open that is cancelled during the list it made starts nothing (%s)", async (plant) => {
+      const folder = labFolder(`${backend.name}-open-cancelled${plant}`);
+      const plan = made([{ id: "app", name: "App" }], { endPauseMs: 600 });
+      const ends = await steps(backend, "open-cancelled", [{ do: "cancelOpen", id: "app", ms: 250 }, { do: "wait", ms: 1000 }], { plan, folder, env: { SCX_PLANT_BUG: plant } });
+
+      expect(ends[0]?.code).toBe("cancelled");
+      expect(opened(folder)).toEqual([]);
     }, TIMEOUT_MS);
 
     test("[open-before-list] an open during a slow list cancels it and starts within 50 ms", async () => {

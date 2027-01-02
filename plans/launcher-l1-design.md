@@ -290,7 +290,7 @@ Each row becomes a check before the code it concerns (D-18). Scripts use fixture
 | 16 | A second copy starts and both answer the shortcut. | `[one-copy]`: the second one shows the first one's window and ends. The engine does it, like `kToggleWindow`, without the bridge. |
 | 16b | Return waits for the app list. | `[open-before-list]`: `open` during a slow `list` cancels it and runs within 50 ms. |
 
-Found before the code of L1c was written (2027-01-01). A letter continues the row of the same number.
+Found before the code of L1c was written (2027-01-01); 10l, 13g, 14j to 14m and 16d to 16g after its review, before their fixes. A letter continues the row of the same number.
 
 | # | Failure | Check |
 | --- | --- | --- |
@@ -304,6 +304,7 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 10i | The system fails in the middle of the list, and the half is taken for the whole. | `[apps-half-list]`: the code `list_failed`; the last complete list stays. |
 | 10j | `installed` is in the wrong unit, counts from 1601, is negative, or is a guess when the system does not say. | `[apps-installed]`: a program made a moment ago has a time within minutes of now; one with no source has 0. |
 | 10k | Reading the time of a target on a network drive that is gone holds the list for many seconds. | `[apps-remote-target]`: a target that is not on a local disk is not touched, and has 0. |
+| 10l | A cancel that comes after the last entry, or while a source with no entries is still at work, is not seen, and the new list replaces the old one. | `[apps-cancelled-late]`: what was in the old list still opens. |
 | 12b | The system shows a dialog of its own for an app that is gone or a shortcut that is broken, and the service thread waits behind it. | `[open-no-dialog]`: a code, and no new window of our process or the shell. |
 | 12c | The user refuses the permission prompt, and it looks like a fault. | `[open-refused]`: the code `refused`. The prompt itself cannot be answered by a test, so the check gives the system's error number to the code that names it. |
 | 12d | macOS: the completion handler comes after the call was cancelled, ran out of time or the app is gone, and writes to freed memory. | `[open-late-handler]`, under both sanitizers. |
@@ -315,6 +316,7 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 13d | An argument of the wrong type, none, or too many reaches the system. | `[apps-bad-arguments]`: `bad_arguments`. |
 | 13e | The opened program gets arguments, or a command line that holds text from JS. | `[open-no-arguments]`: the program writes down what it got. |
 | 13f | `open` is called first and the list it makes fails or is cancelled, and the id is opened all the same. | `[open-first-list-fails]`: the code of the list, and nothing starts. |
+| 13g | `open` makes the list itself and is cancelled after the last entry of it, and the app starts all the same. | `[open-cancelled-late]`: nothing starts, also when the list does not look at the cancel. |
 | 14b | Two processes write at the same time and use one temporary file, so the result is a mixture. | `[storage-two-writers]`: always one of the two texts, whole. |
 | 14c | Another program (an antivirus, a backup) has the file open, and the write or read fails at once. | `[storage-shared]`: tried again for a short time; then the code `locked`, and the old text is there. |
 | 14d | The disk is full in the middle of a write: the old file is damaged, or the temporary one stays. | `[storage-full]`: a planted failure of the write; the code `write_failed`. |
@@ -323,6 +325,10 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 14g | Temporary files of killed processes pile up, or cleaning them up deletes that of a running process. | `[storage-leftover]` |
 | 14h | The file, or a temporary one, is a link to somewhere else, and the write changes the file behind it. | `[storage-links]`: the link is replaced, its target is not touched. |
 | 14i | Another account of the computer can read the folder. | `[storage-private]`: macOS 0700 and 0600. Windows: only the user, SYSTEM and Administrators, also when the folder above lets others in (on the owner's PC `%LOCALAPPDATA%` gives a second group the right to read). |
+| 14j | The clean-up deletes a file that only ends like ours, such as `notes.scx-tmp`. | `[storage-leftover]`: only `settings`, `usage` or `apps`, then the mark we make, then the ending. |
+| 14k | macOS: a temporary file that cannot be opened or locked is deleted, although nobody knows whether it is in use. | `[storage-leftover]`: it stays. |
+| 14l | The disk fails while the clean-up goes through the folder, and the write fails with it. | `[storage-leftover-fails]`: a planted failure of the step; the write is done. |
+| 14m | The system crashes or the power goes, and the rename is on the disk before the text it names. | No test can do this. The order comes from the systems' documentation (5.3). |
 | 15b | `write` saves what `read` will refuse: not JSON, not UTF-8, nested too deep. | `[storage-write-refuses]`: `not_json`, and the old text stays. |
 | 15c | A file over the limit, put there by something else, is read into memory whole. | `[storage-limits]`: the size is looked at first; the last size that fits goes both ways. |
 | 15d | Renaming a broken file fails, and the file is lost, or every start fails for ever. | `[storage-broken-stuck]`: `broken` all the same, the file is untouched, and a write works. |
@@ -331,6 +337,10 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 15g | A name from JS leaves the folder: `..`, a path, `settings.json`, `SETTINGS`, `settings:x`, `con`, a NUL. | `[storage-names]`: `unknown_name`, and no file is made. |
 | 15h | A flag or an environment variable moves the folder of the released program. | `[storage-no-override]`: the release library reads none; only the lab's own source has one. |
 | 16c | The tests leave a Start menu entry, a bundle, a process or a file behind, or touch an app of the owner. | `[leaves-nothing]`: looked at after all rows, also when one failed. |
+| 16d | A test opens an app of the owner that has the name of ours. | `[probe-one-name]`: random names, opened by the exact id, and two entries with the name are an error. |
+| 16e | Making an entry or a bundle fails half way, and the half stays. | `[probe-half-made]` |
+| 16f | A test ends a process by an id it wrote down earlier, and the id belongs to another program by now. | `[probe-own-process]`: the program of the process is looked at first. |
+| 16g | The tests fail on a computer where the launcher is used, or change its files. | `[storage-no-override]`: compares the paths, and the folder before and after. |
 
 Accepted: a program that already runs as the user can replace an installed app between `list` and `open`. It can do the same to the Start menu, so the launcher gives it nothing new.
 

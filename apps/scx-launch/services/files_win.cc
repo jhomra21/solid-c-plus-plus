@@ -317,6 +317,10 @@ void remove_leftovers(const std::filesystem::path& folder) {
   std::error_code error;
 
   for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+    if (planted::active(planted::kLaunchCleanUpFails)) {
+      throw std::filesystem::filesystem_error("step", std::make_error_code(std::errc::io_error));
+    }
+
     if (entry.path().extension() == kTemporaryEnding) DeleteFileW(entry.path().c_str());
   }
 }

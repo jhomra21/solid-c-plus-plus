@@ -59,9 +59,48 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
-  macos:
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
-    uses: ./.github/workflows/native.yml
-    with:
-      os: macos-latest
+  # Only on ci/l1c-services, for one run: the new checks against the old code, and what each flush costs.
+  measure:
+    runs-on: macos-latest
+    env:
+      LLVM_VERSION: 23.1.7
+      CMAKE_VERSION: 4.4.4
+      SCX_BACKENDS: v8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Flush
+        run: |
+          sw_vers
+          mkdir -p "$HOME/flush-test"
+          cd "$HOME/flush-test"
+          diskutil info / | grep -E "File System|Solid State|Protocol"
+          cat > flush.py <<'END'
+          # A save of 200,000 bytes: a new file, the flush, a rename over the old one. 100 of each kind, in turn.
+          import ctypes, fcntl, os, time
+          c = ctypes.CDLL(None, use_errno=True)
+          def volume(f):
+              os.fsync(f)
+              assert c.fsync_volume_np(f, 3) == 0
+          kinds = {"none": lambda f: None, "fsync": os.fsync, "F_BARRIERFSYNC": lambda f: fcntl.fcntl(f, 85, 0),
+                   "F_FULLFSYNC": lambda f: fcntl.fcntl(f, 51, 0), "fsync_volume_np": volume}
+          times = {k: [] for k in kinds}
+          for n in range(100):
+              text = bytes([97 + n % 26]) * 200000
+              for name, flush in kinds.items():
+                  start = time.perf_counter()
+                  f = os.open("flush.tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                  assert os.write(f, text) == len(text)
+                  flush(f)
+                  os.rename("flush.tmp", "flush.json")
+                  os.close(f)
+                  times[name].append((time.perf_counter() - start) * 1000)
+          for name, all in times.items():
+              all.sort()
+              print(f"flush {name:16} median {all[50]:.3f} ms, p95 {all[94]:.3f} ms, worst {all[99]:.3f} ms")
+          END
+          for run in 1 2 3; do echo "run $run"; python3 flush.py; done
+      - uses: ./.github/actions/setup-native
+      - run: bun run configure
+      - run: bun run build
+      - name: New checks on the old code
+        run: bun test ./tools/e2e/launch-apps.test.ts ./tools/e2e/launch-storage.test.ts -t 'late\]|probe-|leftover|links|leaves-nothing' || true

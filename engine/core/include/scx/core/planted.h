@@ -109,13 +109,14 @@ inline constexpr std::string_view kServiceIdReused = "service-id-reused";
 // A lock left out of the bridge, for the thread sanitizer (tools/e2e/race.test.ts).
 inline constexpr std::string_view kServiceEmptyUnlocked = "service-empty-unlocked";
 
-// Scx-launch's two services (tools/e2e/launch-plants.ts). The disk that fills up is not a
+// Scx-launch's two services (tools/e2e/launch-plants.ts). The disk that fills up or fails is not a
 // fault of ours: no test can bring it about from outside.
 inline constexpr std::string_view kLaunchOpensAnyId = "launch-opens-any-id";
 inline constexpr std::string_view kLaunchKeepsCancelledList = "launch-keeps-cancelled-list";
 inline constexpr std::string_view kLaunchListIgnoresCancel = "launch-list-ignores-cancel";
 inline constexpr std::string_view kLaunchWriteInPlace = "launch-write-in-place";
 inline constexpr std::string_view kLaunchDiskFull = "launch-disk-full";
+inline constexpr std::string_view kLaunchCleanUpFails = "launch-clean-up-fails";
 
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
