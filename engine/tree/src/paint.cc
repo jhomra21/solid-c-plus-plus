@@ -164,6 +164,7 @@ class Painter {
         scale_(scale),
         viewport_(viewport),
         cull_(cull),
+        texel_(1.0F / static_cast<float>(font->atlas().size.width)),
         scene_(&frame->order),
         spans_(&frame->spans),
         bound_(&frame->live) {}
@@ -396,8 +397,7 @@ class Painter {
    * the alignment. Advances are rounded to 1/64 px at each size again, so a line can be a little
    * longer than layout's times the scale: an eighth of a pixel for each em is more than that.
    */
-  static Span text_reach(const Node& node, const TextScale& scale) {
-    const TextLines& lines = node.lines;
+  static Span text_reach(const Node& node, const TextLines& lines, const TextScale& scale) {
     const float unit = scale.unit;
     const float em = node.props.f32(PropId::kFontSize) * std::min(unit, 1.0F);
     float widest = lines.widest * unit * (1.0F + (em > 0.0F ? 0.125F / em : 0.0F));
@@ -478,10 +478,11 @@ class Painter {
     }
 
     if (node.type == ElementType::kText) {
-      const Rect corner{.x = node.lines.left * scale_, .y = node.lines.top * scale_};
+      const TextLines lines = node.text_place != nullptr ? node.text_place->lines : TextLines{};
+      const Rect corner{.x = lines.left * scale_, .y = lines.top * scale_};
+      const Span reach = text_reach(node, lines, {.unit = scale_, .across = scale_});
 
-      unite_inside(made, translated(text_reach(node, {.unit = scale_, .across = scale_}), corner),
-                   cut);
+      unite_inside(made, translated(reach, corner), cut);
       made.drawing = 1;
 
       return made;
@@ -899,31 +900,6 @@ class Painter {
     return true;
   }
 
-  /**
-   * Where the layout of a text goes. The glyph bitmaps carry no sub-pixel offset, so the pen starts
-   * on a whole pixel. The first baseline is rounded in the window, and the other lines keep the
-   * distances that the layout gives them: lines must not move against each other as a text scrolls.
-   */
-  Origin text_origin(const Node& node, const Origin& corner, float unit,
-                     const text::Layout& layout) const {
-    const text::FontMetrics face =
-        font_->metrics(node.props.f32(PropId::kFontSize) * unit,
-                       static_cast<std::uint32_t>(node.props.f32(PropId::kFontWeight)));
-
-    const float natural = face.ascent + face.descent;
-
-    // The line's extra height is split above and below the glyphs.
-    const float line =
-        node.props.has(PropId::kLineHeight) ? node.props.f32(PropId::kLineHeight) * unit : natural;
-
-    const float baseline = std::round(corner.y + ((line - natural) / 2) + face.ascent);
-
-    return {
-        .x = std::round(corner.x),
-        .y = baseline - static_cast<float>(layout.lines().front().baseline),
-    };
-  }
-
   /** The box's left and right edges, whole pixels, and the same for top and bottom: the glyphs'. */
   Span line_box(const Rect& box) const {
     return {
@@ -936,6 +912,7 @@ class Painter {
 
   /** A reach of an unmirrored line, flipped inside the box on a mirrored axis. */
   Span mirrored(const Span& reach, const View& view) const {
+    if (!view.flip_x && !view.flip_y) return reach;
     const Span edges = line_box(view.box);
     Span out = reach;
 
@@ -955,7 +932,9 @@ class Painter {
   Emission paint_text(const Node& node, const Draw& draw) {
     const View& view = draw.view;
 
-    if (node.lines.count == 0) return Emission::kNone;
+    if (node.text_place == nullptr) return Emission::kNone;
+    TextPlace& place = *node.text_place;
+    TextFound& found = place.found;
 
     const TextScale scale{
         .unit = view.scaling.unit,
@@ -964,41 +943,101 @@ class Painter {
 
     // The corner of the box inside the padding, before a mirror turns it over.
     const Origin corner{
-        .x = (view.box.x * scale_) + (node.lines.left * scale.across),
-        .y = (view.box.y * scale_) + (node.lines.top * std::abs(view.scaling.y)),
+        .x = (view.box.x * scale_) + (place.lines.left * scale.across),
+        .y = (view.box.y * scale_) + (place.lines.top * std::abs(view.scaling.y)),
     };
 
-    const Span reach =
-        mirrored(translated(text_reach(node, scale), {.x = corner.x, .y = corner.y}), view);
+    if (found.unit != scale.unit || found.across != scale.across) {
+      found = found_at(node, place, scale);
+    }
 
-    if (outside(reach, draw.clip)) return Emission::kCulled;
-    const text::Layout& layout = layout_of(node, scale);
+    const Span reach{
+        .left = corner.x + found.left,
+        .top = corner.y + found.top,
+        .right = corner.x + found.right,
+        .bottom = corner.y + found.bottom,
+    };
 
-    emit_lines(layout, text_origin(node, corner, scale.unit, layout), node, draw);
+    if (outside(mirrored(reach, view), draw.clip)) return Emission::kCulled;
+    const text::Layout* kept = found.laid_out ? font_->cached(found.ref) : nullptr;
+
+    // Glyph bitmaps carry no sub-pixel offset, so the pen starts on a whole pixel. The first
+    // baseline is rounded in the window and the other lines keep the distances that the layout
+    // gives them: lines must not move against each other as a text scrolls.
+    const Origin pen{
+        .x = std::round(corner.x) + found.line_x,
+        .y = std::round(corner.y + found.half_leading + found.ascent),
+    };
+
+    const std::span<const text::PlacedGlyph> ready =
+        kept != nullptr ? kept->ready_glyphs() : std::span<const text::PlacedGlyph>();
+
+    if (!ready.empty()) {
+      emit_glyphs(node, pen, ready, draw);
+
+      return Emission::kDrawn;
+    }
+
+    const text::Layout& layout = kept != nullptr ? *kept : lay_out(node, place, scale);
+    const text::Line& first = layout.lines().front();
+
+    const Origin origin{.x = std::round(corner.x), .y = pen.y - static_cast<float>(first.baseline)};
+
+    found.line_x = static_cast<float>(first.x);
+    emit_lines(layout, layout.lines(), origin, node, draw);
 
     return Emission::kDrawn;
   }
 
-  /** The text's lines at the size they are painted at. Only a text or a size that was not painted
-   * in the frame before is read and looked up by its bytes. */
-  const text::Layout& layout_of(const Node& node, const TextScale& scale) {
+  /** What paint keeps with a text for a scale. Its layout is not asked for yet: it may be culled.
+   */
+  TextFound found_at(const Node& node, const TextPlace& place, const TextScale& scale) const {
+    const Span reach = text_reach(node, place.lines, scale);
+
+    const text::FontMetrics face =
+        font_->metrics(node.props.f32(PropId::kFontSize) * scale.unit,
+                       static_cast<std::uint32_t>(node.props.f32(PropId::kFontWeight)));
+
+    const float natural = face.ascent + face.descent;
+
+    // The line's extra height is split above and below the glyphs.
+    const float line = node.props.has(PropId::kLineHeight)
+                           ? node.props.f32(PropId::kLineHeight) * scale.unit
+                           : natural;
+
+    return {
+        .unit = scale.unit,
+        .across = scale.across,
+        .left = reach.left,
+        .top = reach.top,
+        .right = reach.right,
+        .bottom = reach.bottom,
+        .half_leading = (line - natural) / 2,
+        .ascent = face.ascent,
+        .ref = place.found.ref,
+    };
+  }
+
+  /** The text's lines at the size they are painted at. Only a text whose own layout is not there
+   * any more, or is not for these lines, is read and looked up by its bytes. */
+  const text::Layout& lay_out(const Node& node, TextPlace& place, const TextScale& scale) {
     const text::TextStyle style = text_style(node.props, scale.unit);
 
-    const text::LineSpec spec =
-        text_lines(node.props, node.lines, scale, text_line_height(node.props, *font_, scale.unit));
+    const text::LineSpec spec = text_lines(node.props, place.lines, scale,
+                                           text_line_height(node.props, *font_, scale.unit));
 
-    const text::Layout* kept = font_->cached(node.text_ref, style, spec);
+    place.found.laid_out = true;
+    const text::Layout* kept = font_->cached(place.found.ref, style, spec);
 
     return kept != nullptr
                ? *kept
-               : *font_->layout(text_content(*tree_, node), style, spec, &node.text_ref);
+               : *font_->layout(text_content(*tree_, node), style, spec, &place.found.ref);
   }
 
   /** The lines that can have ink on the window and inside the clip. */
-  std::span<const text::Line> seen_lines(const text::Layout& layout, const Origin& origin,
+  std::span<const text::Line> seen_lines(const text::Layout& layout,
+                                         std::span<const text::Line> lines, const Origin& origin,
                                          const Draw& draw) const {
-    const std::span<const text::Line> lines = layout.lines();
-
     if (!cull_ || lines.size() == 1) return lines;
 
     const Span window{
@@ -1022,9 +1061,9 @@ class Painter {
     return {first, last};
   }
 
-  void emit_lines(const text::Layout& layout, const Origin& origin, const Node& node,
-                  const Draw& draw) {
-    for (const text::Line& line : seen_lines(layout, origin, draw)) {
+  void emit_lines(const text::Layout& layout, std::span<const text::Line> lines,
+                  const Origin& origin, const Node& node, const Draw& draw) {
+    for (const text::Line& line : seen_lines(layout, lines, origin, draw)) {
       const Origin pen{
           .x = origin.x + static_cast<float>(line.x),
           .y = origin.y + static_cast<float>(line.baseline),
@@ -1036,36 +1075,53 @@ class Painter {
 
   void emit_glyphs(const Node& node, const Origin& pen, std::span<const text::PlacedGlyph> glyphs,
                    const Draw& draw) {
-    const gpu::Rgba8 color = rgba8_of(node.props.u32(PropId::kTextColor));
-    const Span edges = line_box(draw.view.box);
+    if (glyphs.empty()) return;
 
-    const float texel = 1.0F / static_cast<float>(font_->atlas().size.width);
+    // The same for every glyph of the line, but for the place.
+    gpu::GlyphInstance instance{
+        .color = rgba8_of(node.props.u32(PropId::kTextColor)),
+        .opacity = draw.opacity,
+    };
+
+    apply_clip(instance, draw.clip);
+    const std::size_t first = scene_->glyphs.size();
+
+    scene_->glyphs.resize(first + glyphs.size());
+    const std::span<gpu::GlyphInstance> added = std::span(scene_->glyphs).subspan(first);
+    auto out = added.begin();
 
     for (const text::PlacedGlyph& glyph : glyphs) {
-      auto [rect, uv] = glyph.quad(texel);
+      const auto [rect, uv] = glyph.quad(texel_);
 
-      rect.x += pen.x;
-      rect.y += pen.y;
+      instance.rect = rect;
+      instance.rect.x += pen.x;
+      instance.rect.y += pen.y;
+      instance.uv = uv;
+      *out++ = instance;
+    }
 
-      // A mirrored glyph is placed on the other side of the box and read backwards: a negative
-      // extent from the far texel, which the shader rounds exactly (D-50).
-      if (draw.view.flip_x) {
-        rect.x = edges.left + edges.right - rect.x - rect.width;
-        uv.x += uv.width;
-        uv.width = -uv.width;
+    extend_run(gpu::DrawKind::kGlyphs, static_cast<std::uint32_t>(glyphs.size()));
+
+    if (draw.view.flip_x || draw.view.flip_y) mirror(added, draw.view);
+  }
+
+  /** A mirrored glyph is placed on the other side of the box and read backwards: a negative extent
+   * from the far texel, which the shader rounds exactly (D-50). */
+  void mirror(std::span<gpu::GlyphInstance> glyphs, const View& view) const {
+    const Span edges = line_box(view.box);
+
+    for (gpu::GlyphInstance& glyph : glyphs) {
+      if (view.flip_x) {
+        glyph.rect.x = edges.left + edges.right - glyph.rect.x - glyph.rect.width;
+        glyph.uv.x += glyph.uv.width;
+        glyph.uv.width = -glyph.uv.width;
       }
 
-      if (draw.view.flip_y) {
-        rect.y = edges.top + edges.bottom - rect.y - rect.height;
-        uv.y += uv.height;
-        uv.height = -uv.height;
+      if (view.flip_y) {
+        glyph.rect.y = edges.top + edges.bottom - glyph.rect.y - glyph.rect.height;
+        glyph.uv.y += glyph.uv.height;
+        glyph.uv.height = -glyph.uv.height;
       }
-
-      gpu::GlyphInstance instance{.rect = rect, .uv = uv, .color = color, .opacity = draw.opacity};
-
-      apply_clip(instance, draw.clip);
-      scene_->glyphs.push_back(instance);
-      extend_run(gpu::DrawKind::kGlyphs);
     }
   }
 
@@ -1078,17 +1134,18 @@ class Painter {
     };
   }
 
-  void extend_run(gpu::DrawKind kind) {
+  /** Takes note of the last `count` instances of a kind. */
+  void extend_run(gpu::DrawKind kind, std::uint32_t count = 1) {
     const auto position = static_cast<std::uint32_t>(
-        (kind == gpu::DrawKind::kRects ? scene_->rects.size() : scene_->glyphs.size()) - 1);
+        (kind == gpu::DrawKind::kRects ? scene_->rects.size() : scene_->glyphs.size()) - count);
 
     if (!scene_->runs.empty() && scene_->runs.back().kind == kind) {
-      ++scene_->runs.back().count;
+      scene_->runs.back().count += count;
 
       return;
     }
 
-    scene_->runs.push_back({.kind = kind, .first = position, .count = 1});
+    scene_->runs.push_back({.kind = kind, .first = position, .count = count});
   }
 
   const Tree* tree_;
@@ -1097,6 +1154,8 @@ class Painter {
   float scale_;
   PixelSize viewport_;
   bool cull_;
+  /** One texel of the glyph atlas, in texture coordinates. */
+  float texel_;
   gpu::Scene* scene_;
   std::vector<NodeSpan>* spans_;
   std::vector<std::uint32_t>* bound_;

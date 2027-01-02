@@ -26,9 +26,16 @@ bool has_script(hb_script_t script) {
   return script != HB_SCRIPT_COMMON && script != HB_SCRIPT_INHERITED;
 }
 
+/** ASCII needs no table: its letters are Latin and the rest has no script. */
+hb_script_t script_of(char32_t point) {
+  if (point >= 0x80) return hb_unicode_script(hb_unicode_funcs_get_default(), point);
+  const char32_t letter = point | 0x20U;
+
+  return letter >= U'a' && letter <= U'z' ? HB_SCRIPT_LATIN : HB_SCRIPT_COMMON;
+}
+
 Cluster cluster_at(std::string_view text, const std::vector<std::uint8_t>& flags,
                    std::uint32_t start) {
-  hb_unicode_funcs_t* const unicode = hb_unicode_funcs_get_default();
   Cluster made{.start = start, .end = start};
 
   made.emoji = is_emoji_presentation(decode(text, start).value);
@@ -36,7 +43,7 @@ Cluster cluster_at(std::string_view text, const std::vector<std::uint8_t>& flags
   while (made.end < text.size() &&
          (made.end == start || (nth(flags, made.end) & kClusterStart) == 0)) {
     const CodePoint point = decode(text, made.end);
-    const hb_script_t script = hb_unicode_script(unicode, point.value);
+    const hb_script_t script = script_of(point.value);
 
     if (!has_script(made.script) && has_script(script)) made.script = script;
     made.emoji = made.emoji || point.value == kEmojiPresentation;
@@ -98,11 +105,9 @@ std::uint32_t face_for(const FaceChain& chain, std::string_view text, const Clus
 /** What characters with no script of their own take at the start: that of the first one with one.
  */
 hb_script_t leading_script(std::string_view text) {
-  hb_unicode_funcs_t* const unicode = hb_unicode_funcs_get_default();
-
   for (std::size_t at = 0; at < text.size();) {
     const CodePoint point = decode(text, at);
-    const hb_script_t script = hb_unicode_script(unicode, point.value);
+    const hb_script_t script = script_of(point.value);
 
     if (has_script(script)) return script;
     at += point.length;
@@ -164,13 +169,15 @@ class Chunks {
   std::uint32_t end_;
 };
 
-}  // namespace
+/** Most labels: what the walk over the clusters finds for them, without a look at each. */
+bool is_one_item(std::string_view paragraph, const ShapedParagraph& shaped,
+                 const FaceChain& chain) {
+  return shaped.bidi.flat() && paragraph.size() <= kMaxShapeBytes && is_plain(paragraph) &&
+         covers(*nth(chain.faces, chain.primary), paragraph);
+}
 
-void itemize(std::string_view paragraph, const ShapedParagraph& shaped, const FaceChain& chain,
-             std::vector<Item>& out) {
-  out.clear();
-
-  if (paragraph.empty()) return;
+void walk_clusters(std::string_view paragraph, const ShapedParagraph& shaped,
+                   const FaceChain& chain, std::vector<Item>& out) {
   Chunks chunks(paragraph, shaped.flags, out);
   Item open{.script = leading_script(paragraph)};
 
@@ -200,6 +207,29 @@ void itemize(std::string_view paragraph, const ShapedParagraph& shaped, const Fa
   }
 
   chunks.add(open);
+}
+
+}  // namespace
+
+void itemize(std::string_view paragraph, const ShapedParagraph& shaped, const FaceChain& chain,
+             std::vector<Item>& out) {
+  out.clear();
+
+  if (paragraph.empty()) return;
+
+  if (!is_one_item(paragraph, shaped, chain)) {
+    walk_clusters(paragraph, shaped, chain, out);
+
+    return;
+  }
+
+  out.push_back({
+      .start = 0,
+      .end = static_cast<std::uint32_t>(paragraph.size()),
+      .face = chain.primary,
+      .script = HB_SCRIPT_LATIN,
+      .level = 0,
+  });
 }
 
 }  // namespace scx::text

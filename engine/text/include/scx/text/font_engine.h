@@ -248,13 +248,18 @@ class FontEngine {
    */
   const Layout* cached(const LayoutRef& ref, const TextStyle& style, const LineSpec& spec);
 
+  /** The same for a caller that knows that the style and the lines have not changed either since
+   * the ref was set. It costs one lookup by a number. */
+  const Layout* cached(const LayoutRef& ref);
+
   /** The size of that layout, from the same cache entry. */
   PixelSize measure(std::string_view utf8, const TextStyle& style, const LineSpec& spec);
 
   /**
    * The lines of that layout in numbers. The shapes are kept for painting, but the layout is not:
    * most of the texts a tree measures are never on the screen, and their layouts would take the
-   * room of the shapes.
+   * room of the shapes. Nor is the shape of a text of one line kept for long when it is painted at
+   * another size (`expect_scale`).
    */
   TextMeasure measure_lines(std::string_view utf8, const TextStyle& style, const LineSpec& spec);
 
@@ -267,6 +272,13 @@ class FontEngine {
 
   /** The height of a line with no height of its own: the ascent plus the descent, not rounded. */
   float line_height(float pixel_size, std::uint32_t weight) const;
+
+  /**
+   * Says at which scale the texts that are measured from now on will be painted, for a caller that
+   * lays out before its first `begin_frame`. At any other scale than 1 the shape of a label that
+   * was only measured is not kept for paint. Saying nothing costs memory and changes no result.
+   */
+  void expect_scale(float device_scale);
 
   /**
    * Starts a frame at device scale `scale`. A scale different from the last one empties the atlas

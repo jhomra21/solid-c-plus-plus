@@ -202,6 +202,7 @@ int run_windowed(const Options& options) {
   // the font and the window's size, not the renderer, so it runs while the GPU worker starts. The
   // first frame lays out again only when the size differs, since Layout::compute checks it.
   const platform::WindowMetrics metrics = (*window)->metrics();
+  parts->font.expect_scale(metrics.scale);
   parts->app->document().update_layout(parts->font, metrics.logical_width, metrics.logical_height);
   startup::mark("pre_layout_done");
   auto renderer = gpu_start.finish((*window)->native_handle(), (*window)->metrics().pixels);

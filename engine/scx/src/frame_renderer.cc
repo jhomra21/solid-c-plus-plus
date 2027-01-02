@@ -102,6 +102,7 @@ std::expected<std::optional<gpu::Image>, std::string> FrameRenderer::draw(const 
   startup::mark("frame_begin");
   const auto started = std::chrono::steady_clock::now();
 
+  font_->expect_scale(spec.scale);
   document_->update_layout(*font_, spec.width, spec.height);
   const auto laid_out = std::chrono::steady_clock::now();
 

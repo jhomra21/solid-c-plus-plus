@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -42,6 +43,12 @@ struct ParagraphSpan {
 };
 
 ParagraphSpan paragraph_at(std::string_view text, std::size_t start);
+
+/** ASCII without the controls: each byte is a grapheme cluster of its own (CR LF is one of two),
+ * and none is an emoji, a mark or strong to the right. */
+inline bool is_plain(std::string_view text) {
+  return std::ranges::all_of(text, [](char byte) { return byte >= ' ' && byte <= '~'; });
+}
 
 /** What is at a byte of a paragraph. A byte inside a code point has no flag. */
 using ByteFlags = std::uint8_t;

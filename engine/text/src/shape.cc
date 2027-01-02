@@ -7,6 +7,7 @@
 
 #include "scx/core/nth.h"
 #include "scx/core/planted.h"
+#include "scx/text/limits.h"
 #include "unicode.h"
 
 namespace scx::text {
@@ -19,6 +20,43 @@ constexpr const char* kNoLanguage = "";
 const utf8_t* bytes_of(std::string_view text) {
   // SAFETY: libunibreak takes UTF-8 as unsigned bytes; char may be read through unsigned char.
   return reinterpret_cast<const utf8_t*>(text.data());
+}
+
+/** The reach of a glyph whose ink is in `box` around its pen. */
+InkReach reach_in(const hb_glyph_extents_t& box, const ParagraphGlyph& glyph) {
+  if (box.width == 0 || box.height == 0) return {};
+  const std::int32_t left = glyph.x_offset + box.x_bearing;
+  const std::int32_t top = glyph.y_offset + box.y_bearing;
+
+  return {
+      .left = std::max(0, -left),
+      .right = std::max(0, left + box.width - glyph.advance),
+      .up = std::max(0, top),
+      .down = std::max(0, -(top + box.height)),
+  };
+}
+
+/** Where the ink of a glyph is, with no width when the face does not say. */
+hb_glyph_extents_t ink_of(hb_font_t* font, std::uint32_t glyph) {
+  hb_glyph_extents_t box{};
+
+  return hb_font_get_glyph_extents(font, glyph, &box) != 0 ? box : hb_glyph_extents_t{};
+}
+
+/** The same from the glyphs the face was asked for before: HarfBuzz reads the outline each time. */
+const hb_glyph_extents_t& known_ink_of(Face& face, std::int32_t size_units, std::uint32_t glyph) {
+  if (face.inks.empty()) face.inks.resize(kKnownInks);
+  GlyphInk& known = nth(face.inks, glyph % kKnownInks);
+
+  if (known.glyph != glyph || known.size_units != size_units) {
+    known = {
+        .glyph = glyph,
+        .size_units = size_units,
+        .box = ink_of(face.hb_font.get(), glyph),
+    };
+  }
+
+  return known.box;
 }
 
 /** Marks the clusters that are one hanging space. */
@@ -49,7 +87,8 @@ class Shaper {
       : text_(text), size_units_(style.size_units), chain_(chain), buffer_(buffer) {}
 
   void shape(const Item& item, ShapedParagraph& out) {
-    hb_font_t* const font = font_at(*nth(chain_.faces, item.face), size_units_);
+    Face& face = *nth(chain_.faces, item.face);
+    hb_font_t* const font = font_at(face, size_units_);
     const bool rtl = (item.level & 1U) != 0;
 
     // Clearing also resets direction, script and language, so they are set again every time.
@@ -71,12 +110,12 @@ class Shaper {
         .rtl = rtl,
     };
 
-    take_glyphs(font, run, out.glyphs);
+    take_glyphs(face, run, out.glyphs);
     out.runs.push_back(run);
   }
 
  private:
-  void take_glyphs(hb_font_t* font, ShapedRun& run, std::vector<ParagraphGlyph>& glyphs) {
+  void take_glyphs(Face& face, ShapedRun& run, std::vector<ParagraphGlyph>& glyphs) {
     unsigned int count = 0;
     const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer_, &count);
     const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer_, &count);
@@ -92,7 +131,7 @@ class Shaper {
           .y_offset = positions[index].y_offset,
       };
 
-      widen(run.ink, glyph_reach(font, glyph));
+      widen(run.ink, reach_in(known_ink_of(face, size_units_, glyph.id), glyph));
       glyphs.push_back(glyph);
     }
 
@@ -121,19 +160,7 @@ hb_font_t* font_at(Face& face, std::int32_t size_units) {
 }
 
 InkReach glyph_reach(hb_font_t* font, const ParagraphGlyph& glyph) {
-  hb_glyph_extents_t box{};
-  const bool known = hb_font_get_glyph_extents(font, glyph.id, &box) != 0;
-
-  if (!known || box.width == 0 || box.height == 0) return {};
-  const std::int32_t left = glyph.x_offset + box.x_bearing;
-  const std::int32_t top = glyph.y_offset + box.y_bearing;
-
-  return {
-      .left = std::max(0, -left),
-      .right = std::max(0, left + box.width - glyph.advance),
-      .up = std::max(0, top),
-      .down = std::max(0, -(top + box.height)),
-  };
+  return reach_in(ink_of(font, glyph.id), glyph);
 }
 
 std::size_t ShapedParagraph::bytes() const {
@@ -141,13 +168,18 @@ std::size_t ShapedParagraph::bytes() const {
          flags.capacity() + bidi.bytes();
 }
 
-void find_breaks(std::string_view paragraph, std::vector<char>& scratch,
-                 std::vector<std::uint8_t>& flags) {
+void find_clusters(std::string_view paragraph, std::vector<char>& scratch,
+                   std::vector<std::uint8_t>& flags) {
   const std::size_t size = paragraph.size();
 
-  flags.assign(size, 0);
+  if (is_plain(paragraph)) {
+    flags.assign(size, kClusterStart);
+    find_hanging(paragraph, flags);
 
-  if (size == 0) return;
+    return;
+  }
+
+  flags.assign(size, 0);
   nth(flags, 0) = kClusterStart;
   scratch.resize(size);
   set_graphemebreaks_utf8(bytes_of(paragraph), size, kNoLanguage, scratch.data());
@@ -156,6 +188,15 @@ void find_breaks(std::string_view paragraph, std::vector<char>& scratch,
     if (nth(scratch, at - 1) == GRAPHEMEBREAK_BREAK) nth(flags, at) = kClusterStart;
   }
 
+  find_hanging(paragraph, flags);
+}
+
+void find_line_breaks(std::string_view paragraph, std::vector<char>& scratch,
+                      std::vector<std::uint8_t>& flags) {
+  const std::size_t size = paragraph.size();
+
+  if (size == 0) return;
+  scratch.resize(size);
   set_linebreaks_utf8(bytes_of(paragraph), size, kNoLanguage, scratch.data());
 
   for (std::size_t at = 1; at < size; ++at) {
@@ -164,16 +205,18 @@ void find_breaks(std::string_view paragraph, std::vector<char>& scratch,
 
     if (open && nth(flags, at) != 0) nth(flags, at) |= kBreakBefore;
   }
-
-  find_hanging(paragraph, flags);
 }
 
-ShapedParagraph shape_paragraph(std::string_view paragraph, const TextStyle& style,
-                                const FaceChain& chain, ShapeScratch& scratch) {
-  ShapedParagraph made;
-
+void shape_paragraph(std::string_view paragraph, const TextStyle& style, const FaceChain& chain,
+                     ShapeScratch& scratch, ShapedParagraph& made) {
+  made.glyphs.clear();
+  made.runs.clear();
   made.bidi = Bidi::resolve(paragraph, style.direction, scratch.bidi_text);
-  find_breaks(paragraph, scratch.breaks, made.flags);
+  find_clusters(paragraph, scratch.breaks, made.flags);
+  // A paragraph that is shaped in pieces is cut where a line may start.
+  made.has_line_breaks = paragraph.size() > kMaxShapeBytes;
+
+  if (made.has_line_breaks) find_line_breaks(paragraph, scratch.breaks, made.flags);
   itemize(paragraph, made, chain, scratch.items);
   made.glyphs.reserve(paragraph.size());
   made.runs.reserve(scratch.items.size());
@@ -183,8 +226,6 @@ ShapedParagraph shape_paragraph(std::string_view paragraph, const TextStyle& sty
 
   // The reserve above is one glyph a byte, which other scripts do not need.
   if (made.glyphs.capacity() > 2 * made.glyphs.size()) made.glyphs.shrink_to_fit();
-
-  return made;
 }
 
 }  // namespace scx::text

@@ -37,6 +37,8 @@ class Bidi {
 
   bool rtl() const { return (base_ & 1U) != 0; }
   std::uint8_t level_at(std::size_t offset) const;
+  /** Every level is 0. */
+  bool flat() const { return paragraph_ == nullptr && base_ == 0; }
 
   /** Appends a line's runs in visual order, with its trailing white space at the base level. */
   void visual_runs(std::uint32_t start, std::uint32_t end, std::vector<DirectionRun>& out) const;

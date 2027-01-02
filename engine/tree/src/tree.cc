@@ -116,7 +116,7 @@ bool Tree::contains(std::uint32_t ancestor, std::uint32_t index) const {
 void Tree::begin_batch() {
   in_batch_ = true;
   ++epoch_;
-  saved_.clear();
+  clear_saved();
   start_ = {
       .live_count = live_count_,
       .frame_seq = frame_seq_,
@@ -128,13 +128,37 @@ void Tree::begin_batch() {
 
 void Tree::commit_batch() {
   in_batch_ = false;
+  clear_saved();
+}
+
+void Tree::clear_saved() {
+  if (saved_.empty()) return;
+  std::size_t used = 0;
+
+  for (Saved& saved : saved_) {
+    if (saved.node == nullptr) continue;
+    *saved.node = std::nullopt;
+    spare_.push_back(std::move(saved.node));
+    ++used;
+  }
+
   saved_.clear();
+  spare_.resize(std::max(used, spare_.size() / 2));
 }
 
 void Tree::rollback_batch() {
-  for (Saved& saved : saved_) {
-    nth(slots_, saved.index).node = std::move(saved.node);
-    nth(slots_, saved.index).generation = saved.generation;
+  for (const Saved& saved : saved_) {
+    Slot& slot = nth(slots_, saved.index);
+
+    slot.generation = saved.generation;
+    slot.node = nullptr;
+
+    if (saved.node == nullptr) continue;
+
+    // PERF: one allocation for each node that a refused batch had touched.
+    if (std::optional<Node>& copy = *saved.node; copy.has_value()) {
+      slot.node = std::make_unique<Node>(*std::move(copy));
+    }
   }
 
   // A restored node may be clear or not while a changed ancestor between it and the root was
@@ -168,11 +192,18 @@ void Tree::save(std::uint32_t index) {
 
   if (!in_batch_ || slot.saved_epoch == epoch_) return;
   slot.saved_epoch = epoch_;
-  saved_.push_back(Saved{
-      .index = index,
-      .node = slot.node ? std::make_unique<Node>(*slot.node) : nullptr,
-      .generation = slot.generation,
-  });
+  Saved& saved = saved_.emplace_back(index, nullptr, slot.generation);
+
+  if (slot.node == nullptr) return;
+
+  if (spare_.empty()) {
+    saved.node = std::make_unique<std::optional<Node>>();
+  } else {
+    saved.node = std::move(spare_.back());
+    spare_.pop_back();
+  }
+
+  saved.node->emplace(*slot.node);
 }
 
 Node& Tree::edit(std::uint32_t index) {
@@ -215,6 +246,11 @@ constexpr std::array kTransformProps{
     PropId::kTranslateX, PropId::kTranslateY, PropId::kScale,   PropId::kScaleX,
     PropId::kScaleY,     PropId::kOriginX,    PropId::kOriginY,
 };
+
+/** Nothing that was found for the text holds, nor does the layout it had. */
+void forget_text(const Node& node) {
+  if (node.text_place != nullptr) node.text_place->found = {};
+}
 
 bool is_transform_prop(PropId prop) {
   return std::ranges::find(kTransformProps, prop) != kTransformProps.end();
@@ -298,10 +334,10 @@ void Tree::mark_dirty(std::uint32_t index) {
   invalidate_bounds(index);
 
   layout_pending_ = true;
-  target.text_ref = {};
+  forget_text(target);
 
-  // A text node's change is a change of the line of the text element that holds it.
-  if (target.is_text_node && target.parent != 0) edit(target.parent).text_ref = {};
+  // A text node's change is a change of the lines of the text element that holds it.
+  if (target.is_text_node && target.parent != 0) forget_text(edit(target.parent));
 
   if (target.layout_dirty) return;
   target.layout_dirty = true;
@@ -412,12 +448,19 @@ void Tree::clear_group(std::uint32_t index, const PropInfo& info) {
   }
 }
 
+void Tree::forget_found(std::uint32_t index, PropId prop) {
+  if (prop == PropId::kTextAlign || prop == PropId::kTextOverflow) {
+    forget_text(*nth(slots_, index).node);
+  }
+}
+
 void Tree::set_bits(std::uint32_t index, PropId prop, std::uint32_t bits) {
   const PropInfo& info = prop_info(prop);
 
   edit(index).props.set_bits(prop, bits);
   clear_group(index, info);
   mark_paint(index, mark_of(prop));
+  forget_found(index, prop);
 
   if (info.layout) mark_dirty(index);
 
@@ -443,6 +486,7 @@ void Tree::set_str(std::uint32_t index, PropId prop, std::string value) {
 void Tree::unset(std::uint32_t index, PropId prop) {
   edit(index).props.unset(prop);
   mark_paint(index, mark_of(prop));
+  forget_found(index, prop);
 
   if (prop_info(prop).layout) mark_dirty(index);
 
@@ -492,7 +536,13 @@ void Tree::set_rect(std::uint32_t index, const Rect& rect) {
 }
 
 void Tree::set_text_lines(std::uint32_t index, const TextLines& lines) {
-  nth(slots_, index).node->lines = lines;
+  Node& target = *nth(slots_, index).node;
+
+  // PERF: one allocation for a text element, in its first layout.
+  if (target.text_place == nullptr) target.text_place = std::make_shared<TextPlace>();
+  target.text_place->lines = lines;
+  // The layout stays named: most texts have the same one in a box of another width.
+  target.text_place->found = {.ref = target.text_place->found.ref};
   invalidate_bounds(index);
 }
 

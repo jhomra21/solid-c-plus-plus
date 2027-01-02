@@ -184,6 +184,10 @@ class Layout {
    */
   std::span<const PlacedGlyph> glyphs(const Line& line) const;
 
+  /** The same for the line of a layout that has one, if they are there. Else, and when it has none,
+   * nothing: ask `glyphs`. It saves a look at `lines`. */
+  std::span<const PlacedGlyph> ready_glyphs() const;
+
   /**
    * Every place on one of this layout's lines that a caret can be, from left to right: the edges of
    * the grapheme clusters. One edge between two clusters is one stop, downstream. Where the

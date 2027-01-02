@@ -59,6 +59,17 @@
  * 31. WebAssembly wraps in other places than native. [wrap-matches-wasm]
  * 32. A text partly off the screen, or in a subtree moved by a live slot, is culled by the width of one line, or is shaped although no
  *     part of it can be seen. [culling-knows-lines]
+ *
+ * From the review of the first stage, and from making a text cost no more than it did before it wrapped:
+ *
+ * 33. Lines are broken at scale 1 and painted at the size of the screen, and a painted line is wider than its box by more than the
+ *     rounding of its advances can make it. [lines-stay-in-width]
+ * 34. Paint keeps what it found for a text (where its lines start, how far they reach, which layout is its own) after a prop, the box,
+ *     the padding or the scale that it depends on changed. [found-again-after-change]
+ * 35. A text that is found without a look at its style is not noted as used, and is dropped for others while it is on the screen.
+ *     [seen-texts-stay]
+ * 36. The shape of a text that was only measured is dropped although it is asked for again: a resize shapes its texts in each frame, or
+ *     the shape is read after it is gone. At a scale other than 1, where it is dropped. [measured-shapes-go]
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
@@ -122,6 +133,32 @@ async function tightWidths(content: string, scale: number): Promise<number[]> {
  */
 const askedTwice = (flexDirection: "row" | "column", textWrap: "wrap" | "none" = "wrap"): NodeSpec =>
   page(column("c", 0, 0, 300, view("r", { flexDirection, alignItems: "flex_start" }, text("t", "mm mmmm mmm mmmmm", { style: { minWidth: 60 }, props: { textWrap } }))));
+
+/**
+ * The most pixels a line can take that was broken at one size to fit a room and is painted at another (engine/text/README.md, "Lines at
+ * another size"). HarfBuzz rounds the advance of each glyph and its kerning apart, each by half a unit at most and at both sizes.
+ */
+function mostPixels({ advances, room, measured, painted }: { readonly advances: number; readonly room: number; readonly measured: number; readonly painted: number }): number {
+  const ratio = painted / measured;
+  const rounded = 2 * advances * 0.5;
+
+  return ((room * ratio) + (rounded * (1 + ratio))) / 64;
+}
+
+/** The least width with the lines that a text has at `most`, so that the longest of them fits with nothing to spare. */
+async function fittedWidth(content: string, size: number, most: number): Promise<number> {
+  const at = (room: number) => layoutOf(content, { size_units: size, line_height: LINE_HEIGHT, detail: "lines", break_size: size, break_width: room });
+  const starts = ({ lines }: Layout): string => lines.map((line) => line.start).join();
+  const [loose] = await layouts([at(most * 64)]);
+
+  if (loose === undefined) throw new Error("no layout");
+  const widest = Math.max(...loose.lines.map((line) => line.width));
+  const rooms = Array.from({ length: 4 * 64 }, (_, step) => ((widest - 2) * 64) + step);
+  const found = (await layouts(rooms.map(at))).findIndex((layout) => starts(layout) === starts(loose));
+
+  // The room is one unit more than the width (engine/tree/src/text_spec.h).
+  return ((rooms[found] ?? Number.NaN) - 1) / 64;
+}
 
 const contentOf = (element: Dump): string => (element.children ?? []).map((child) => child.text ?? "").join("");
 
@@ -392,6 +429,49 @@ describe("measure and paint", () => {
     }
   }, TIMEOUT_MS);
 
+  test("[lines-stay-in-width] no painted line is wider than its box by more than the rounding of its advances", async () => {
+    // Long lines of narrow letters: many advances, and each is rounded.
+    const contents = [Array.from({ length: 3 }, () => `${FOX} ${WORDS}`).join(" "), Array.from({ length: 60 }, () => "illi lil").join(" "), Array.from({ length: 30 }, () => "AVAVA To We").join(" ")];
+    const units = 64;
+    const over: number[] = [];
+    let lines = 0;
+
+    for (const scale of [1, 1.25, 1.5, 1.75, 2]) {
+      for (const fontSize of [9, 13, 16, 21.3]) {
+        const [measured, painted] = [Math.round(fontSize * units), Math.round(fontSize * scale * units)];
+        const fitted = await Promise.all(contents.map((content) => fittedWidth(content, measured, 700)));
+        const root = page(...contents.map((content, at) => column(`c${at}`, 0, 0, fitted[at] ?? 0, text(`t${at}`, content, { style: { fontSize } }))));
+
+        await withTree(root, [], async (tree) => {
+          const found = await tree.painted({ cull: false });
+
+          for (const [at, content] of contents.entries()) {
+            const width = fitted[at] ?? 0;
+            const room = (width * units) + 1;
+            const layout = await direct(content, { size_units: painted, line_height: LINE_HEIGHT * scale, break_size: measured, break_width: room });
+            const name = `${content.slice(0, 8)} of ${fontSize} at ${scale}`;
+
+            // What the engine painted is this layout, so the widths of its lines are those on the screen.
+            expect(found.get(`t${at}`), name).toEqual(placed(layout, 0, 0));
+            expect(layout.lineCount, name).toBeGreaterThan(1);
+
+            for (const line of layout.lines) {
+              const most = mostPixels({ advances: line.end - line.start, room, measured, painted });
+
+              lines += 1;
+              over.push(line.width - (width * scale));
+              expect(line.width, `${name}, line from ${line.start}`).toBeLessThanOrEqual(Math.ceil(most));
+            }
+          }
+        }, { scale });
+      }
+    }
+
+    expect(lines).toBeGreaterThan(200);
+    // The sizes round apart, so a line past its box is among them: a bound that nothing comes near would show nothing.
+    expect(Math.max(...over)).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
   test("[transform-keeps-lines] a scale, a mirror and a squash change no line, and cull nothing that can be seen", async () => {
     const box = (key: string, left: number, top: number, style: NonNullable<NodeSpec["style"]>, textAlign: "start" | "end" = "start") =>
       view(`${key}-c`, { positionType: "absolute", left, top, width: 100, ...style }, text(key, FOX, { props: { textAlign } }));
@@ -562,6 +642,47 @@ describe("changes", () => {
   }, TIMEOUT_MS);
 });
 
+describe("what paint keeps", () => {
+  test("[found-again-after-change] a text that changes in any way that its paint depends on is painted as a new one", async () => {
+    const style = (values: NonNullable<Step[string]>["style"]): Step => ({ t: { style: values ?? {} } });
+    const props = (values: NonNullable<Step[string]>["props"]): Step => ({ t: { props: values ?? {} } });
+    const root = page(column("c", 20, 10, 130, text("t", FOX, { props: { maxLines: 3 } })), column("d", 180, 10, 120, text("u", "one line", { style: { widthPercent: 100 } })));
+
+    const steps: Step[] = [
+      props({ textAlign: "end" }), props({ textAlign: null }), props({ textAlign: "center" }), props({ textOverflow: "ellipsis" }), props({ textOverflow: null }), style({ lineHeight: 31 }), style({ lineHeight: null }), style({ fontWeight: 600 }),
+      style({ fontSize: 12 }), style({ paddingLeft: 9, paddingTop: 6 }), style({ paddingLeft: null, paddingTop: null }), props({ maxLines: 2 }), props({ textWrap: "none" }), props({ textWrap: "wrap", maxLines: null }),
+      { c: { style: { scaleX: 1.2, scaleY: 1.2 } } }, { c: { style: { scaleX: 0.5, scaleY: 1.2 } } }, { c: { style: { scaleX: null, scaleY: null } } }, { c: { style: { width: 70 } } }, { d: { style: { left: 150.4 } } },
+      { u: { props: { textAlign: "right" } } }, { d: { style: { width: 60 } } }, { u: { text: ["else"] } }, { u: { props: { textAlign: "left" } } },
+    ];
+
+    for (const scale of [1, 1.25]) expect(await editedEqualsFresh(root, steps, { scale }), `at ${scale}`).toBeGreaterThanOrEqual(steps.length - 2);
+  }, 2 * TIMEOUT_MS);
+
+  test("[seen-texts-stay] a text that every frame shows is kept, whatever else comes and goes past the budget", async () => {
+    const lines = 3000;
+    const count = 90;
+    const still = Array.from({ length: 30 }, (_, index) => text(`s${index}`, `still ${index}`, { style: { positionType: "absolute", left: 0, top: index * 6 } }));
+    // Each has lines of its own and a place of its own far to the right, and one is in sight at a time.
+    const long = Array.from({ length: count }, (_, index) => text(`l${index}`, `${"a\nb\n".repeat(lines / 2)}${index}`, { style: { positionType: "absolute", left: 100 + (index * 1000), top: 0 } }));
+    const steps: Step[] = Array.from({ length: count - 1 }, (_, index) => ({ moved: { style: { translateX: -(index + 1) * 1000 } } }));
+
+    await withTree(page(...still, view("moved", { positionType: "absolute", left: 0, top: 0 }, ...long)), steps, async (tree) => {
+      await tree.snap();
+
+      for (const _step of steps) {
+        const before = await tree.work();
+
+        await tree.next();
+        await tree.snap();
+        // The one that came into sight is read, and none of those that stay.
+        expect((await tree.work()).read - before.read).toBe(1);
+      }
+
+      expect((await tree.work()).evictions).toBeGreaterThan(count);
+    });
+  }, TIMEOUT_MS);
+});
+
 describe("culling and damage", () => {
   const long = Array.from({ length: 600 }, (_, index) => `line ${index} of a long text`).join("\n");
 
@@ -705,6 +826,37 @@ describe("cost", () => {
       // Without an eviction the budget was never reached.
       expect(after.evictions).toBeGreaterThan(0);
     });
+  }, TIMEOUT_MS);
+
+  test("[measured-shapes-go] at a scale a label is shaped again when it first wraps, and in no frame after that", async () => {
+    const count = 200;
+    const list = Array.from({ length: 30 }, (_, index) => 110 - index);
+    const labels = Array.from({ length: count }, (_, index) => text(`t${index}`, `label ${index} of several words`, { style: { positionType: "absolute", left: 0, top: index % 20, widthPercent: 100 } }));
+    const root = page(view("box", { positionType: "absolute", left: 0, top: 0, width: 300 }, ...labels));
+
+    await withTree(root, widths("box", ...list), async (tree) => {
+      await tree.snap();
+      const first = await tree.work();
+
+      // At the size of layout and at that of the screen.
+      expect(first.misses).toBe(2 * count);
+      await tree.next();
+      await tree.snap();
+      const wrapped = await tree.work();
+
+      // Both again at most, as neither was of use any more.
+      expect(wrapped.misses - first.misses).toBeLessThanOrEqual(2 * count);
+
+      for (const _width of list.slice(1)) {
+        await tree.next();
+        await tree.snap();
+      }
+
+      expect((await tree.work()).misses).toBe(wrapped.misses);
+      expect((await tree.snap({ cold: true })).sha256).toBe((await tree.snap()).sha256);
+    }, { scale: 1.25 });
+
+    expect(await editedEqualsFresh(root, widths("box", 110, 300, 90), { scale: 1.25 })).toBe(3);
   }, TIMEOUT_MS);
 
   test("[layout-pointer-life] layouts are asked for again after measures, new widths and a change of atlas in between", async () => {

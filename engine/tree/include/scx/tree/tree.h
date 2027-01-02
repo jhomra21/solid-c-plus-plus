@@ -4,6 +4,7 @@
 #include <bitset>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -143,6 +144,37 @@ struct TextLines {
   bool has_rtl = false;
 };
 
+/**
+ * What paint found out about a text element at one scale, so that a text which did not change needs
+ * one look. All of it follows from the element's props, its `TextLines` and the scale.
+ */
+struct TextFound {
+  /** The scale it is for, of the letters and of the width of the box. 0: nothing is known. */
+  float unit = 0;
+  float across = 0;
+  /** What the ink can cover, in device pixels from the corner of the box inside the padding. */
+  float left = 0;
+  float top = 0;
+  float right = 0;
+  float bottom = 0;
+  /** From the top of a line to the first baseline: half of the line's extra height, and the
+   * ascent. */
+  float half_leading = 0;
+  float ascent = 0;
+  /** `Line::x` of the first line. */
+  float line_x = 0;
+  /** `ref` names the layout for this scale, not one from before the last change. */
+  bool laid_out = false;
+  text::LayoutRef ref;
+};
+
+/** What only a text element has, kept apart so the other nodes do not pay for it. */
+struct TextPlace {
+  // Paint reads this and the start of `lines` for each text it draws.
+  TextFound found;
+  TextLines lines;
+};
+
 /** One element, or a text node (made by CREATE_TEXT, only ever a child of a text element).  Links
  * are slot indices, never ids, so they never go stale. */
 struct Node {
@@ -161,13 +193,14 @@ struct Node {
   /** The Yoga node needs to be rebuilt from this node's data. */
   bool layout_dirty = false;
   /**
-   * Where the text engine keeps this text element's layout as painted last. A cache the engine
-   * owns, so paint fills it through a const tree. The tree resets it whenever the element's text
-   * changes; any other change makes the layout asked for another than the one it names.
+   * Of a text element that was laid out, else null. Layout sets `lines`. `found` is a cache that
+   * paint fills through a const tree, and the tree resets it with everything it follows from.
+   *
+   * PERF: shared, because a batch copies each node it touches and a copy of this would be an
+   * allocation for each. A batch only resets `found`, so a node that is rolled back loses no more
+   * than that.
    */
-  mutable text::LayoutRef text_ref;
-  /** Of a text element. Set by layout only. */
-  TextLines lines;
+  std::shared_ptr<TextPlace> text_place;
   /**
    * Whether any translate, scale or origin prop is set or bound to a live slot, and whether clip
    * is on. The tree keeps both current whenever those props or bindings change, so paint and
@@ -288,7 +321,8 @@ class Tree {
   /** What a slot held before the open batch first touched it. */
   struct Saved {
     std::uint32_t index = 0;
-    std::unique_ptr<Node> node;
+    /** Null when the slot was empty. */
+    std::unique_ptr<std::optional<Node>> node;
     std::uint8_t generation = 0;
   };
 
@@ -302,6 +336,7 @@ class Tree {
 
   Node& edit(std::uint32_t index);
   void save(std::uint32_t index);
+  void clear_saved();
   void ensure_slot(std::uint32_t index);
   void mark_dirty(std::uint32_t index);
   /** Clears the cached bounds of a node and of its ancestors, stopping at one already clear. */
@@ -313,9 +348,18 @@ class Tree {
   void mark_paint(std::uint32_t index, PaintMark mark);
   /** A text node draws nothing itself: a change to it is a change to its text element's glyphs. */
   void mark_text_parent(std::uint32_t index);
+  /** A paint prop changed what paint found for a text. */
+  void forget_found(std::uint32_t index, PropId prop);
 
   std::vector<Slot> slots_;
   std::vector<Saved> saved_;
+  /**
+   * Empty: the memory of the copies of the last batches, for those of the next. The next batch
+   * mostly touches as many nodes, and a heap that is given thousands of copies back after every
+   * batch gives their pages back to the system and has to fetch them again. When batches get
+   * smaller, half goes with each.
+   */
+  std::vector<std::unique_ptr<std::optional<Node>>> spare_;
   std::uint32_t epoch_ = 0;
   BatchStart start_;
   bool in_batch_ = false;

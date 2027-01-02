@@ -42,7 +42,7 @@ const SERVICE_TARGETS = ["scx-app", "scx-services-lab", "scx-hello-solid"] as co
 const SERVICE_TESTS = ["tools/e2e/services.test.ts"] as const;
 
 /** Cases of text in a tree that need scx-app, which only this run builds: a layout read after the frame it was good for, with evictions. */
-const TREE_TEXT_CASES = ["tools/e2e/text-wrap.test.ts", "--test-name-pattern", "layout-pointer-life|resize-shapes-nothing"] as const;
+const TREE_TEXT_CASES = ["tools/e2e/text-wrap.test.ts", "--test-name-pattern", "layout-pointer-life|resize-shapes-nothing|measured-shapes-go"] as const;
 
 /** A case that runs only these executables, in a file whose other cases need the JS ones: a layout evicted while in use is a read of freed memory. */
 const CASE = ["tools/e2e/text-cache.test.ts", "--test-name-pattern", "cache-keeps-used"] as const;

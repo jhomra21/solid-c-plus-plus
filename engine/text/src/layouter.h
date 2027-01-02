@@ -64,7 +64,14 @@ class Layouter {
   /** The layout of a ref whose text has not changed, or null. */
   const Layout* cached(const LayoutRef& ref, const TextStyle& style, const LineSpec& spec);
 
+  /** The same when nothing else has changed either. */
+  const Layout* cached(const LayoutRef& ref);
+
+  /** Whether texts are painted at the size they are measured at. */
+  void paints_as_measured(bool same) { paints_as_measured_ = same; }
+
   std::span<const PlacedGlyph> glyphs(LayoutEntry& entry, const Line& line);
+  std::span<const PlacedGlyph> ready_glyphs(const LayoutEntry& entry) const;
 
   // What `Layout` has under the same names (caret.cc). Nothing of it is kept: each call walks the
   // clusters of the lines it is about.
@@ -98,6 +105,15 @@ class Layouter {
                                  LayoutPart& part);
   const ParagraphLines& break_lines(const StyledText& key, const ParagraphSpec& spec,
                                     std::size_t hash, LayoutPart& part);
+  /** Lets the shape of a label go that is painted at another size than it is measured at. Returns
+   * false for any other text. */
+  bool spare_shape(const LayoutEntry& entry);
+  /** Its quads are in the atlas as it is now. */
+  bool is_fresh(const PaintedLine& line) const;
+  /** A text of one line has its quads, and its shape is the first to go. */
+  void leave_shape(const LayoutEntry& entry, const Line& line);
+  /** Before a paragraph is broken or cut for a room, if the spec has one. */
+  void note_room(ShapeEntry& entry, std::string_view text, const ParagraphSpec& spec);
   /** A shape with the ellipsis of its size, when the lines may need one. */
   SizedParagraph sized(const ShapeEntry& shape, const TextStyle& style,
                        const ParagraphSpec& spec) const;
@@ -124,6 +140,7 @@ class Layouter {
   std::vector<DirectionRun> direction_scratch_;
   ParagraphLines lines_scratch_;
   LayoutEntry measured_scratch_;
+  bool paints_as_measured_ = true;
   std::vector<PixelRect> ink_scratch_;
   std::vector<LineCell> cell_scratch_;
   std::vector<CaretStop> stop_scratch_;

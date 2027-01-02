@@ -336,6 +336,7 @@ class Breaker {
     return spec_.width_units == kNoLimit ? kNoLimit
                                          : spec_.width_units - measured_->ellipsis.width();
   }
+
   void finish_plain(const Stop& from, const Stop& end, bool leaves_out) {
     const bool rtl = shaped_->bidi.rtl();
     // White space at the end of a line that does not wrap is part of it, as in shape().

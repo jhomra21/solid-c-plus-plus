@@ -23,7 +23,8 @@ std::string inside(const Operation& operation) {
   const text::Bidi bidi = text::Bidi::resolve(paragraph, operation.style.direction, bidi_scratch);
 
   bidi.visual_runs(0, static_cast<std::uint32_t>(paragraph.size()), runs);
-  text::find_breaks(paragraph, break_scratch, flags);
+  text::find_clusters(paragraph, break_scratch, flags);
+  text::find_line_breaks(paragraph, break_scratch, flags);
   std::vector<std::uint32_t> starts;
 
   for (std::size_t at = 0; at < paragraph.size(); at += text::decode(paragraph, at).length) {

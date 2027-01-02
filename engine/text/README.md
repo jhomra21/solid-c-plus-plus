@@ -19,15 +19,28 @@ Shapes lines and paragraphs of text and rasterizes their glyphs. FreeType and Ha
 
 - `FontEngine::layout(utf8, TextStyle, LineSpec, LayoutRef* ref)`: returns a `Layout`, never null and good until the next `begin_frame` or `reset_text`. Sizes are whole pixels and advances are 26.6 integers, so every machine gives the same numbers.
 - `FontEngine::measure(utf8, TextStyle, LineSpec)`: the size of that layout, from the same cache entry.
-- `FontEngine::cached(ref, TextStyle, LineSpec)`: the layout a ref names, if it is still there and for this style and these lines. The text is not read. The owner of the ref sets it to `{}` when the text changes.
-- `FontEngine::measure_lines(utf8, TextStyle, LineSpec)`: the number of lines, the widest one in 1/64 px, how far ink goes past a line, and whether a line goes from right to left. The tree measures with it. The shapes are kept and the layout is not, since most texts a tree measures are never on the screen.
-- `LineSpec::break_size_units` and `break_width_units`: break the lines as at another size. The tree measures at scale 1 and paints at the scale of the screen with the same breaks (engine/tree/README.md).
+- `FontEngine::cached(ref, TextStyle, LineSpec)`: the layout a ref names, if it is still there and for this style and these lines. The text is not read. The owner of the ref sets it to `{}` when the text changes. Without the style and the lines, for an owner that knows they have not changed either, it is one lookup by a number.
+- `FontEngine::measure_lines(utf8, TextStyle, LineSpec)`: the number of lines, the widest one in 1/64 px, how far ink goes past a line, and whether a line goes from right to left. The tree measures with it. The shapes are kept and the layout is not, since most texts a tree measures are never on the screen. `expect_scale` says at which scale the texts will be painted; see "Cache".
+- `LineSpec::break_size_units` and `break_width_units`: break the lines as at another size. The tree measures at scale 1 and paints at the scale of the screen with the same breaks (engine/tree/README.md). See "Lines at another size" for how wide such a line can be.
 - `Layout::glyphs(line)`: a line's quads, as `PlacedGlyph`. `quad(texel)` gives the `GlyphQuad`. Glyphs are rasterized here and not before.
 - `Layout::stops`, `hit`, `caret_rect`, `selection_rects`, `line_of`: carets and selections in pixels (`caret.cc`), made when asked and not kept.
 - `scx/text/segment.h`: grapheme and word boundaries, and UTF-16 offsets.
 - The faces of the engine are one chain. The face nearest to the weight comes first and sets the height of every line; a cluster that it does not cover goes whole to the first face that covers it, and emoji go to a color face first.
 
 The steps and their files: levels (`bidi.cc`), runs of one face, script and level (`itemize.cc`), HarfBuzz (`shape.cc`), line breaks and visual order (`line_break.cc`), places, sizes and quads (`paragraph.cc`).
+
+### Lines at another size
+
+A line that is broken at one size and painted at another can be a little wider than its room, because advances are rounded at each size. It is never wider than this, in 1/64 px:
+
+`room × r + n × (1 + r)`
+
+`r` is the painted size over the size it was broken at, `room` is `break_width_units` and `n` is the number of glyphs on the line.
+
+- HarfBuzz rounds the advance of a glyph and its kerning to whole units, each by half a unit at most, so a glyph is off by one unit at most at each size. The line that fitted can have been up to `n` units longer than it was counted, which the size makes `n × r`. Painting adds up to `n` more.
+- A line of one cluster that is wider than its room has no such bound: it is never broken.
+- `r` is the scale of the screen but for the rounding of both sizes to 1/64 px, and the tree gives one unit of room more than its box has. For 16 px text at scale 1.25 and 100 glyphs on a line the bound is 3.5 px. That is the worst case: most roundings cancel.
+- `[lines-stay-in-width]` in `tools/e2e/text-wrap.test.ts` holds painted lines to it at the scales 1 to 2.
 
 ### Carets
 
@@ -59,6 +72,9 @@ What a caret move costs in a text of N bytes, counted in the code and not timed:
 | layouts | the whole text, its style and `LineSpec` | lines and runs in place, the size and the ink. Measuring needs nothing else |
 | quads | the layout | glyph quads in whole pixels (`PlacedGlyph`, 16 bytes), made again when the atlas was emptied. A layout of one line holds its quads itself and has no entry here |
 
+- **Spare shapes.** At a scale other than 1 the tree measures a label at one size and paints it at another, and needs neither shape again: a label of one line that fits has the same line at every width, and its quads are kept. Such a shape is a spare one, and only the last 64 are kept, however much room the budget has. They are for the next question about the same text: a parent asks a child for its natural width first and then for its lines in the room it has. A shape that lines were broken or cut with for a room is never a spare one, because the next width asks for it. So a label that no longer fits is shaped once more, when it first wraps, and not again. At scale 1 measuring and painting share a shape, and there are no spare ones. Spare shapes that go are not counted as evictions.
+- **Line breaks are found late.** A shape knows its clusters from the start, and where a line may start only once a line is broken to fit. Most labels never get there.
+- **A use that is only noted.** A layout that is found by its ref alone is marked with the frame and stays where it is in the order of use, which saves the writes to its neighbours for each text in each frame. It is put in front at its next use after 16 frames. When something has to go before that, a layout at the old end that was used in this frame or the one before, and since it was last moved, goes to the front first, each at most once in a frame. So the order of use can be wrong by up to 16 frames, and only among layouts that are not on the screen any more: one seen last in frame 15 can go before one seen last in frame 2. Layouts that moved up together keep the order they had. One that was seen in the frame before and moved up in this one waits for the next frame, so the cache can be over its budget for one frame longer. What this frame uses is never dropped for it, and the same calls always drop the same entries.
 - Entries of one text share its key (`TextIdentity`), so its bytes are stored once. A lookup compares the caller's text and copies nothing; a hit allocates nothing.
 - Over the budget, entries go in this order, each group oldest first:
   1. Lines and layouts that were left behind, a layout with its quads. When a text gets a layout it did not have in use (a new `LineSpec`, or an old one again), its layouts that this frame did not use are left behind. A window resize leaves one for each text and width, and nothing asks for them again. Without this rule they pushed out the shapes, and every frame of a resize shaped every text again.
@@ -66,7 +82,7 @@ What a caret move costs in a text of N bytes, counted in the code and not timed:
   3. Other shapes and quads, because a layout can be measured without them and they can be made again from the key.
   4. Other lines and layouts. A layout of one line loses its quads first and goes after that. A text that is not asked for, because nothing changed or it is off the screen, keeps its layout until here.
 - A left layout that is asked for again is like any other from then on. Two nodes that show one text at two widths keep both layouts, as long as one frame asks for both.
-- Dropping an entry takes the same time however many there are: the left ones are in a list of their own, and a text's versions are in a chain in order of use, so none is searched for. This costs 32 bytes in each lines and layout entry (a flag and three pointers) and one record for each text (40 bytes and its map node); 96 bytes for each entry are counted for the record.
+- Dropping an entry takes the same time however many there are: the left ones are in a list of their own, and a text's versions are in a chain in order of use, so none is searched for. This costs 48 bytes in each lines and layout entry (a flag, three pointers and two frames) and one record for each text (40 bytes and its map node); 96 bytes for each entry are counted for the record.
 - An entry used in this frame stays for the whole frame, even past the budget, and the next `begin_frame` gives the excess back. One exception: shapes and lines (never layouts) are dropped within a frame that is more than `kMaxFrameOverdraftBytes` over. The shape used last stays then too, because the next line painted is most likely from it.
 - A single paragraph whose shape, layout and painted quads do not fit the budget together is shaped again in each frame that paints a line not painted before, such as while scrolling through it. With the default budget, 16 px text and a width of 600 px this started at about 370,000 bytes of Latin and 345,000 bytes of Hebrew (190,000 letters) when a quad took 32 bytes; it takes 16 now, and the limits were not measured again. A text of many paragraphs is shaped whole in each frame of a resize when its shapes do not fit: from about 300,000 bytes in paragraphs of 400 (measured 2027-01-01, 12 frames: 130 ms for 300 KiB and 665 ms for 350 KiB).
 - The lines of `shape` and these lists share the one budget (`set_cache_budget`). Either may use all of it while the other is empty, and each can always have half.

@@ -3,13 +3,19 @@
 #include <bit>
 #include <functional>
 #include <limits>
+#include <utility>
 
+#include "scx/core/nth.h"
 #include "scx/core/planted.h"
 #include "scx/text/limits.h"
 
 namespace scx::text {
 
 namespace {
+
+/** The memory of a shape that is kept for the next one is not counted, so it is a label's at most.
+ */
+constexpr std::size_t kMostEmptied = 4096;
 
 constexpr std::size_t kHashMix = 0x9e3779b97f4a7c15ULL & std::numeric_limits<std::size_t>::max();
 
@@ -92,9 +98,41 @@ ShapeEntry* LayoutCache::find_shape(const StyledText& key, std::size_t hash) {
   ShapeEntry* const found =
       shapes_.find(hash, [&](const ShapeEntry& entry) { return entry.identity->is(key); });
 
-  if (found != nullptr && found->left) shapes_.come_back(*found);
+  if (found == nullptr) return nullptr;
 
-  return used(found);
+  if (found->left) shapes_.come_back(*found);
+
+  return &used(*found);
+}
+
+void LayoutCache::spare_shape(const TextIdentity& text) {
+  ShapeEntry* const made = shapes_.peek(
+      text.hash(), [&](const ShapeEntry& entry) { return entry.identity.get() == &text; });
+
+  if (made == nullptr || made->has_room) return;
+  made->spare = ++last_spare_;
+  std::size_t& place = nth(spares_, last_spare_ % kSpareShapes);
+  const std::size_t before = std::exchange(place, text.hash());
+
+  if (last_spare_ <= kSpareShapes) return;
+
+  ShapeEntry* const old = shapes_.peek(before, [&](const ShapeEntry& entry) {
+    return entry.spare == last_spare_ - kSpareShapes && !entry.has_room;
+  });
+
+  if (old == nullptr) return;
+  entry_bytes_ -= old->bytes;
+
+  if (old->shape.bytes() <= kMostEmptied) emptied_ = std::move(old->shape);
+  shapes_.drop(*old);
+}
+
+ShapeEntry& LayoutCache::add_shape(std::size_t hash) {
+  ShapeEntry& made = used(shapes_.add(hash));
+
+  made.shape = std::exchange(emptied_, {});
+
+  return made;
 }
 
 void LayoutCache::leave_shape(const TextIdentity& text) {
@@ -150,6 +188,16 @@ LayoutEntry* LayoutCache::find_named(const LayoutRef& ref, const TextStyle& styl
     return entry.id == ref.id && entry.spec == spec &&
            entry.identity->is_styled(style, fonts_epoch);
   }));
+}
+
+LayoutEntry* LayoutCache::find_named(const LayoutRef& ref) {
+  if (ref.id == 0) return nullptr;
+  const auto named = [&](const LayoutEntry& entry) { return entry.id == ref.id; };
+  LayoutEntry* const found = layouts_.peek(ref.hash, named);
+
+  if (found == nullptr || VersionedList<LayoutEntry>::note(*found, frame_)) return found;
+
+  return used(layouts_, layouts_.find(ref.hash, named));
 }
 
 PaintEntry* LayoutCache::find_paint(std::uint64_t layout_id) {
@@ -250,22 +298,33 @@ void LayoutCache::drop(PaintEntry& entry) {
   paints_.drop(entry);
 }
 
+// An entry that this frame used is the last of its list only when every other one was used too, or
+// was moved up in this frame. Those wait for the next frame.
+
+template <typename Entry>
+Entry* LayoutCache::oldest_of(EntryList<Entry>& list, bool even_if_used) {
+  Entry* const last = list.oldest();
+  const bool may = last != nullptr && (last->frame != frame_ || (even_if_used && list.size() > 1));
+
+  return may ? last : nullptr;
+}
+
+template <typename Entry>
+Entry* LayoutCache::oldest_of(VersionedList<Entry>& list, bool even_if_used) {
+  Entry* const last = list.oldest(frame_, [&](Entry& entry) { entry.used = ++clock_; });
+  const bool may = last != nullptr && (last->frame != frame_ || (even_if_used && list.size() > 1));
+
+  return may ? last : nullptr;
+}
+
 template <typename A, typename B>
 bool LayoutCache::drop_older(A& a, B& b, bool even_if_used) {
-  auto* const from_a = a.oldest();
-  auto* const from_b = b.oldest();
+  auto* const from_a = oldest_of(a, even_if_used);
+  auto* const from_b = oldest_of(b, even_if_used);
 
-  // The oldest entry of a list was used in this frame only when all of them were.
-  const auto may_go = [&](const CacheEntry* entry, std::size_t count) {
-    return entry != nullptr && (entry->frame != frame_ || (even_if_used && count > 1));
-  };
+  if (from_a == nullptr && from_b == nullptr) return false;
 
-  const bool a_may = may_go(from_a, a.size());
-  const bool b_may = may_go(from_b, b.size());
-
-  if (!a_may && !b_may) return false;
-
-  if (a_may && (!b_may || from_a->used < from_b->used)) {
+  if (from_a != nullptr && (from_b == nullptr || from_a->used < from_b->used)) {
     shrink(*from_a);
   } else {
     shrink(*from_b);

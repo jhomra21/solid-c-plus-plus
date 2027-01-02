@@ -239,6 +239,10 @@ std::span<const PlacedGlyph> Layout::glyphs(const Line& line) const {
   return entry_->owner->glyphs(*entry_, line);
 }
 
+std::span<const PlacedGlyph> Layout::ready_glyphs() const {
+  return entry_->owner->ready_glyphs(*entry_);
+}
+
 bool Layout::truncated() const { return entry_->truncated; }
 
 std::span<const CaretStop> Layout::stops(const Line& line) const {
@@ -295,6 +299,15 @@ const Layout* Layouter::cached(const LayoutRef& ref, const TextStyle& style, con
   const LayoutEntry* found =
       cache_.find_named(ref, normalized(style, source_->chain_for(style.weight)),
                         source_->fonts_epoch(), normalized(spec));
+
+  if (found == nullptr) return nullptr;
+  ++hits_;
+
+  return &found->view;
+}
+
+const Layout* Layouter::cached(const LayoutRef& ref) {
+  const LayoutEntry* found = cache_.find_named(ref);
 
   if (found == nullptr) return nullptr;
   ++hits_;
@@ -386,6 +399,8 @@ TextMeasure Layouter::measure_lines(std::string_view text, const TextStyle& styl
   entry.spec = normalized(spec);
   entry.cut = cut;
   fill_lines(entry, key, hash_of(key), nullptr);
+  spare_shape(entry);
+
   // A key held here would keep a text alive that the cache drops.
   entry.parts.clear();
   entry.identity.reset();
@@ -397,6 +412,18 @@ TextMeasure Layouter::measure_lines(std::string_view text, const TextStyle& styl
       .overhang = entry.overhang,
       .has_rtl = entry.has_rtl,
   };
+}
+
+/** Paint asks for the shape of another size than measuring does, and keeps the quads it makes. So
+ * neither shape of a label is of use again, unless it is broken to fit, which most never are. */
+bool Layouter::spare_shape(const LayoutEntry& entry) {
+  const bool any_width =
+      entry.spec.width_px == kNoWidth && entry.spec.break_width_units == kNoWidth;
+
+  if (paints_as_measured_ || !any_width || entry.lines.size() != 1) return false;
+  cache_.spare_shape(*entry.identity);
+
+  return true;
 }
 
 void Layouter::add_paragraphs(LayoutEntry& entry, std::string_view text) {
@@ -466,7 +493,8 @@ const ParagraphLines& Layouter::lines_of(const StyledText& key, const ParagraphS
 
 const ParagraphLines& Layouter::break_lines(const StyledText& key, const ParagraphSpec& spec,
                                             std::size_t hash, LayoutPart& part) {
-  const ShapeEntry& shape = shape_of(key, hash, nullptr);
+  ShapeEntry& shape = shape_of(key, hash, nullptr);
+  note_room(shape, key.text, spec);
   const SizedParagraph painted = sized(shape, key.style, spec);
   SizedParagraph measured = painted;
 
@@ -474,7 +502,10 @@ const ParagraphLines& Layouter::break_lines(const StyledText& key, const Paragra
     StyledText other = key;
 
     other.style.size_units = spec.break_size_units;
-    measured = sized(shape_of(other, hash_of(other), nullptr), other.style, spec);
+    ShapeEntry& wrapped = shape_of(other, hash_of(other), nullptr);
+
+    note_room(wrapped, key.text, spec);
+    measured = sized(wrapped, other.style, spec);
   }
 
   break_paragraph(measured, painted, static_cast<std::uint32_t>(key.text.size()), spec,
@@ -482,6 +513,15 @@ const ParagraphLines& Layouter::break_lines(const StyledText& key, const Paragra
   part.paragraph = shape.identity;
 
   return lines_scratch_;
+}
+
+void Layouter::note_room(ShapeEntry& entry, std::string_view text, const ParagraphSpec& spec) {
+  if (spec.width_units == kNoLimit) return;
+  entry.has_room = true;
+
+  if (spec.wrap == Wrap::kNone || entry.shape.has_line_breaks) return;
+  find_line_breaks(text, shape_scratch_.breaks, entry.shape.flags);
+  entry.shape.has_line_breaks = true;
 }
 
 SizedParagraph Layouter::sized(const ShapeEntry& shape, const TextStyle& style,
@@ -500,8 +540,8 @@ ShapeEntry& Layouter::shape_of(const StyledText& key, std::size_t hash, Identity
   ShapeEntry& made = cache_.add_shape(hash);
 
   made.identity = identity ? std::move(identity) : cache_.make_identity(key, hash);
-  made.shape =
-      shape_paragraph(key.text, key.style, source_->chain_for(key.style.weight), shape_scratch_);
+  shape_paragraph(key.text, key.style, source_->chain_for(key.style.weight), shape_scratch_,
+                  made.shape);
   cache_.resize(made);
   ++shaped_;
 
@@ -519,15 +559,22 @@ PaintedLine& Layouter::painted_line(const LayoutEntry& entry, const Line& line) 
   return nth(paint->lines, static_cast<std::size_t>(after - entry.lines.begin()) - 1);
 }
 
+bool Layouter::is_fresh(const PaintedLine& line) const {
+  return line.epoch == source_->atlas_epoch() &&
+         (line.incomplete_in == 0 || line.incomplete_in == cache_.frame());
+}
+
+std::span<const PlacedGlyph> Layouter::ready_glyphs(const LayoutEntry& entry) const {
+  return is_fresh(entry.only) ? std::span<const PlacedGlyph>(entry.only.quads)
+                              : std::span<const PlacedGlyph>();
+}
+
 std::span<const PlacedGlyph> Layouter::glyphs(LayoutEntry& entry, const Line& line) {
   if (line.run_count == 0) return {};
   const bool alone = entry.lines.size() == 1;
   PaintedLine& painted = alone ? entry.only : painted_line(entry, line);
 
-  const bool fresh = painted.epoch == source_->atlas_epoch() &&
-                     (painted.incomplete_in == 0 || painted.incomplete_in == cache_.frame());
-
-  if (fresh) return painted.quads;
+  if (is_fresh(painted)) return painted.quads;
   const std::size_t before = painted.quads.capacity();
   bool complete = fill(entry, line, false, painted.quads);
 
@@ -543,7 +590,7 @@ std::span<const PlacedGlyph> Layouter::glyphs(LayoutEntry& entry, const Line& li
   if (alone) {
     cache_.repaint(entry, painted, before);
 
-    if (complete) cache_.leave_shape(*part_of(entry, line).paragraph);
+    if (complete) leave_shape(entry, line);
   } else {
     cache_.repaint(*cache_.find_paint(entry.id), painted, before);
   }
@@ -551,6 +598,10 @@ std::span<const PlacedGlyph> Layouter::glyphs(LayoutEntry& entry, const Line& li
   trim();
 
   return painted.quads;
+}
+
+void Layouter::leave_shape(const LayoutEntry& entry, const Line& line) {
+  if (!spare_shape(entry)) cache_.leave_shape(*part_of(entry, line).paragraph);
 }
 
 const LayoutPart& Layouter::part_of(const LayoutEntry& entry, const Line& line) {

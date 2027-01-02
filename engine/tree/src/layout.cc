@@ -6,7 +6,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <optional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -212,25 +212,34 @@ constexpr float kPointsPerUnit = 1.0F / 64.0F;
 
 /** The lines a text has in some room, and every room that gives it the same ones. */
 struct TextFit {
-  /** In 1/64 point: from the widest line to the room the lines were broken to. */
+  /** In 1/64 point: the widest line. Any room from there to the one the lines were broken to gives
+   * the same ones. */
   std::int32_t least = 0;
   std::int32_t most = -1;
-  /** All but the place of the box. */
-  TextLines lines;
+  std::uint32_t count = 0;
+  text::LineOverhang over;
+  bool has_rtl = false;
 
   // A line can be wider than its room, which is then the only one known to give it.
   bool serves(std::int32_t room) const { return room == most || (room >= least && room < most); }
+  float widest() const { return static_cast<float>(least) * kPointsPerUnit; }
+};
+
+/** Yoga asks for two rooms at most in one pass over ordinary trees: the one on offer, and the one
+ * it settled on. */
+struct BrokenFits {
+  std::array<TextFit, 2> fits;
+  std::size_t next = 0;
 };
 
 /** What is known of a text element's lines since its text or style last changed. */
 struct TextFits {
   bool valid = false;
+  float line_height = 0;
   /** With room for every line: one for each paragraph. */
   TextFit whole;
-  /** Yoga asks for two rooms at most in one pass over ordinary trees: the one on offer, and the one
-   * it settled on. */
-  std::array<TextFit, 2> broken;
-  std::size_t next = 0;
+  /** Only of a text that did not fit some room: most labels never need it. */
+  std::unique_ptr<BrokenFits> broken;
 };
 
 }  // namespace
@@ -240,10 +249,11 @@ struct Layout::Impl {
   struct Entry {
     Impl* owner = nullptr;
     std::uint32_t index = 0;
+    /** `TextPlace::lines` is for the width that the element's rect has. */
+    bool placed = false;
     std::unique_ptr<YGNode, YogaNodeDeleter> node;
-    TextFits fits;
-    /** The box that `Node::lines` is for, when `fits` is valid. */
-    std::optional<float> placed_width;
+    /** Of a text element only. */
+    std::unique_ptr<TextFits> fits;
   };
 
   std::unique_ptr<YGConfig, YogaConfigDeleter> config{YGConfigNew()};
@@ -264,7 +274,7 @@ struct Layout::Impl {
                              float height, YGMeasureMode height_mode);
 
   Entry& entry(std::uint32_t index);
-  const TextFit& fit_in(Entry& target, std::int32_t room);
+  const TextFit& fit_in(const Entry& target, std::int32_t room);
   TextFit break_lines(const Entry& target, std::int32_t room);
   void place_lines(Tree& target, Entry& placed);
   void sync_styles(const std::vector<std::uint32_t>& targets);
@@ -278,7 +288,7 @@ YGSize Layout::Impl::measure_text(YGNodeConstRef node, float width, YGMeasureMod
                                   float /*height*/, YGMeasureMode /*height_mode*/) {
   // SAFETY: the context is the Entry that owns this node, set when the entry was made and alive as
   // long as the node is.
-  auto* entry = static_cast<Entry*>(YGNodeGetContext(node));
+  const auto* entry = static_cast<const Entry*>(YGNodeGetContext(node));
   const PropStore& props = entry->owner->tree->node(entry->index)->props;
 
   // One size for every width is what the mark of a text that does not wrap promises.
@@ -287,14 +297,13 @@ YGSize Layout::Impl::measure_text(YGNodeConstRef node, float width, YGMeasureMod
 
   ++entry->owner->stats.measures;
 
-  const TextLines& lines =
-      entry->owner->fit_in(*entry, bounded ? room_units(width) : text::kNoWidth).lines;
+  const TextFit& fit = entry->owner->fit_in(*entry, bounded ? room_units(width) : text::kNoWidth);
 
   const float offered = std::max(width, 0.0F);
 
   YGSize size{
-      .width = lines.widest,
-      .height = static_cast<float>(lines.count) * lines.line_height,
+      .width = fit.widest(),
+      .height = static_cast<float>(fit.count) * entry->fits->line_height,
   };
 
   if (!bounded) return size;
@@ -315,6 +324,7 @@ Layout::Impl::Entry& Layout::Impl::entry(std::uint32_t index) {
     YGNodeSetContext(made->node.get(), made.get());
 
     if (tree->node(index)->type == ElementType::kText) {
+      made->fits = std::make_unique<TextFits>();
       YGNodeSetMeasureFunc(made->node.get(), &Impl::measure_text);
       YGNodeSetNodeType(made->node.get(), YGNodeTypeText);
     }
@@ -339,48 +349,47 @@ TextFit Layout::Impl::break_lines(const Entry& target, std::int32_t room) {
   }
 
   const PropStore& props = element.props;
-  const float line_height = text_line_height(props, *font, 1);
+  const float line_height = target.fits->line_height;
   const bool whole = room == text::kNoWidth;
   text::LineSpec spec = text_lines(props, {.room_units = room, .fits = whole}, {}, line_height);
 
   // An ellipsis takes the place of text that is there without it, so it is paint's alone.
   spec.overflow = text::Overflow::kClip;
   const text::TextMeasure made = font->measure_lines(content, text_style(props, 1), spec);
-  const text::LineOverhang& over = made.overhang;
 
   return {
       .least = made.widest_units,
       .most = room,
-      .lines =
-          {
-              .room_units = room,
-              .fits = whole,
-              .count = made.lines,
-              .widest = static_cast<float>(made.widest_units) * kPointsPerUnit,
-              .line_height = line_height,
-              .over_left = static_cast<float>(over.left),
-              .over_up = static_cast<float>(over.up),
-              .over_right = static_cast<float>(over.right),
-              .over_down = static_cast<float>(over.down),
-              .has_rtl = made.has_rtl,
-          },
+      .count = made.lines,
+      .over = made.overhang,
+      .has_rtl = made.has_rtl,
   };
 }
 
-const TextFit& Layout::Impl::fit_in(Entry& target, std::int32_t room) {
-  TextFits& fits = target.fits;
+const TextFit& Layout::Impl::fit_in(const Entry& target, std::int32_t room) {
+  TextFits& fits = *target.fits;
 
-  if (!fits.valid) fits = {.valid = true, .whole = break_lines(target, text::kNoWidth)};
+  if (!fits.valid) {
+    fits.valid = true;
+    fits.line_height = text_line_height(tree->node(target.index)->props, *font, 1);
+
+    if (fits.broken != nullptr) *fits.broken = {};
+    fits.whole = break_lines(target, text::kNoWidth);
+  }
 
   if (fits.whole.serves(room)) return fits.whole;
 
-  for (const TextFit& fit : fits.broken) {
+  // PERF: one allocation for a text whose lines depend on its room, when they first do.
+  if (fits.broken == nullptr) fits.broken = std::make_unique<BrokenFits>();
+  BrokenFits& broken = *fits.broken;
+
+  for (const TextFit& fit : broken.fits) {
     if (fit.serves(room)) return fit;
   }
 
-  TextFit& oldest = nth(fits.broken, fits.next);
+  TextFit& oldest = nth(broken.fits, broken.next);
 
-  fits.next = (fits.next + 1) % fits.broken.size();
+  broken.next = (broken.next + 1) % broken.fits.size();
   oldest = break_lines(target, room);
 
   return oldest;
@@ -391,21 +400,26 @@ void Layout::Impl::place_lines(Tree& target, Entry& placed) {
   const float left = YGNodeLayoutGetPadding(node, YGEdgeLeft);
   const float right = YGNodeLayoutGetPadding(node, YGEdgeRight);
   const float width = std::max(YGNodeLayoutGetWidth(node) - left - right, 0.0F);
-
-  // A change of padding, text or style makes the fits invalid first, in sync_styles.
-  if (placed.fits.valid && placed.placed_width == width) return;
   const std::int32_t room = room_units(width);
   const bool wraps = target.node(placed.index)->props.u32(PropId::kTextWrap) == 0;
   const TextFit& fit = fit_in(placed, wraps ? room : text::kNoWidth);
-  TextLines lines = fit.lines;
 
-  lines.room_units = room;
-  lines.fits = fit.lines.fits && room >= fit.least;
-  lines.left = left;
-  lines.top = YGNodeLayoutGetPadding(node, YGEdgeTop);
-  lines.width = width;
-  placed.placed_width = width;
-  target.set_text_lines(placed.index, lines);
+  placed.placed = true;
+  target.set_text_lines(placed.index, {
+                                          .left = left,
+                                          .top = YGNodeLayoutGetPadding(node, YGEdgeTop),
+                                          .width = width,
+                                          .room_units = room,
+                                          .fits = fit.most == text::kNoWidth && room >= fit.least,
+                                          .count = fit.count,
+                                          .widest = fit.widest(),
+                                          .line_height = placed.fits->line_height,
+                                          .over_left = static_cast<float>(fit.over.left),
+                                          .over_up = static_cast<float>(fit.over.up),
+                                          .over_right = static_cast<float>(fit.over.right),
+                                          .over_down = static_cast<float>(fit.over.down),
+                                          .has_rtl = fit.has_rtl,
+                                      });
 }
 
 void Layout::Impl::sync_styles(const std::vector<std::uint32_t>& targets) {
@@ -420,8 +434,8 @@ void Layout::Impl::sync_styles(const std::vector<std::uint32_t>& targets) {
     // The size of a text that wraps depends on the width, and Yoga has to ask for each (D-67).
     YGNodeSetHasFixedMeasure(target.node.get(), element.props.u32(PropId::kTextWrap) != 0 ||
                                                     planted::active(planted::kFixedMeasureOnWrap));
-    target.fits.valid = false;
-    target.placed_width.reset();
+    target.fits->valid = false;
+    target.placed = false;
     YGNodeMarkDirty(target.node.get());
   }
 }
@@ -443,9 +457,10 @@ void Layout::Impl::sync_children(std::uint32_t index) {
   }
 }
 
-void Layout::Impl::write_back(Tree& target, std::uint32_t index) {
-  const YGNodeConstRef node = entry(index).node.get();
+namespace {
 
+/** Where Yoga put an element, which the planted bugs of tear change. */
+Rect rect_from(YGNodeConstRef node, const Node& element) {
   Rect rect{
       .x = YGNodeLayoutGetLeft(node),
       .y = YGNodeLayoutGetTop(node),
@@ -453,22 +468,33 @@ void Layout::Impl::write_back(Tree& target, std::uint32_t index) {
       .height = YGNodeLayoutGetHeight(node),
   };
 
-  if (planted::active(planted::kLayoutNegativeTextHeight) &&
-      target.node(index)->type == ElementType::kText && rect.height > 0) {
+  if (planted::active(planted::kLayoutNegativeTextHeight) && element.type == ElementType::kText &&
+      rect.height > 0) {
     rect.height = -rect.height;
   }
 
   // A planted bug (tear T2): a node that is not fully opaque is moved by a point.
-  if (planted::active(planted::kOpacityMovesLayout) &&
-      target.node(index)->props.has(PropId::kOpacity) &&
-      target.node(index)->props.f32(PropId::kOpacity) < 1.0F) {
+  if (planted::active(planted::kOpacityMovesLayout) && element.props.has(PropId::kOpacity) &&
+      element.props.f32(PropId::kOpacity) < 1.0F) {
     rect.x += 1.0F;
   }
+
+  return rect;
+}
+
+}  // namespace
+
+void Layout::Impl::write_back(Tree& target, std::uint32_t index) {
+  Entry& written = entry(index);
+  const float width_before = target.node(index)->rect.width;
+  const Rect rect = rect_from(written.node.get(), *target.node(index));
 
   target.set_rect(index, rect);
 
   if (target.node(index)->type == ElementType::kText) {
-    place_lines(target, entry(index));
+    // A change of padding, text or style takes `placed` away first, in sync_styles. Most texts keep
+    // their width when the window does not, and are left alone.
+    if (!written.placed || rect.width != width_before) place_lines(target, written);
 
     return;
   }

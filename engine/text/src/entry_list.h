@@ -62,14 +62,32 @@ class EntryList {
 
     for (Entry* at = slot(hash).get(); at != nullptr; at = at->chained_.get()) {
       if (at->hash == hash && matches(std::as_const(*at))) {
-        unlink(*at);
-        link(*at);
+        move_up(*at);
 
         return at;
       }
     }
 
     return nullptr;
+  }
+
+  /** The same, and the entry stays where it is in the order of use. */
+  template <typename Matches>
+  Entry* peek(std::size_t hash, Matches matches) {
+    if (index_.empty()) return nullptr;
+    Entry* at = slot(hash).get();
+
+    while (at != nullptr && !(at->hash == hash && matches(std::as_const(*at)))) {
+      at = at->chained_.get();
+    }
+
+    return at;
+  }
+
+  /** Makes an entry the one used last. */
+  void move_up(Entry& entry) {
+    unlink(entry);
+    link(entry);
   }
 
   Entry& add(std::size_t hash) {
@@ -187,6 +205,10 @@ struct Versions;
 /** An entry made from a text for one of several line specs. */
 template <typename Entry>
 struct VersionedEntry : ListedEntry<Entry> {
+  /** The frames it was last moved up in, in the order of use of all entries and of its versions.
+   * Before `frame` when it was used since and only `frame` says so. */
+  std::uint64_t moved_in = 0;
+  std::uint64_t version_moved_in = 0;
   Versions<Entry>* versions = nullptr;
   /** Its neighbours among the versions not left behind, in order of use. */
   Entry* newer = nullptr;
@@ -217,13 +239,37 @@ inline constexpr std::size_t kVersionsBytes = 96;
  * resized. When a text gets an entry that it did not have in use, its entries that no frame since
  * an earlier one used are left behind. Two texts with one hash count as one text here, which only
  * changes what is dropped first.
+ *
+ * `note` is the cheap way to use an entry, for one that is used in every frame: the frame is
+ * written and both orders are left as they are, for `kFramesUnmoved` frames at most. So an order
+ * can have entries near its end that were used since they were put there. Whoever takes from the
+ * end moves those up first that were used in this frame or the one before, each at most once in a
+ * frame. An entry used after its move but not lately is taken as it is: to move it up would put it
+ * before those that are on the screen.
  */
 template <typename Entry>
 class VersionedList {
+  /** How far the order of use can be wrong, and how many uses share the cost of a move. */
+  static constexpr std::uint64_t kFramesUnmoved = 16;
+
  public:
   template <typename Matches>
   Entry* find(std::size_t hash, Matches matches) {
     return entries_.find(hash, matches);
+  }
+
+  template <typename Matches>
+  Entry* peek(std::size_t hash, Matches matches) {
+    return entries_.peek(hash, matches);
+  }
+
+  /** Takes note that an entry was used in this frame. Returns false when it has to be found with
+   * `find` instead: it was left behind, or was not moved for too long. */
+  static bool note(Entry& entry, std::uint64_t frame) {
+    if (entry.left || frame - entry.moved_in >= kFramesUnmoved) return false;
+    entry.frame = frame;
+
+    return true;
   }
 
   Entry& add(std::size_t hash, std::size_t text_hash) {
@@ -238,9 +284,11 @@ class VersionedList {
     return made;
   }
 
-  /** Takes note that an entry was used in this frame. */
+  /** The same for an entry that `find` or `add` gave, which put it in front of the others. */
   void touch(Entry& entry, std::uint64_t frame) {
     entry.frame = frame;
+    entry.moved_in = frame;
+    entry.version_moved_in = frame;
 
     if (!entry.left) {
       unlink(entry);
@@ -258,11 +306,17 @@ class VersionedList {
   void leave_older(const Entry& entry) {
     const Versions<Entry>& versions = *entry.versions;
 
-    while (versions.oldest->frame != entry.frame) {
+    while (versions.oldest->version_moved_in != entry.frame) {
       Entry& old = *versions.oldest;
 
       unlink(old);
-      entries_.leave(old);
+
+      if (old.frame == entry.frame) {
+        old.version_moved_in = old.frame;
+        link(old);
+      } else {
+        entries_.leave(old);
+      }
     }
   }
 
@@ -273,7 +327,22 @@ class VersionedList {
     return found == texts_.end() ? nullptr : found->second.newest;
   }
 
-  Entry* oldest() { return entries_.oldest(); }
+  /** The entry to take first of those not left behind, or null. `moved` is called with each entry
+   * that is moved up to find it. */
+  template <typename Moved>
+  Entry* oldest(std::uint64_t frame, Moved moved) {
+    Entry* last = entries_.oldest();
+
+    while (last != nullptr && last->frame > last->moved_in && last->frame + 1 >= frame) {
+      last->moved_in = frame;
+      entries_.move_up(*last);
+      moved(*last);
+      last = entries_.oldest();
+    }
+
+    return last;
+  }
+
   Entry* oldest_left() { return entries_.oldest_left(); }
 
   void drop(Entry& entry) {

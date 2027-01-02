@@ -171,6 +171,8 @@ std::expected<void, std::string> FontEngine::Impl::add_bytes(std::vector<std::ui
   made->emoji = hb_ot_color_has_layers(shaped) != 0 || hb_ot_color_has_paint(shaped) != 0 ||
                 hb_ot_color_has_png(shaped) != 0 || hb_ot_color_has_svg(shaped) != 0;
   faces.push_back(std::move(made));
+  // A ref finds its layout by a number alone, so none may be left from before the face.
+  layouts.clear();
 
   return {};
 }
@@ -276,15 +278,29 @@ bool FontEngine::Impl::too_large(const Face& face, std::uint32_t id) const {
   return box.width > limit || -std::int64_t{box.height} > limit;
 }
 
+namespace {
+
+Placement put(const CachedGlyph& glyph, PlacedGlyph& quad) {
+  quad = glyph.place;
+
+  return glyph.visible ? Placement::kPlaced : Placement::kNothing;
+}
+
+}  // namespace
+
 Placement FontEngine::Impl::place(std::uint32_t face, std::uint32_t id, std::int32_t size_units,
                                   PlacedGlyph& quad) {
   const float pixel_size = static_cast<float>(size_units) / kUnitsPerPixel;
   const Face& from = *nth(faces, face);
 
-  if (size_units == 0 || !set_size(face, pixel_size) || too_large(from, id)) {
-    return Placement::kNothing;
+  if (size_units == 0) return Placement::kNothing;
+
+  // Before the face is asked how large the glyph is, which reads its outline.
+  if (const auto found = glyphs.find({face, id, scaled_units(pixel_size)}); found != glyphs.end()) {
+    return put(found->second, quad);
   }
 
+  if (!set_size(face, pixel_size) || too_large(from, id)) return Placement::kNothing;
   const auto made = glyph(face, id, pixel_size);
 
   if (!made) {
@@ -294,9 +310,7 @@ Placement FontEngine::Impl::place(std::uint32_t face, std::uint32_t id, std::int
     return made.error() == kAtlasFull && fits ? Placement::kFull : Placement::kNothing;
   }
 
-  quad = made->place;
-
-  return made->visible ? Placement::kPlaced : Placement::kNothing;
+  return put(*made, quad);
 }
 
 void FontEngine::Impl::make_room() {
@@ -553,6 +567,8 @@ const Layout* FontEngine::cached(const LayoutRef& ref, const TextStyle& style,
   return impl_->layouts.cached(ref, style, spec);
 }
 
+const Layout* FontEngine::cached(const LayoutRef& ref) { return impl_->layouts.cached(ref); }
+
 PixelSize FontEngine::measure(std::string_view utf8, const TextStyle& style, const LineSpec& spec) {
   if (planted::active(planted::kMeasureReadsLastWidth)) {
     static std::int32_t last_width = kNoWidth;
@@ -609,6 +625,10 @@ float FontEngine::line_height(float pixel_size, std::uint32_t weight) const {
   return ascent + descent;
 }
 
+void FontEngine::expect_scale(float device_scale) {
+  impl_->layouts.paints_as_measured(device_scale == 1);
+}
+
 void FontEngine::begin_frame(float device_scale) {
   Impl& impl = *impl_;
 
@@ -619,6 +639,7 @@ void FontEngine::begin_frame(float device_scale) {
     impl.layouts.clear();
   }
 
+  expect_scale(device_scale);
   impl.layouts.begin_frame();
   impl.frame_scale = device_scale;
   impl.frame_epoch = impl.epoch;

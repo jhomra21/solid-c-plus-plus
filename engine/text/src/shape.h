@@ -56,6 +56,9 @@ struct ShapedParagraph {
   /** `ByteFlags`, one byte for each byte of text. */
   std::vector<std::uint8_t> flags;
   Bidi bidi;
+  /** `flags` has `kBreakBefore` where a line may start. Found when a line is first broken to fit,
+   * which most labels never are. */
+  bool has_line_breaks = false;
 
   std::size_t bytes() const;
 };
@@ -77,15 +80,20 @@ struct ShapeScratch {
   std::unique_ptr<hb_buffer_t, HbBufferDeleter> buffer{hb_buffer_create()};
 };
 
-/** Cluster starts, line break opportunities and hanging spaces (UAX #29, UAX #14). */
-void find_breaks(std::string_view paragraph, std::vector<char>& scratch,
-                 std::vector<std::uint8_t>& flags);
+/** Cluster starts and hanging spaces (UAX #29). */
+void find_clusters(std::string_view paragraph, std::vector<char>& scratch,
+                   std::vector<std::uint8_t>& flags);
+
+/** Adds the places where a line may start (UAX #14) to what `find_clusters` found. */
+void find_line_breaks(std::string_view paragraph, std::vector<char>& scratch,
+                      std::vector<std::uint8_t>& flags);
 
 /** Runs of one level, script and face, none longer than `kMaxShapeBytes`. */
 void itemize(std::string_view paragraph, const ShapedParagraph& shaped, const FaceChain& chain,
              std::vector<Item>& out);
 
-ShapedParagraph shape_paragraph(std::string_view paragraph, const TextStyle& style,
-                                const FaceChain& chain, ShapeScratch& scratch);
+/** `made` may hold a paragraph that is not needed any more, whose memory is used again. */
+void shape_paragraph(std::string_view paragraph, const TextStyle& style, const FaceChain& chain,
+                     ShapeScratch& scratch, ShapedParagraph& made);
 
 }  // namespace scx::text

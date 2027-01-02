@@ -186,7 +186,7 @@ Layout runs in device pixels at the frame's scale (`begin_frame(scale)`), as tod
 
 - `room_units(width)` in `engine/tree/src/text_spec.cc` is the one function that turns a width into room: `floor(width × 64) + 1`, in 1/64 point. The extra unit is for a text in a box as wide as itself, whose width comes back from Yoga's sums of floats a little smaller.
 - `text_lines()` in the same file makes the `LineSpec` for both. Measure calls it at scale 1. Paint calls it at the scale of the screen with `break_size_units` and `break_width_units`, so the text engine breaks at the layout size and places glyphs at the device size.
-- The cost: at a fractional scale a painted line can be a few pixels wider than its box, because its advances are rounded at another size than the one it was broken at.
+- The cost: at a fractional scale a painted line can be a few pixels wider than its box, because its advances are rounded at another size than the one it was broken at. `engine/text/README.md` ("Lines at another size") has the bound, and `[lines-stay-in-width]` holds painted lines to it.
 
 The height returned is line count times line height, in points. The height mode never changes line breaking in Phase 3 (`max_lines` is the only height cap).
 
@@ -206,6 +206,8 @@ The height returned is line count times line height, in points. The height mode 
 - **Two more lists (M1).** Whole layouts, keyed by the text, `TextStyle` and `LineSpec`, hold the lines of all paragraphs in place. Glyph quads, keyed by the layout, are made when a line is painted and again when the atlas was emptied. The line cache above holds the paragraphs of texts that have several. Since M2 a layout of one line holds its quads itself, and a quad takes 16 bytes and not 32: a window full of labels has to fit the 8 MiB with its layouts.
 - All are byte-budgeted LRUs under the one 8 MiB default of D-48 (`set_cache_budget` keeps its meaning). The lines of `shape()` share it: either side may use all of it while the other is empty, and each can always have half. An entry used this frame is never evicted during the frame, as today, with one exception: a frame that is more than 64 MiB (`kMaxFrameOverdraftBytes`) over its room drops shapes and paragraph lines it has used, and never a layout.
 - **Order of eviction (M1, M2).** First the layouts and line entries that were left behind, a layout with its quads; then the unused shapes of texts of one line whose quads are made (M2), because nothing needs them until the text changes; then the other unused shapes and quads; then the other unused line entries and layouts; each group oldest first. A layout is left behind when its text gets a layout that was not in use, for another `LineSpec`, in a later frame. Shapes alone first, as this section said before, was wrong: a resize makes a layout for each text and width that nothing asks for again, and those pushed out the live shapes, so from the frame that filled the budget on every text was shaped again in every frame (1,000 labels: from frame 8). Rune drops the layouts a commit replaced before it looks at its byte budget, too (`rune-text/src/layout/cache/maintenance.rs`). A frame that does not ask for a text leaves its layout as it is. The shape used last is never dropped.
+- **Spare shapes (M2).** At a scale other than 1 a text has two shapes, one for measuring and one for painting. A label of one line that fits needs neither again, so only the last 64 such shapes are kept, whatever the budget. A shape that lines were broken with for a room stays. Keeping them all took 5 MB of the scene of `stress-daw` at scale 1.25, for texts that were never painted.
+- **A layout found by its ref is only marked (M2).** Its place in the order of use is put right every 16 frames, and when something has to go: an entry at the old end that was used in this frame or the one before moves to the front. `engine/text/README.md` says what this changes.
 - Re-breaking at a new width reuses the shape entry. The rule `relayout-equals-fresh` proves the result is bit-identical to a fresh layout; Rune has the same test (`research/28`).
 - D-48's open problem remains for re-breaking: when the width changes every frame and the shapes of the affected paragraphs do not fit the budget, they are shaped again every frame. P1b measures it. If it misses its limit, the owner gets the numbers and the choice of a larger budget.
 - Paint walks only the lines that intersect the clip band (binary search on `Line::top`), as Rune does (`research/27`).
@@ -1141,7 +1143,7 @@ Order and parallel work:
 
 **Files.** `engine/tree/src/{layout.cc,paint.cc,dump.cc}`, `engine/tree/include/scx/tree/builder.h`, `engine/layout-fuzz/*`, `packages/solid/src/jsx-types.ts`, `packages/primitives/src/primitives.tsx`, `examples/text-lab` (first scenes), `tools/e2e/{text-wrap.test.ts,layout-fuzz.test.ts,goldens.test.ts}`, `tools/tear/plants/plants.ts`.
 
-**API.** Sections 4.1.6, 4.8.1 (props 64 to 69), 4.8.5 (`Text`).
+**API.** Sections 4.1.6, 4.8.1 (props 64 to 68), 4.8.5 (`Text`).
 
 | # | Failure | Check |
 | --- | --- | --- |
@@ -1167,7 +1169,7 @@ Order and parallel work:
 
 **Files.** `assets/fonts/*` (three Noto families, licenses, `fonts.json`), `tools/fonts/gen-manifest.ts`, `engine/text/include/scx/text/font_set.h`, `engine/text/src/font_set.cc`, `engine/platform/include/scx/platform/font_discovery.h`, `engine/platform-win/src/font_discovery.cc`, `engine/platform-mac/src/font_discovery.mm`, `engine/wasm/src/exports_wasm.cc` (`scx_font_needs`, `scx_declare_fonts`), `engine/wasm/web/fonts.ts`, `packages/cli` (bundle copies the font directory), `deps.lock.json`, `tools/e2e/fonts.test.ts`.
 
-**API.** Sections 4.2.2 and 4.2.5.
+**API.** Sections 4.2.2 and 4.2.5; 4.8.1 (prop 69, `font_family`: in the schema since M2, active from here on).
 
 | # | Failure | Check |
 | --- | --- | --- |
