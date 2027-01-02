@@ -148,8 +148,11 @@ async function click(window: bigint): Promise<boolean> {
   return ours;
 }
 
+/** What an expression of AppKit gives, asked by a new process, which sees the state of now. */
+const appKit = (expression: string): string => shell(["osascript", "-l", "JavaScript", "-e", `ObjC.import("AppKit"); ${expression}`]).trim();
+
 function frontProcess(): number {
-  if (user32 === undefined) return Number(/"pid"=(\d+)/u.exec(shell(["sh", "-c", 'lsappinfo info -only pid "$(lsappinfo front)"']))?.[1] ?? 0);
+  if (user32 === undefined) return Number(appKit("$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier"));
   const id = new Uint32Array(1);
 
   user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ptr(id));
@@ -176,10 +179,22 @@ async function windowOf(run: LabRun): Promise<bigint> {
 
 /** On macOS a window that opens activates its app; Windows leaves a new one behind unless it is asked. */
 async function bringForward(run: LabRun): Promise<boolean> {
-  if (WINDOWS && !(await click(await windowOf(run)))) return false;
+  if (WINDOWS) return (await click(await windowOf(run))) && isFront(() => [run.pid], FRONT_MS);
+
+  if (await isFront(() => [run.pid], FRONT_MS)) return true;
+  appKit(`$.NSRunningApplication.runningApplicationWithProcessIdentifier(${run.pid}).activateWithOptions(3)`);
 
   return isFront(() => [run.pid], FRONT_MS);
 }
+
+/** What the system says of a process, for a round that does not count. */
+function describe(pid: number): string {
+  const command = WINDOWS ? ["tasklist", "/NH", "/FO", "CSV", "/FI", `PID eq ${pid}`] : ["ps", "-o", "comm=", "-p", String(pid)];
+
+  return `${pid} ${shell(command).trim()}`;
+}
+
+const notInFront = (run: LabRun): string => `${run.title} (${run.pid}) did not get the keyboard; in front is ${describe(frontProcess())}`;
 
 /** Whether Windows keeps a process that has no right to the front away from it. Undefined on macOS. */
 async function isStrict(other: LabRun): Promise<boolean | undefined> {
@@ -228,7 +243,7 @@ async function openOnce(probe: Probe, kind: Round["kind"]): Promise<Round> {
   try {
     await until("the other window", () => other.reported("started"));
 
-    if (!(await bringForward(other))) return invalid(kind, "a window of ours did not get the keyboard");
+    if (!(await bringForward(other))) return invalid(kind, notInFront(other));
     const folder = labFolder(`${DEFAULT_BACKEND.name}-front-opener`);
     const opener = await startLab(DEFAULT_BACKEND, "front-opener", [{ do: "list" }, { do: "lab", method: "take", args: ["go"] }, { do: "openNamed", name: probe.name }], { folder });
 
@@ -237,7 +252,7 @@ async function openOnce(probe: Probe, kind: Round["kind"]): Promise<Round> {
 
       if (touched()) return invalid(kind, RETURNED);
 
-      if (!(await bringForward(opener))) return invalid(kind, "a window of ours did not get the keyboard");
+      if (!(await bringForward(opener))) return invalid(kind, notInFront(opener));
       const startsBefore = startsOf(probe).length;
 
       writeFileSync(join(folder, "go"), "");

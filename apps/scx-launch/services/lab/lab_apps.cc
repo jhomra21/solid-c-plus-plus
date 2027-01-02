@@ -42,6 +42,22 @@ json::Array list_in(const json::Value& object, std::string_view key) {
   return list == nullptr ? json::Array() : *list;
 }
 
+/** Writes the time of the computer's clock, in milliseconds since 1970, for a test to compare. */
+void note_time(const std::filesystem::path& file) {
+  const auto now = std::chrono::system_clock::now().time_since_epoch();
+
+  std::ofstream(file) << std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+}
+
+/** Works that long. A real list does not sleep, and macOS makes a sleep of a program in the
+ * background longer. */
+void work_for(std::chrono::milliseconds time) {
+  const auto end = std::chrono::steady_clock::now() + time;
+
+  while (std::chrono::steady_clock::now() < end) {
+  }
+}
+
 /** "%FF" stands for a byte that is not UTF-8, which a JSON file cannot hold. */
 std::string with_bad_byte(std::string text) {
   if (const std::size_t at = text.find("%FF"); at != std::string::npos) text.replace(at, 3, "\xff");
@@ -99,8 +115,8 @@ class LabApps final : public launch::AppSource {
     // A test sees from outside that the list has begun.
     std::ofstream(folder_ / "listing") << "1";
 
-    const Found slowly = [&found, pause](App app) {
-      std::this_thread::sleep_for(pause);
+    const Found slowly = [&](App app) {
+      work_for(pause);
 
       return found(std::move(app));
     };
@@ -109,7 +125,14 @@ class LabApps final : public launch::AppSource {
 
     made_ = from == "made";
 
-    if (made_) return each_made(plan, slowly);
+    if (made_) {
+      const Done done = each_made(plan, slowly);
+
+      note_time(folder_ / "stopped-at");
+
+      return done;
+    }
+
 #ifdef __APPLE__
     if (from == "folders") {
       constexpr int kDepth = 3;
@@ -131,10 +154,7 @@ class LabApps final : public launch::AppSource {
       std::this_thread::sleep_for(std::chrono::hours(1));
     }
 
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-
-    std::ofstream(folder_ / "opened-at")
-        << std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+    note_time(folder_ / "opened-at");
     std::ofstream(folder_ / "opened.txt", std::ios::app) << app.target.string() << "\n";
 
     return {};
