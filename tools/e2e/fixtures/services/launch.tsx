@@ -73,9 +73,10 @@ async function openDuringList(id: string, ms: number): Promise<JsonValue> {
 
   await pause(ms);
   running.cancel();
+  const askedAt = Date.now();
   const opened = await ending(apps.open(id));
 
-  return { listed: await listed, opened };
+  return { listed: await listed, opened, askedAt };
 }
 
 async function writeMany(count: number, bytes: number, letters: string): Promise<JsonValue> {
