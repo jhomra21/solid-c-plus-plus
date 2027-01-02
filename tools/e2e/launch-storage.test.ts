@@ -20,7 +20,6 @@ const TIMEOUT_MS = 120_000;
 const MIB = 1024 * 1024;
 const WRITES = 200;
 const BYTES = 200_000;
-const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const OLD = '{"old":true}';
 const ENDING = ".scx-tmp";
 
@@ -42,13 +41,16 @@ function prepared(label: string, files: Readonly<Record<string, string>> = {}): 
   return { folder, storage };
 }
 
-/** The letter a whole text of writeMany is made of. A text that is not whole throws. */
-function letterOf(text: string): string {
-  const letter = text[1] ?? "";
+type Written = { readonly at: number; readonly letter: string };
 
-  if (text !== `"${letter.repeat(BYTES - 2)}"`) throw new Error(`not one whole text: ${text.length} letters, from ${JSON.stringify(text.slice(0, 20))} to ${JSON.stringify(text.slice(-20))}`);
+/** Which text of writeMany this is. One that is not whole throws. */
+function writtenOf(text: string): Written {
+  const number = text.slice(1, 7);
+  const letter = text[7] ?? "";
 
-  return letter;
+  if (!/^\d{6}$/u.test(number) || text !== `"${number}${letter.repeat(BYTES - 8)}"`) throw new Error(`not one whole text: ${text.length} letters, from ${JSON.stringify(text.slice(0, 20))} to ${JSON.stringify(text.slice(-20))}`);
+
+  return { at: Number(number), letter };
 }
 
 /** Keeps the file the way a running process of ours, or another program, keeps it. Gives what lets it go. */
@@ -76,7 +78,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
     const end = performance.now() + 45_000;
 
     for (let round = 0; round < 20 && performance.now() < end; round += 1) {
-      const run = await startLab(backend, "atomic", [{ do: "writeMany", count: WRITES, bytes: BYTES, letters: LETTERS }], { folder });
+      const run = await startLab(backend, "atomic", [{ do: "writeMany", count: WRITES, bytes: BYTES, letter: "a" }], { folder });
 
       try {
         await run.until("written");
@@ -86,11 +88,11 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       }
 
       const said = Number(run.reported("written"));
-      const letter = letterOf(readFileSync(file, "utf8"));
+      const { at } = writtenOf(readFileSync(file, "utf8"));
 
-      // What was answered is there. The write after it may have got as far as the rename, and its answer was not seen.
-      expect([said, said + 1, said + 2].map((at) => LETTERS[at % LETTERS.length])).toContain(letter);
-      killed.push({ said, letter, left: readdirSync(storage).filter((name) => name.endsWith(ENDING)).length });
+      // What was answered is there. Writes after it may have been done, and their answers were not seen.
+      expect(at).toBeGreaterThanOrEqual(said);
+      killed.push({ said, at, left: readdirSync(storage).filter((name) => name.endsWith(ENDING)).length });
     }
 
     writeFileSync(join(folder, "killed.json"), JSON.stringify(killed, null, 2));
@@ -103,11 +105,11 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
   }, TIMEOUT_MS);
 
   test("[storage-two-writers] two processes that write at the same time leave one whole text", async () => {
-    const { folder, storage } = prepared(`${backend.name}-two`, { "settings.json": `"${"z".repeat(BYTES - 2)}"` });
+    const { folder, storage } = prepared(`${backend.name}-two`, { "settings.json": `"000000${"z".repeat(BYTES - 8)}"` });
     const file = join(storage, "settings.json");
     const seen = new Set<string>();
 
-    const runs = await Promise.all(["x", "y"].map((letters) => startLab(backend, `two-${letters}`, [{ do: "writeMany", count: WRITES, bytes: BYTES, letters }], { folder })));
+    const runs = await Promise.all(["x", "y"].map((letter) => startLab(backend, `two-${letter}`, [{ do: "writeMany", count: WRITES, bytes: BYTES, letter }], { folder })));
 
     try {
       const ended = Promise.all(runs.map(endsOf));
@@ -116,7 +118,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       void ended.finally(() => (running = false)).catch(() => undefined);
 
       while (running) {
-        seen.add(letterOf(readFileSync(file, "utf8")));
+        seen.add(writtenOf(readFileSync(file, "utf8")).letter);
         await Bun.sleep(1);
       }
 
