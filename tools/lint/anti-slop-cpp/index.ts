@@ -11,6 +11,7 @@ import { requirePerfCommentForHotPathTypesRule } from "./rules/require-perf-comm
 import { requireSafetyCommentForCastRule } from "./rules/require-safety-comment-for-cast.ts";
 import { requireSizeStaticAssertRule } from "./rules/require-size-static-assert.ts";
 import { restrictConcurrencyPrimitivesRule } from "./rules/restrict-concurrency-primitives.ts";
+import { restrictLayerIncludesRule } from "./rules/restrict-layer-includes.ts";
 
 import type { CppRule } from "./shared/types.ts";
 
@@ -29,4 +30,5 @@ export const rules: readonly CppRule[] = [
   requirePerfCommentForBranchHintRule,
   restrictConcurrencyPrimitivesRule,
   requireSizeStaticAssertRule,
+  restrictLayerIncludesRule,
 ];
