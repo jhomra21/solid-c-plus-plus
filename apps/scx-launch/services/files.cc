@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 #include <system_error>
+#include <type_traits>
 
 #include "scx/core/planted.h"
 #include "storage.h"
@@ -19,11 +20,16 @@ bool is_digit_or_letter(char letter) {
 
 /** The file's name, with '?' for what is not ASCII. Converting a name that is no text throws. */
 std::string plain_name(const std::filesystem::path& file) {
+  // A char on macOS and a wchar_t on Windows, and the first has a sign.
+  using Letter = std::make_unsigned_t<std::filesystem::path::value_type>;
+
   const std::filesystem::path name = file.filename();
   std::string text;
 
   for (const auto letter : name.native()) {
-    text.push_back(letter > 0 && letter < 0x80 ? static_cast<char>(letter) : '?');
+    const auto code = static_cast<Letter>(letter);
+
+    text.push_back(code < 0x80 ? static_cast<char>(code) : '?');
   }
 
   return text;
