@@ -968,9 +968,7 @@ describe("the checks themselves", () => {
       ["{", "not JSON"],
     ];
 
-    const end = async (child: ReturnType<typeof startProgram>, input: string): Promise<readonly [number, string, string]> => {
-      child.stdin.write(`${input}\n`);
-      await child.stdin.end();
+    const ended = async (child: ReturnType<typeof startProgram>): Promise<readonly [number, string, string]> => {
       const [out, err, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 
       return [code, out, err];
@@ -978,13 +976,18 @@ describe("the checks themselves", () => {
 
     await Promise.all(
       wrong.map(async ([input, message]) => {
-        const [code, out, err] = await end(startProgram(TARGET), input);
+        const child = startProgram(TARGET);
+
+        child.stdin.write(`${input}\n`);
+        await child.stdin.end();
+        const [code, out, err] = await ended(child);
 
         expect([input, code, out]).toEqual([input, 2, ""]);
         expect(err).toContain(message);
       }),
     );
 
-    for (const args of [[], ["--dump"], ["--drive", "x"]]) expect((await end(startProgram(TARGET, args), ""))[0]).toBe(2);
+    // These end without reading, so writing to them can find the pipe closed.
+    for (const args of [[], ["--dump"], ["--drive", "x"]]) expect((await ended(startProgram(TARGET, args)))[0]).toBe(2);
   });
 });
