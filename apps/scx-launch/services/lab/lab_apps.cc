@@ -137,8 +137,10 @@ class LabApps final : public launch::AppSource {
     if (from == "folders") {
       constexpr int kDepth = 3;
 
-      return launch::apps_in({{.path = folder_ / "missing", .depth = kDepth},
-                              {.path = folder_ / "apps", .depth = kDepth}})
+      return launch::apps_in({
+                                 {.path = folder_ / "missing", .depth = kDepth},
+                                 {.path = folder_ / "apps", .depth = kDepth},
+                             })
           ->each(slowly);
     }
 #endif
