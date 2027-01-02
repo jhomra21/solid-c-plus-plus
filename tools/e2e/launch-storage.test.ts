@@ -53,6 +53,16 @@ function writtenOf(text: string): Written {
   return { at: Number(number), letter };
 }
 
+/** Reads the file again and again for that long. Each time it has to be one whole text: a half one may be there only for a moment. */
+async function wholeFor(file: string, ms: number): Promise<void> {
+  const end = performance.now() + ms;
+
+  while (performance.now() < end) {
+    writtenOf(readFileSync(file, "utf8"));
+    await Bun.sleep(0);
+  }
+}
+
 /** Keeps the file the way a running process of ours, or another program, keeps it. Gives what lets it go. */
 async function hold(file: string): Promise<() => Promise<void>> {
   const command = WINDOWS
@@ -82,7 +92,7 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
 
       try {
         await run.until("written");
-        await Bun.sleep(Math.random() * 400);
+        await wholeFor(file, Math.random() * 400);
       } finally {
         await run.stop();
       }

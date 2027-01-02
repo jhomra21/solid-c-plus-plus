@@ -51,6 +51,9 @@ just under 1 MiB, or one with many quotes, meets first.
 Limits: a list has at most 1,000 KiB, and what does not fit is left out. `list` may take 30 s, for a cold disk just after the computer
 starts. `open` may take 60 s, since Windows may be asking the user for permission.
 
+A write asks the system to put the text on the disk before it replaces the old one. On macOS that also empties the cache of the drive, for
+the whole volume (`fsync_volume_np`). A file system that cannot do that gets a plain `fsync`.
+
 The files are in `%LOCALAPPDATA%\Scx-launch` and `~/Library/Application Support/Scx-launch`, for the user's account only. No flag and no
 environment variable moves them.
 
@@ -64,7 +67,8 @@ bun run test:e2e:launch:front     # experiment E5; see below
 
 E5 counts how often an opened app comes to the front, 20 times for one that is not running and 20 times for one that is. It waits until
 nobody has used the computer for 10 minutes and stops when input comes back. On Windows it clicks on its own windows to give them the
-keyboard. `--now --rounds 1` is for CI. The counts are in `artifacts/e2e/launch-services/front.json`.
+keyboard. While a window of an administrator's program is in front Windows may refuse that, and the round is counted as invalid.
+`--now --rounds 1` is for CI. The counts are in `artifacts/e2e/launch-services/front.json`.
 
 ## Checks
 
