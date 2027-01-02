@@ -67,6 +67,21 @@ std::expected<void, FileError> write_bytes(int file, std::string_view text) {
   return {};
 }
 
+/** Has the drive store the text before anything that is written later, so before the rename. */
+std::expected<void, FileError> flush(int file) {
+  // After fsync() alone the drive may store the rename first (fsync(2)). The barrier forbids that,
+  // and does not wait for the disk, as F_FULLFSYNC does (fcntl(2)).
+  if (fcntl(file, F_BARRIERFSYNC, 0) == 0) return {};
+  const int code = errno;
+
+  // A file system that has neither of them, for example on a server.
+  if (code != ENOTSUP && code != ENOTTY && code != EINVAL) return failed("F_BARRIERFSYNC", code);
+
+  if (fsync(file) != 0) return failed("fsync", errno);
+
+  return {};
+}
+
 std::expected<void, FileError> write_all(int file, std::string_view text) {
   const bool full = planted::active(planted::kLaunchDiskFull);
 
@@ -76,13 +91,7 @@ std::expected<void, FileError> write_all(int file, std::string_view text) {
 
   if (full) return failed("write", ENOSPC);
 
-  if (fsync(file) != 0) return failed("fsync", errno);
-
-  // fsync() on macOS leaves the text in the drive's cache. This empties that cache too, for the
-  // whole volume. Not every file system can, so its answer does not count.
-  fsync_volume_np(file, SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT);
-
-  return {};
+  return flush(file);
 }
 
 /** The bug that [storage-atomic] is there for: the old text is gone before the new one is whole. */
@@ -170,8 +179,9 @@ std::expected<std::string, FileError> read_file(const std::filesystem::path& fil
 std::expected<void, FileError> replace_file(const std::filesystem::path& file,
                                             std::string_view text) {
   if (planted::active(planted::kLaunchWriteInPlace)) return write_in_place(file, text);
-  std::string temporary = (file.parent_path() / (file.stem().string() + ".XXXXXX")).string() +
-                          std::string(kTemporaryEnding);
+  const std::string name =
+      std::format("{}.{}-XXXXXX{}", file.stem().string(), getpid(), kTemporaryEnding);
+  std::string temporary = (file.parent_path() / name).string();
 
   // Makes the file with mode 0600. O_EXLOCK takes the lock in the same step, so a process that
   // cleans up never finds it unlocked.
@@ -196,18 +206,15 @@ std::expected<void, FileError> rename_over(const std::filesystem::path& from,
 }
 
 void remove_leftovers(const std::filesystem::path& folder) {
-  std::error_code error;
-
-  for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
-    if (entry.path().extension() != kTemporaryEnding) continue;
+  for (const std::filesystem::path& file : leftovers_in(folder)) {
     struct stat info{};
-    const char* const path = entry.path().c_str();
+    const char* const path = file.c_str();
 
     // No write of ours makes a link or a pipe.
     const bool ordinary = lstat(path, &info) == 0 && S_ISREG(info.st_mode);
     const Stream stream(ordinary ? std::fopen(path, "re") : nullptr);
 
-    if (!stream || flock(fileno(stream.get()), LOCK_EX | LOCK_NB) == 0) unlink(path);
+    if (stream && flock(fileno(stream.get()), LOCK_EX | LOCK_NB) == 0) unlink(path);
   }
 }
 

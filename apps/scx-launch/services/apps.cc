@@ -132,6 +132,8 @@ class Apps {
 
  private:
   Reply opened(const App& app, const CancelToken& cancel) {
+    // The list that open() made may have taken a while, and nobody can take a started app back.
+    if (cancel.cancelled()) return failure("stopped", "the open was cancelled");
     const Done done = source_->open(app, cancel);
 
     return done ? Reply(Value{nullptr}) : std::unexpected(done.error());
@@ -142,13 +144,20 @@ class Apps {
     Collection found;
     bool stopped = false;
 
+    const auto is_stopped = [&cancel] {
+      return !planted::active(planted::kLaunchListIgnoresCancel) && cancel.cancelled();
+    };
+
     const Done read = source_->each([&](App app) {
-      stopped = !planted::active(planted::kLaunchListIgnoresCancel) && cancel.cancelled();
+      stopped = is_stopped();
 
       return !stopped && found.add(std::move(app));
     });
 
     if (!read) return read;
+
+    // Once more: the cancel may have come after the last entry, or there was none.
+    stopped = stopped || is_stopped();
 
     if (stopped && !planted::active(planted::kLaunchKeepsCancelledList)) {
       return failure("stopped", "the list was cancelled");

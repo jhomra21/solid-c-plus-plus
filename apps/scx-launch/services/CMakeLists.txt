@@ -1,5 +1,5 @@
 # The two typed C++ services of Scx-launch (plans/launcher-l1-design.md, section 5). The engine does not depend on them.
-add_library(scx-launch-services STATIC apps.cc storage.cc)
+add_library(scx-launch-services STATIC apps.cc files.cc storage.cc)
 add_library(scx::launch_services ALIAS scx-launch-services)
 target_include_directories(scx-launch-services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scx-launch-services PUBLIC scx::services scx::core)

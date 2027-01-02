@@ -39,7 +39,7 @@ const directory = Bun.argv[2];
 
 if (directory === undefined) fail("usage: bun tools/tear/release-clean.ts <bin directory>");
 
-if (names.length < 87 || !names.includes("service-empty-unlocked") || replacements.length < 7 || found.length < 8) fail(`read ${names.length} names, ${replacements.length} replacements and ${found.length} texts from the sources`);
+if (names.length < 93 || !names.includes("service-empty-unlocked") || replacements.length < 7 || found.length < 8) fail(`read ${names.length} names, ${replacements.length} replacements and ${found.length} texts from the sources`);
 
 const files = executables(directory).map((path) => ({ path, bytes: readFileSync(path) }));
 

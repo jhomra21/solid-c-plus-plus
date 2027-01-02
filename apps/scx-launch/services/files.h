@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /** What storage.cc needs from the system's files: files_win.cc and files_mac.mm. */
 namespace scx::launch {
@@ -23,7 +24,7 @@ struct FileError {
   std::string message;
 };
 
-/** Every temporary file ends with this, and nothing else in the folder does. */
+/** Every temporary file ends with this: `settings.<process id>-<letters and digits>.scx-tmp`. */
 inline constexpr std::string_view kTemporaryEnding = ".scx-tmp";
 
 #ifdef __APPLE__
@@ -39,9 +40,11 @@ std::expected<std::string, FileError> read_file(const std::filesystem::path& fil
                                                 std::size_t limit);
 
 /**
- * Writes `text` to a new file beside `file`, flushes it to the disk and renames it over `file`, so
- * a reader and a crash find the old text or the new one. A link at `file` is replaced, not
- * followed. On a failure the old file is as it was and the new one is gone.
+ * Writes `text` to a new file beside `file` and renames it over `file`. A reader finds the old text
+ * or the new one, whole, and so does the next start after the process or the system crashed. After
+ * a power cut too, but then the last save may be missing: the text is stored before the rename is,
+ * and nobody waits for the rename. A link at `file` is replaced, not followed. On a failure the old
+ * file is as it was and the new one is gone.
  */
 std::expected<void, FileError> replace_file(const std::filesystem::path& file,
                                             std::string_view text);
@@ -50,9 +53,14 @@ std::expected<void, FileError> replace_file(const std::filesystem::path& file,
 std::expected<void, FileError> rename_over(const std::filesystem::path& from,
                                            const std::filesystem::path& to);
 
+/** The files in the folder with a name that replace_file() gives a temporary one. When the disk
+ * fails on the way, those before it. */
+std::vector<std::filesystem::path> leftovers_in(const std::filesystem::path& folder);
+
 /**
  * Deletes the temporary files that killed processes left. One that is still being written is held
- * by its process (an open handle, or a lock on macOS) and stays.
+ * by its process (an open handle, or a lock on macOS) and stays. So does one that cannot be looked
+ * at.
  */
 void remove_leftovers(const std::filesystem::path& folder);
 

@@ -126,6 +126,7 @@ std::expected<void, std::string> check_environment() {
       kLaunchListIgnoresCancel,
       kLaunchWriteInPlace,
       kLaunchDiskFull,
+      kLaunchCleanUpFails,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { BundleSink } from "../../packages/cli/src/sink.ts";
 import { binary } from "./js.ts";
+import { endProcess } from "./process.ts";
 
 import type { Backend } from "./js.ts";
 
@@ -15,7 +16,8 @@ export const CLI = join("packages", "cli", "src", "main.ts");
 /** What a case runs on: an engine and the preset its executables are in. */
 export type Target = { readonly label: string; readonly backend: Backend };
 
-const hosts = new Set<number>();
+/** The program of each, by process id. */
+const hosts = new Map<number, string>();
 
 export function pidAlive(pid: number): boolean {
   try {
@@ -40,17 +42,7 @@ export function processReport(): string {
 
 /** Ends every host a case started and did not end (a failed case): the suite leaves no process behind. */
 export function killStrays(): number[] {
-  const stray = [...hosts].filter((pid) => pidAlive(pid));
-
-  for (const pid of stray) {
-    try {
-      process.kill(pid);
-    } catch {
-      // It ended between the check and the kill.
-    }
-  }
-
-  return stray;
+  return [...hosts].flatMap(([pid, program]) => (endProcess(pid, program) ? [pid] : []));
 }
 
 /** Waits for a host that was asked to end, then forgets it: a process id can be handed to another program later. */
@@ -177,9 +169,9 @@ abstract class Run {
     });
   }
 
-  protected adopt(pid: number): void {
+  protected adopt(pid: number, program: string): void {
     this.pid = pid;
-    hosts.add(pid);
+    hosts.set(pid, program);
   }
 
   /** The `reload` lines the host traced, in order. */
@@ -276,7 +268,7 @@ export class HostRun extends Run {
 
     const child = Bun.spawn([hostPath(target, extra), "--bundle", run.sink.path, "--dev", "--dev-parent", String(process.pid), ...run.hostArguments(extra)], { stdout: "pipe", stderr: "pipe", env: environment(extra) });
 
-    run.adopt(child.pid);
+    run.adopt(child.pid, hostPath(target, extra));
     run.listen(child);
 
     return run;
@@ -319,7 +311,7 @@ export class CliRun extends Run {
     this.listen(child);
     const pid = await until("the host's process id", () => /scx dev: host pid (\d+)/u.exec(this.out)?.[1], 60_000);
 
-    this.adopt(Number(pid));
+    this.adopt(Number(pid), hostPath(target, extra));
   }
 
   cliPid(): number {
@@ -360,7 +352,7 @@ export class CliRun extends Run {
   async stop(): Promise<void> {
     if (this.cliAlive()) await this.killCli();
 
-    if (pidAlive(this.pid)) process.kill(this.pid);
+    endProcess(this.pid, hosts.get(this.pid) ?? "");
     await forget(this.pid);
     this.keepLogs();
   }
