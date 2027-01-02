@@ -14,30 +14,32 @@ import { judge, labelsOf, next, opened } from "../gen/edit-checks.ts";
 import { EDIT_HOSTS, EDIT_SIDES } from "../hosts/edit-host.ts";
 import { describeNote } from "../hosts/describe-note.ts";
 
-import type { Limits, Operation } from "../../e2e/edit-cli.ts";
+import type { Limits, Operation, Own } from "../../e2e/edit-cli.ts";
 import type { Model } from "../gen/edit-checks.ts";
 
 const STEPS = 40;
 
 /** The least share of the runs that reaches each, in percent: half of the lowest of seeds 1 to 6 (tools/tear/README.md). */
 const COVER = {
-  "edit:app-wrote": 27,
-  "edit:app-wrote-focused": 20,
-  "edit:code-point-backspace": 18,
-  "edit:composition-cancelled": 8,
-  "edit:composition-committed": 23,
-  "edit:composition-interrupted": 42,
-  "edit:composition-over-selection": 9,
-  "edit:echo": 33,
-  "edit:full": 15,
-  "edit:joined-deletion": 25,
-  "edit:joined-typing": 39,
-  "edit:lines": 21,
-  "edit:redo": 12,
-  "edit:stale": 12,
-  "edit:typed-over-selection": 22,
-  "edit:undo": 34,
-  "edit:up-or-down": 7,
+  "edit:app-wrote": 30,
+  "edit:app-wrote-focused": 26,
+  "edit:app-wrote-twice": 6,
+  "edit:code-point-backspace": 16,
+  "edit:composition-cancelled": 10,
+  "edit:composition-committed": 19,
+  "edit:composition-interrupted": 39,
+  "edit:composition-over-selection": 7,
+  "edit:cut-by-bytes": 7,
+  "edit:cut-by-units": 11,
+  "edit:echo": 28,
+  "edit:joined-deletion": 17,
+  "edit:joined-typing": 41,
+  "edit:lines": 22,
+  "edit:redo": 16,
+  "edit:stale": 14,
+  "edit:typed-over-selection": 20,
+  "edit:undo": 33,
+  "edit:up-or-down": 8,
 };
 
 const letter = g.element([...LETTERS]);
@@ -56,12 +58,20 @@ const type = g.object({ op: g.constant("type" as const), text: g.frequency([5, g
 /** A mark typed wrong and taken back. */
 const mistype = g.object({ op: g.constant("mistype" as const), letter, mark: g.element([...MARKS]) });
 
-const paste = g.object({ op: g.constant("paste" as const), text: text(6) });
+const paste = g.object({ op: g.constant("paste" as const), text: g.frequency([4, text(6)], [1, g.tuple(g.element(BREAKS.map(named)))]) });
+
+/** The field's own text, which the engine has as a view. */
+const itself = g.object({ op: g.constant("itself" as const), from: g.element(["text", "selected", "composition", "composition"] as const), pasted: g.bool() });
+
 const move = g.object({ op: g.constant("command" as const), command: g.element(MOVES.flatMap((name) => [`move_${name}`, `select_${name}`])), times: g.int(1, 3) });
-const remove = g.object({ op: g.constant("command" as const), command: g.element(["delete_backward", "delete_backward", ...DELETES]), times: g.int(1, 3) });
+const remove = g.object({ op: g.constant("command" as const), command: g.element(["delete_backward", "delete_backward", "delete_forward", "delete_forward", ...DELETES]), times: g.int(1, 3) });
 const other = g.object({ op: g.constant("command" as const), command: g.element(["select_all", "insert_newline", "insert_line_break", "insert_tab", "transpose", "copy", "cut", "paste", "cancel"]), times: g.constant(1) });
 const history = g.object({ op: g.constant("command" as const), command: g.element(["undo", "undo", "redo"]), times: g.int(1, 3) });
 const wild = g.object({ op: g.constant("wild" as const), command: g.element(["move_left", "select_right", "move_up", "select_down", "move_line_start", "move_line_end", "delete_to_line_start", "delete_to_line_end"]), at: offset, upstream: g.bool() });
+
+/** Most carets are at the end, where there is nothing to delete forward. */
+const fromStart = g.object({ op: g.constant("fromStart" as const), command: g.element(DELETES) });
+
 const allTheWay = g.object({ op: g.constant("allTheWay" as const) });
 const select = g.object({ op: g.constant("select" as const), anchor: offset, focus: offset, upstream: g.bool() });
 
@@ -79,15 +89,17 @@ const preedit = g.object({
 });
 
 const commit = g.object({ op: g.constant("commit" as const), text: text(4), before: range, after: range });
-const end = g.object({ op: g.element(["cancelIme", "finish", "cancel"]) });
+const end = g.object({ op: g.element(["cancelIme", "cancelIme", "finish", "cancel"]) });
 
 /** What the app does with the text it was told of: writes it back, changes it, or writes something else. */
 const value = g.object({
   op: g.constant("value" as const),
-  how: g.frequency([3, g.constant("echo")], [2, g.constant("upper")], [2, g.constant("without-a")], [1, g.constant("around")], [1, g.constant("new")], [1, g.constant("empty")]),
+  how: g.frequency([3, g.constant("echo")], [2, g.constant("upper")], [2, g.constant("without-a")], [1, g.constant("around")], [1, g.constant("new")], [1, g.constant("empty")], [1, g.constant("unclean")]),
   text: text(5),
   /** How many edits it has not heard of yet. */
   behind: g.frequency([5, g.constant(0)], [2, g.int(1, 2)]),
+  /** Writes a second time before the user types. */
+  again: g.frequency([3, g.constant(false)], [1, g.constant(true)]),
 });
 
 const focus = g.object({ op: g.constant("focus" as const), on: g.bool() });
@@ -105,6 +117,7 @@ const start = g.object({
   op: g.constant("open" as const),
   multiline: g.frequency([2, g.constant(true)], [1, g.constant(false)]),
   max_utf16: g.frequency([2, g.constant(0)], [1, g.int(3, 14)]),
+  max_bytes: g.frequency([4, g.constant(1 << 20)], [1, g.int(4, 24)]),
   columns: g.frequency([1, g.constant(0)], [2, g.int(1, 5)]),
   rtl: g.frequency([3, g.constant(false)], [1, g.constant(true)]),
   /** Near the end of its 32 bits too, where it wraps around. */
@@ -112,17 +125,19 @@ const start = g.object({
 });
 
 type Act =
-  | { readonly op: "open"; readonly multiline: boolean; readonly max_utf16: number; readonly columns: number; readonly rtl: boolean; readonly seq: number }
+  | { readonly op: "open"; readonly multiline: boolean; readonly max_utf16: number; readonly max_bytes: number; readonly columns: number; readonly rtl: boolean; readonly seq: number }
   | { readonly op: "type" | "paste"; readonly text: readonly string[] }
+  | { readonly op: "itself"; readonly from: Own; readonly pasted: boolean }
   | { readonly op: "mistype"; readonly letter: string; readonly mark: string }
   | { readonly op: "command"; readonly command: string; readonly times: number }
   | { readonly op: "wild"; readonly command: string; readonly at: number; readonly upstream: boolean }
   | { readonly op: "allTheWay" }
+  | { readonly op: "fromStart"; readonly command: string }
   | { readonly op: "select"; readonly anchor: number; readonly focus: number; readonly upstream: boolean }
   | { readonly op: "preedit"; readonly text: readonly string[]; readonly start: number; readonly end: number; readonly clauses: readonly (readonly number[])[]; readonly before: number; readonly after: number }
   | { readonly op: "commit"; readonly text: readonly string[]; readonly before: number; readonly after: number }
   | { readonly op: "cancelIme" | "finish" | "cancel" }
-  | { readonly op: "value"; readonly how: string; readonly text: readonly string[]; readonly behind: number }
+  | { readonly op: "value"; readonly how: string; readonly text: readonly string[]; readonly behind: number; readonly again: boolean }
   | { readonly op: "focus"; readonly on: boolean }
   | { readonly op: "limits"; readonly limits: Required<Limits> };
 
@@ -143,6 +158,8 @@ function valueOf(action: Extract<Act, { op: "value" }>, model: Model): string {
       return `(${model.text})`;
     case "empty":
       return "";
+    case "unclean":
+      return `${model.text}\u0000`;
     default:
       return drawn;
   }
@@ -152,19 +169,23 @@ function operationsOf(action: Act, model: Model): readonly Operation[] {
   switch (action.op) {
     case "open":
       return [
-        { op: "open", multiline: action.multiline, max_utf16: action.max_utf16, seq: action.seq },
+        { op: "open", multiline: action.multiline, max_utf16: action.max_utf16, max_bytes: action.max_bytes, seq: action.seq },
         { op: "view", columns: action.columns, rtl: action.rtl },
         { op: "focus", on: true },
       ];
     case "type":
     case "paste":
       return [{ op: "insert", text: joined(action.text), pasted: action.op === "paste" }];
+    case "itself":
+      return [{ op: "insert", from: action.from, pasted: action.pasted }];
     case "mistype":
       return [{ op: "insert", text: action.letter }, { op: "insert", text: action.mark }, { op: "run", command: "delete_backward" }];
     case "command":
       return Array.from({ length: action.times }, () => ({ op: "run", command: action.command }) as const);
     case "wild":
       return [{ op: "run", command: action.command, wild: action.at, upstream: action.upstream }];
+    case "fromStart":
+      return [{ op: "run", command: "move_doc_start" }, { op: "run", command: action.command }];
     case "allTheWay": {
       const steps = model.past.length + model.future.length;
       const times = (command: string, count: number) => Array.from({ length: count }, () => ({ op: "run", command }) as const);
@@ -179,8 +200,13 @@ function operationsOf(action: Act, model: Model): readonly Operation[] {
       return [{ op: "ime", kind: "commit", text: joined(action.text), before: action.before, after: action.after }];
     case "cancelIme":
       return [{ op: "ime", kind: "cancel" }];
-    case "value":
-      return [{ op: "value", text: valueOf(action, model), seq: (model.seq - action.behind + 2 ** 32) % 2 ** 32 }];
+    case "value": {
+      const text = valueOf(action, model);
+      const seq = (model.seq - action.behind + 2 ** 32) % 2 ** 32;
+
+      return [{ op: "value", text, seq }, ...(action.again ? [{ op: "value", text: `(${text})`, seq } as const] : [])];
+    }
+
     case "limits":
       return [{ op: "limits", ...action.limits }];
     case "select":
@@ -209,11 +235,13 @@ export default test<Act, State, typeof EDIT_HOSTS>({
       generated("type", type, 90),
       generated("mistype", mistype, 6),
       generated("paste", paste, 20),
+      generated("itself", itself, 8),
       generated("move", move, 40),
       generated("remove", remove, 40),
       generated("other", other, 12),
       generated("history", history, 20),
       generated("allTheWay", allTheWay, 6),
+      generated("fromStart", fromStart, 8),
       generated("wild", wild, 6),
       generated("select", select, 25),
       generated("preedit", preedit, 35),

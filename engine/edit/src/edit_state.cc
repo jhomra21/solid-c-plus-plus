@@ -56,20 +56,38 @@ void cut(std::string& text, std::size_t size) {
   text.resize(text::is_grapheme_boundary(text, size) ? size : text::prev_grapheme(text, size));
 }
 
-/** Emoji, flags, keycaps and variation sequences, which Backspace takes whole: a code point from
- * U+1F000 on, a presentation selector or the keycap's frame. No script with marks is up there. */
-bool is_symbol(std::string_view cluster) {
-  constexpr std::string_view kTextStyle = "\xEF\xB8\x8E";
-  constexpr std::string_view kEmojiStyle = "\xEF\xB8\x8F";
-  constexpr std::string_view kKeycap = "\xE2\x83\xA3";
-  constexpr std::string_view kFirstSymbol = "\xF0\x9F";
+/** From `first` up to and without `end`, in UTF-8, which sorts as its code points do. */
+struct Points {
+  std::string_view first;
+  std::string_view end;
+};
 
+/** What makes a cluster one that Backspace takes whole: the variation selectors, the keycap's frame
+ * and everything from U+1F000 on. No script with marks is up there, but the other selectors are
+ * (U+E0100 to U+E01EF). */
+constexpr auto kWhole = std::to_array<Points>({
+    {.first = "\xE1\xA0\x8B", .end = "\xE1\xA0\x8E"},  // U+180B to U+180D
+    {.first = "\xE1\xA0\x8F", .end = "\xE1\xA0\x90"},  // U+180F
+    {.first = "\xE2\x83\xA3", .end = "\xE2\x83\xA4"},  // U+20E3
+    {.first = "\xEF\xB8\x80", .end = "\xEF\xB8\x90"},  // U+FE00 to U+FE0F
+    {.first = "\xF0\x9F\x80\x80", .end = "\xF5"},
+});
+
+/** Emoji, flags, keycaps and variation sequences. */
+bool is_symbol(std::string_view cluster) {
   for (std::size_t at = 0; at < cluster.size(); ++at) {
-    // UTF-8 sorts as its code points do, and string_view compares bytes without a sign.
-    if (!is_inside_code_point(cluster, at) && cluster.substr(at) >= kFirstSymbol) return true;
+    if (is_inside_code_point(cluster, at)) continue;
+    const std::string_view rest = cluster.substr(at);
+
+    // string_view compares bytes without a sign.
+    if (std::ranges::any_of(kWhole, [rest](const Points& points) {
+          return rest >= points.first && rest < points.end;
+        })) {
+      return true;
+    }
   }
 
-  return cluster.contains(kTextStyle) || cluster.contains(kEmojiStyle) || cluster.contains(kKeycap);
+  return false;
 }
 
 bool is_older(std::uint32_t seq, std::uint32_t than) {
@@ -258,14 +276,20 @@ void EditState::move(Command command, bool extend, const Navigator& navigator) {
 
 Caret EditState::sideways(bool right, bool collapse, const Navigator& navigator) const {
   if (!collapse) return navigator.visual(focus(), right ? 1 : -1);
-  const Span span = selected();
 
-  return caret_at(right == navigator.is_rtl(focus()) ? span.start : span.end);
+  return edge(right != navigator.is_rtl(focus()));
+}
+
+/** Where the edge is the focus, its affinity says on which line it is. */
+Caret EditState::edge(bool end) const {
+  const Span span = selected();
+  const std::size_t at = end ? span.end : span.start;
+
+  return at == selection_.focus ? focus() : caret_at(at);
 }
 
 Caret EditState::vertically(bool down, bool collapse, const Navigator& navigator) {
-  const Span span = selected();
-  const Caret from = collapse ? caret_at(down ? span.end : span.start) : focus();
+  const Caret from = collapse ? edge(down) : focus();
   const Caret next = navigator.vertical(from, down ? 1 : -1, &goal_x_);
 
   if (next != from) return next;
@@ -518,8 +542,15 @@ void EditState::put(std::string_view utf8, Origin origin) {
 Change EditState::insert(std::string_view utf8, Origin origin) {
   if (limits_.read_only) return {};
   const Mark before = mark();
+  std::string kept;
 
-  finish();
+  // `utf8` may be a view of what finish() frees or changes.
+  if (composition_) {
+    kept = utf8;
+    utf8 = kept;
+    finish();
+  }
+
   put(utf8, origin);
 
   return since(before);
@@ -581,16 +612,18 @@ EditState::Span EditState::ime_span(const ImeEvent& event) const {
 }
 
 void EditState::preedit(const ImeEvent& event) {
-  Composition next{.text = clean_text(event.text, limits_.multiline)};
+  std::string clean = clean_text(event.text, limits_.multiline);
 
-  cut(next.text, kMaxPreeditBytes);
+  cut(clean, kMaxPreeditBytes);
 
-  if (next.text.empty()) {
+  if (clean.empty()) {
     drop_composition();
 
     return;
   }
 
+  // Not `clean` itself, which has room for all that was sent.
+  Composition next{.text = std::string(std::string_view(clean))};
   const Span span = ime_span(event);
 
   if (!composition_) history_.close();
@@ -681,14 +714,24 @@ void EditState::set_text(std::string_view value) {
           value.substr(change.start, change.after - change.start));
   history_.clear();
 
-  if (focused_) {
-    selection_ = {
-        .anchor = narrow(boundary_from(moved(selection_.anchor, change))),
-        .focus = narrow(boundary_from(moved(selection_.focus, change))),
-    };
-  } else {
+  if (!focused_) {
     selection_ = collapsed(text_.size());
+
+    return;
   }
+
+  const std::size_t focus = moved(selection_.focus, change);
+  const std::size_t settled = boundary_from(focus);
+
+  // A caret between two letters that are still there is on the line it was on.
+  const bool stays =
+      settled == focus && (selection_.focus < change.start || selection_.focus > change.before);
+
+  selection_ = {
+      .anchor = narrow(boundary_from(moved(selection_.anchor, change))),
+      .focus = narrow(settled),
+      .affinity = stays ? selection_.affinity : Affinity::kDownstream,
+  };
 }
 
 Change EditState::set_value(std::string_view utf8, std::uint32_t app_seq) {
@@ -703,6 +746,8 @@ Change EditState::set_value(std::string_view utf8, std::uint32_t app_seq) {
   if (is_older(app_seq, seq_) && !planted::active(planted::kValueStaleApplied)) return {};
   std::string value = clean_text(utf8, limits_.multiline);
 
+  // An echo, also when the text is over a limit that came later.
+  if (value == text_) return {};
   fit(value, {.start = 0, .end = text_.size()});
 
   if (value == text_) return {};

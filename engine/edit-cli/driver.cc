@@ -229,15 +229,33 @@ Driver::Result Driver::view(Reader& reader) {
   return state({});
 }
 
+std::expected<std::string_view, std::string> Driver::source(Reader& reader,
+                                                            std::string_view given) const {
+  if (!reader.has("from")) return given;
+  const std::string from = reader.text("from");
+
+  if (from == "text") return state_.text();
+
+  if (from == "selected") return state_.selected_text();
+
+  if (from != "composition") return std::unexpected("from has to be text, selected or composition");
+  const edit::Composition* composition = state_.composition();
+
+  return composition == nullptr ? std::string_view{} : std::string_view(composition->text);
+}
+
 Driver::Result Driver::insert(Reader& reader) {
   const std::string text = text_of(reader);
+  const auto input = source(reader, text);
 
   const edit::Origin origin = reader.flag("pasted") ? edit::Origin::kPasted : edit::Origin::kTyped;
 
   if (const std::string problem = reader.problem(); !problem.empty())
     return std::unexpected(problem);
 
-  return state(state_.insert(text, origin));
+  if (!input) return std::unexpected(input.error());
+
+  return state(state_.insert(*input, origin));
 }
 
 Driver::Result Driver::command(Reader& reader) {
@@ -302,12 +320,15 @@ Driver::Result Driver::select(Reader& reader) {
 
 Driver::Result Driver::value(Reader& reader) {
   const std::string text = text_of(reader);
+  const auto input = source(reader, text);
   const std::uint32_t seq = reader.number("seq");
 
   if (const std::string problem = reader.problem(); !problem.empty())
     return std::unexpected(problem);
 
-  return state(state_.set_value(text, seq));
+  if (!input) return std::unexpected(input.error());
+
+  return state(state_.set_value(*input, seq));
 }
 
 Driver::Result Driver::focus(Reader& reader) {
@@ -396,6 +417,20 @@ Driver::Result Driver::keys(Reader& reader) {
   };
 }
 
+/** What the preedit holds of memory, which can be more than its length. */
+Driver::Result Driver::memory(Reader& reader) {
+  if (const std::string problem = reader.problem(); !problem.empty())
+    return std::unexpected(problem);
+  const edit::Composition* composition = state_.composition();
+
+  return json::Value{
+      .data =
+          json::Object{
+              member("preedit", number(composition == nullptr ? 0 : composition->text.capacity())),
+          },
+  };
+}
+
 std::expected<json::Value, std::string> Driver::run(const json::Value& operation) {
   Reader reader(operation);
   const std::string name = reader.text("op");
@@ -416,6 +451,7 @@ std::expected<json::Value, std::string> Driver::run(const json::Value& operation
       {"finish", &Driver::finish},
       {"cancel", &Driver::cancel},
       {"keys", &Driver::keys},
+      {"memory", &Driver::memory},
   });
 
   const std::span operations(kOperations);

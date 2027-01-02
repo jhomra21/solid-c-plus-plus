@@ -39,6 +39,8 @@ export type Model = Spot & {
   readonly open: Open | null;
   /** The column Up and Down go back to. */
   readonly goal: number | null;
+  /** The edit after which the app last changed the text, for a label. */
+  readonly wroteAt: number | null;
 };
 
 export const MAX_BYTES = 1 << 20;
@@ -85,6 +87,23 @@ export function cleaned(text: string, multiline: boolean): string {
     .replaceAll(/\p{Cc}/gu, (control) => (control === "\t" || control === "\n" || control > "\u007F" ? control : ""));
 }
 
+/** The text that an operation passes, or the field's own text at the moment of the call. */
+function given(model: Model, operation: Extract<Operation, { op: "insert" | "value" }>): string {
+  switch (operation.from) {
+    case "text":
+      return model.text;
+    case "selected":
+      return model.text.slice(startOf(model), endOf(model));
+    case "composition":
+      return model.composition?.text ?? "";
+    default:
+      return operation.text ?? "";
+  }
+}
+
+/** A value is an echo when the field holds it already, as the field would clean it. No limit has a say. */
+const isEcho = (model: Model, raw: string): boolean => raw === model.text || cleaned(raw, model.limits.multiline) === model.text;
+
 /** As many clusters of `text` as the field has room for beside `rest`. */
 function fitting(text: string, rest: string, limits: Required<Limits>): string {
   let taken = "";
@@ -117,6 +136,7 @@ export function opened(limits: Limits, seq = 0): Model {
     future: [],
     open: null,
     goal: null,
+    wroteAt: null,
   };
 }
 
@@ -267,11 +287,18 @@ function navigated(model: Model, run: Run, answer: ReturnType<typeof caret>): Re
   return caret(at, exact && run.upstream === true);
 }
 
+/** An end of the selection. Where it is the focus it is the caret, on the line where the caret is. */
+function edgeOf(model: Model, end: boolean): ReturnType<typeof caret> {
+  const at = end ? endOf(model) : startOf(model);
+
+  return caret(at, at === model.focus && model.upstream);
+}
+
 /** Up and Down leave a selection from its near edge. */
 function leaving(model: Model, down: boolean, extend: boolean): ReturnType<typeof caret> {
   if (extend || !isRange(model)) return caret(model.focus, model.upstream);
 
-  return caret(down ? endOf(model) : startOf(model));
+  return edgeOf(model, down);
 }
 
 /** The place on the line above or below, or nothing, and the column that Up and Down go back to. */
@@ -329,14 +356,14 @@ function moved(model: Model, run: Run, name: string, extend: boolean): Model {
   if (name === "up" || name === "down") return vertical(model, run, name === "down", extend);
   const still = { ...model, goal: null };
 
-  if (!extend && isRange(model) && (name === "left" || name === "right")) return selecting(still, caret((name === "right") === model.rtl ? startOf(model) : endOf(model)));
+  if (!extend && isRange(model) && (name === "left" || name === "right")) return selecting(still, edgeOf(model, (name === "right") !== model.rtl));
   const next = destination(model, run, name);
 
   return selecting(still, extend ? { ...next, anchor: model.anchor } : next);
 }
 
 /** Emoji, flags, keycaps and variation sequences go whole. */
-const isSymbol = (cluster: string): boolean => [...cluster].some((point) => (point.codePointAt(0) ?? 0) >= 0x1f000 || ["\uFE0E", "\uFE0F", "\u20E3"].includes(point));
+const isSymbol = (cluster: string): boolean => [...cluster].some((point) => (point.codePointAt(0) ?? 0) >= 0x1f000 || /[\p{Variation_Selector}\u20E3]/u.test(point));
 
 function backspaced(model: Model): number {
   const start = before(clusterCuts(model.text), model.focus);
@@ -467,6 +494,15 @@ function shared(one: readonly string[], other: readonly string[]): number {
   return differs < 0 ? one.length : differs;
 }
 
+/** Whether the character before a place and the one after it are both of the text that did not change. */
+function isApart(old: string, next: string, at: number): boolean {
+  const [from, to] = [[...old], [...next]];
+  const ahead = shared(from, to);
+  const behind = shared(from.slice(ahead).reverse(), to.slice(ahead).reverse());
+
+  return at < from.slice(0, ahead).join("").length || at > from.slice(0, from.length - behind).join("").length;
+}
+
 /** The place in the new text of a place in the old one: before the change it stays, after it, it moves along, and inside is its end. */
 function carried(old: string, next: string, at: number): number {
   const [from, to] = [[...old], [...next]];
@@ -482,13 +518,16 @@ function carried(old: string, next: string, at: number): number {
 const landing = (model: Model, raw: string): string => fitting(cleaned(raw, model.limits.multiline), "", model.limits);
 
 function valued(model: Model, raw: string, seq: number): Model {
-  if (raw === model.text || isOlder(seq, model.seq)) return model;
+  if (isEcho(model, raw) || isOlder(seq, model.seq)) return model;
   const text = landing(model, raw);
 
   if (text === model.text) return model;
   const place = (at: number): number => (model.focused ? settle(text, carried(model.text, text, at)) : text.length);
 
-  return { ...model, text, anchor: place(model.anchor), focus: place(model.focus), upstream: false, composition: null, past: [], future: [], open: null, goal: null };
+  // A caret between two letters that are still there is on the line it was on.
+  const stays = model.focused && isApart(model.text, text, model.focus) && place(model.focus) === carried(model.text, text, model.focus);
+
+  return { ...model, text, anchor: place(model.anchor), focus: place(model.focus), upstream: stays && model.upstream, composition: null, past: [], future: [], open: null, goal: null, wroteAt: model.seq };
 }
 
 /** No maximum is a very large one. */
@@ -536,7 +575,7 @@ function byApp(model: Model, operation: OfApp): Model {
     case "view":
       return { ...model, columns: operation.columns ?? 0, rtl: operation.rtl ?? false };
     case "value":
-      return valued(model, operation.text ?? "", operation.seq ?? 0);
+      return valued(model, given(model, operation), operation.seq ?? 0);
     case "focus":
       return operation.on ? { ...model, focused: true } : { ...finished(model), open: null, focused: false };
   }
@@ -556,7 +595,7 @@ export function next(model: Model, operation: Operation): Model {
 
   switch (operation.op) {
     case "insert":
-      return model.limits.read_only ? model : put(finished(model), operation.text ?? "", operation.pasted === true ? "alone" : "typing");
+      return model.limits.read_only ? model : put(finished(model), given(model, operation), operation.pasted === true ? "alone" : "typing");
     case "run":
       return ran(model, operation);
     case "ime":
@@ -602,10 +641,10 @@ const show = (value: Plain): string => JSON.stringify(value);
 
 function judgeValue({ operation, from, was, seen }: Judged): void {
   if (operation.op !== "value") return;
-  const raw = operation.text ?? "";
+  const raw = given(from, operation);
   const same = !differs([summary(was), was.steps, [false, false, false]], [summary(seen), seen.steps, seen.changed]);
 
-  if (raw === was.text) {
+  if (isEcho(from, raw)) {
     assert(same, "value-echo-is-noop", `the value ${show(raw)} is the text already, and it made ${show(summary(was))} into ${show(summary(seen))}`);
   } else if (isOlder(operation.seq ?? 0, was.seq)) {
     assert(same, "stale-value-ignored", `the value ${show(raw)} is from edit ${operation.seq ?? 0} and the last is ${was.seq}, and the text became ${show(seen.text)}`);
@@ -622,7 +661,7 @@ function mayCut({ operation, from, was }: Judged): boolean {
     case "finish":
       return true;
     case "value":
-      return operation.text !== was.text && !isOlder(operation.seq ?? 0, was.seq);
+      return !isEcho(from, given(from, operation)) && !isOlder(operation.seq ?? 0, was.seq);
     case "run":
       return from.composition !== null && !operation.command.startsWith("delete_");
     default:
@@ -656,7 +695,8 @@ export function judge(judged: Judged): void {
   const steps = to.past.length + to.future.length;
 
   if (isStep) assert(seen.text === to.text, "undo-redo-roundtrip", `${operation.command} gave ${show(seen.text)} and not ${show(to.text)}`);
-  assert(seen.steps === steps, "undo-redo-roundtrip", `after ${show(operation)} there are ${seen.steps} steps and not ${steps}`);
+  // Where the text is wrong, that is the failure, and the last rule names it.
+  assert(seen.steps === steps || seen.text !== to.text, "undo-redo-roundtrip", `after ${show(operation)} there are ${seen.steps} steps and not ${steps}`);
   assert(!differs(summary(seen), expected(to)), "edit-matches-model", `${show(operation)} gave ${show(summary(seen))} and not ${show(expected(to))}`);
   assert(!differs(seen.changed, changes(from, to)), "edit-matches-model", `${show(operation)} says that text, selection and composition changed: ${show(seen.changed)}, not ${show(changes(from, to))}`);
 }
@@ -678,6 +718,42 @@ function tookMark(each: Case): boolean {
   return isRun(each, /^delete_backward$/u) && !isRange(from) && from.composition === null && wrote(each) && from.text.length - to.text.length < cluster;
 }
 
+/** The clean text that an operation puts in, and what stays beside it. */
+function entering({ operation, from }: Case): { readonly text: string; readonly rest: string } | undefined {
+  const { multiline, read_only: isReadOnly } = from.limits;
+
+  if (operation.op === "value") {
+    const raw = given(from, operation);
+
+    return isEcho(from, raw) || isOlder(operation.seq ?? 0, from.seq) ? undefined : { text: cleaned(raw, multiline), rest: "" };
+  }
+
+  if (isReadOnly) return undefined;
+
+  if (operation.op === "insert") {
+    const ready = finished(from);
+
+    return { text: cleaned(given(from, operation), multiline), rest: ready.text.slice(0, startOf(ready)) + ready.text.slice(endOf(ready)) };
+  }
+
+  if (operation.op !== "ime" || operation.kind !== "commit") return undefined;
+  const [start, end] = replacedBy(from, operation);
+
+  return { text: cleaned(operation.text ?? "", multiline), rest: from.text.slice(0, start) + from.text.slice(end) };
+}
+
+/** The limit, and not the other one or the cleaning, is why less went in. */
+function cutBy(each: Case, limit: "units" | "bytes"): boolean {
+  const entry = entering(each);
+
+  if (entry === undefined) return false;
+  const { limits } = each.from;
+  const alone = limit === "units" ? { ...limits, max_bytes: MAX_BYTES } : { ...limits, max_utf16: 0 };
+  const taken = fitting(entry.text, entry.rest, alone);
+
+  return taken !== entry.text && taken === fitting(entry.text, entry.rest, limits);
+}
+
 /** The rare states a run has to reach ([edit-shares] in tools/tear/README.md). */
 const LABELS = {
   "edit:undo": (each) => isRun(each, /^undo$/u) && each.from.past.length > each.to.past.length,
@@ -689,11 +765,13 @@ const LABELS = {
   "edit:composition-committed": (each) => isIme(each, "commit") && ended(each),
   "edit:composition-cancelled": (each) => isIme(each, "cancel") && ended(each),
   "edit:composition-interrupted": (each) => each.operation.op !== "ime" && ended(each),
-  "edit:echo": ({ operation, from }) => operation.op === "value" && operation.text === from.text && from.text !== "",
-  "edit:stale": ({ operation, from }) => operation.op === "value" && operation.text !== from.text && isOlder(operation.seq ?? 0, from.seq),
+  "edit:echo": ({ operation, from }) => operation.op === "value" && isEcho(from, given(from, operation)) && from.text !== "",
+  "edit:stale": ({ operation, from }) => operation.op === "value" && !isEcho(from, given(from, operation)) && isOlder(operation.seq ?? 0, from.seq),
   "edit:app-wrote": (each) => each.operation.op === "value" && wrote(each),
   "edit:app-wrote-focused": (each) => each.operation.op === "value" && wrote(each) && each.from.focused,
-  "edit:full": (each) => isTyped(each) && !wrote(each) && each.from.limits.max_utf16 > 0 && !each.from.limits.read_only,
+  "edit:app-wrote-twice": (each) => each.operation.op === "value" && wrote(each) && each.from.wroteAt === each.from.seq,
+  "edit:cut-by-units": (each) => cutBy(each, "units"),
+  "edit:cut-by-bytes": (each) => cutBy(each, "bytes"),
   "edit:lines": ({ from, to }) => to.text.length > from.text.length && to.text.includes("\n"),
   "edit:up-or-down": (each) => isRun(each, /_(?:up|down)$/u) && each.from.focus !== each.to.focus,
   "edit:code-point-backspace": tookMark,

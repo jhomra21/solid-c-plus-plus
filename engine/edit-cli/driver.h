@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <string>
+#include <string_view>
 
 #include "columns.h"
 #include "reader.h"
@@ -32,6 +33,10 @@ class Driver {
   Result cancel(Reader& reader);
   static Result binding(Reader& reader);
   Result keys(Reader& reader);
+  Result memory(Reader& reader);
+
+  /** `given`, or the view of the field's own text that the member `from` names. */
+  std::expected<std::string_view, std::string> source(Reader& reader, std::string_view given) const;
 
   json::Value state(const edit::Change& change) const;
 

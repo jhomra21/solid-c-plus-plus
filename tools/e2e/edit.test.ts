@@ -49,7 +49,7 @@
  * 24. A commit with no preedit before it does not replace the selection, or an empty commit or preedit deletes it.
  *     [ime-commit-without-preedit]
  * 25. A field at its limit cuts the preedit while it is composed, or its commit passes the limit. [composition-at-limit]
- * 26. A preedit without end grows the memory. [preedit-bounded]
+ * 26. A preedit without end grows the memory; or it is cut and its string still holds the memory of all that was sent. [preedit-bounded]
  * 27. A caret move, a typed letter, `set_selection`, undo, a value or `read_only` during a composition loses the preedit, leaves it at a
  *     place that has moved, or keeps it. [composition-interrupted]
  *
@@ -77,16 +77,27 @@
  * 39. Native and WebAssembly give different results. [hosts-agree]
  * 40. The test program takes an operation it does not know, or a wrong member, and a test passes that tested nothing. [host-refuses]
  *
+ * Found in review, each with a case that failed before its fix:
+ *
+ * 41. A call finishes the composition before it reads its input, and the input is a view of the field's own text: freed or changed memory.
+ *     [input-views]
+ * 42. A value that is the text once it is cleaned is cut by a limit that came later, and so is no echo. [echo-before-limits]
+ * 43. The affinity of a caret that does not move is lost: Down from the end of a wrapped line starts on the next one, and a value that
+ *     changes other text moves the caret to the next line. [affinity-kept]
+ * 44. Backspace right after typing takes the variation selector and leaves its base, for any selector but the two of emoji. [backspace-units]
+ * 45. A label of the tear model counts an insert that came to nothing by cleaning as one that a limit cut, so the cut is never reached and
+ *     the share says it is. [cuts-are-cuts]
+ *
  * That no file of the library includes the tree, the platform layer or the GPU is the lint rule `restrict-layer-includes`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { NamedKey } from "../../schema/generated/keys.ts";
-import { bytesOf, cleaned, clusterCuts, next, opened, wordStops } from "../tear/gen/edit-checks.ts";
+import { bytesOf, cleaned, clusterCuts, labelsOf, next, opened, wordStops } from "../tear/gen/edit-checks.ts";
 import { BREAKS, HEBREW_QUOTE, LETTERS, MARKS, SPACES, SYMBOLS } from "../tear/gen/edit-texts.ts";
 import { EditProgram, startProgram, TARGET } from "./edit-cli.ts";
 
-import type { Clause, Limits, Operation, Seen } from "./edit-cli.ts";
+import type { Clause, Limits, Operation, Own, Seen } from "./edit-cli.ts";
 
 const program = new EditProgram(TARGET);
 
@@ -401,6 +412,9 @@ describe("commands", () => {
     expect((await last({}, [...typed("किं"), back])).text).toBe("कि");
     expect((await last({}, [...typed("ע\u05B8"), back])).text).toBe("ע");
 
+    // So does what a variation selector chose, whichever of them it is.
+    for (const chosen of ["\u2229\uFE00", "\u1820\u180B", "\u1820\u180F", "\u845B\u{E0100}", "\u845B\u{E01EF}"]) expect((await last({}, [type(`a${chosen}`), back])).text).toBe("a");
+
     // Symbols go whole, also typed.
     for (const symbol of [FAMILY, "🇪🇸", "👍🏽", "1️⃣", "❤️"]) expect((await last({}, [type(`a${symbol}`), back])).text).toBe("a");
 
@@ -484,6 +498,47 @@ describe("commands", () => {
     expect(await after("|abcdefgh", [{ op: "view", columns: 3 }, run("move_line_end"), run("move_line_start")])).toBe("|abcdefgh");
     // In a single-line field the keys are the app's.
     expect(await after("a[b]c", [run("move_up"), run("select_down")], {})).toBe("a[b]c");
+  });
+
+  test("[affinity-kept] a caret that stays where it is stays on its line", async () => {
+    const selecting = (anchor: number, focus: number, upstream: boolean): Operation => ({ op: "select", anchor, focus, upstream });
+    const wrapped = (text: string, operations: readonly Operation[]) => last({ multiline: true }, [{ op: "view", columns: 3 }, value(text), focusOn, ...operations]);
+
+    // Lines: "abc", "de", "XYZ". Byte 3 is the end of the first one and the start of the second.
+    const table: readonly (readonly [Operation, string, number, boolean])[] = [
+      [selecting(1, 3, true), "move_down", 5, false],
+      [selecting(1, 3, false), "move_down", 6, false],
+      // The edge is the anchor, and only the focus has an affinity.
+      [selecting(3, 1, true), "move_down", 6, false],
+      [selecting(1, 3, true), "move_right", 3, true],
+      [selecting(1, 3, false), "move_right", 3, false],
+      [selecting(5, 3, true), "move_left", 3, true],
+      [selecting(3, 1, true), "move_right", 3, false],
+    ];
+
+    for (const [chosen, command, focus, upstream] of table) {
+      const seen = await wrapped("abcde\nXYZ", [chosen, run(command)]);
+
+      expect([chosen, command, seen.anchor, seen.focus, seen.upstream]).toEqual([chosen, command, focus, focus, upstream]);
+    }
+
+    // A value: the affinity is that of the two letters at the caret.
+    const values: readonly (readonly [string, number, boolean])[] = [
+      ["abcdefX", 3, true],
+      ["Xabcdef", 4, true],
+      ["abXcdef", 4, true],
+      ["abcdXef", 3, true],
+      ["abcXdef", 4, false],
+      ["abXdef", 3, false],
+      ["abcXef", 3, false],
+      ["", 0, false],
+    ];
+
+    for (const [written, focus, upstream] of values) {
+      const seen = await wrapped("abcdef", [selecting(3, 3, true), value(written)]);
+
+      expect([written, seen.focus, seen.upstream]).toEqual([written, focus, upstream]);
+    }
   });
 
   test("[right-to-left] Left is forward in a right-to-left paragraph", async () => {
@@ -589,6 +644,13 @@ describe("input methods", () => {
 
     expect([kept, seen[0]?.composition?.start]).toEqual([65_536, 65_536]);
     expect(seen[1]?.bytes).toBe(kept);
+
+    // What it holds, and not how long it is: 4 MB of which 64 KiB stay, and 64 KB of which cleaning leaves 1000 bytes.
+    for (const [text, times, length] of [["x日", 1_000_000, 65_536], [`x${"\u0000".repeat(63)}`, 1000, 1000]] as const) {
+      expect(bytesOf((await last({}, [preedit(text, { times })])).composition?.text ?? "")).toBe(length);
+      // A string rounds up by a few bytes.
+      expect(await program.preeditMemory()).toBeLessThan(length + 64);
+    }
   });
 
   test("[composition-interrupted] what the field does itself finishes the preedit, and what takes text away cancels it", async () => {
@@ -632,7 +694,47 @@ describe("input methods", () => {
   });
 });
 
+describe("the field's own text as input", () => {
+  const given = (from: Own): Operation => ({ op: "insert", from });
+
+  test("[input-views] a view of the text, the selection or the preedit is read as it was at the call", async () => {
+    const composing = [...at("ab|cd"), preedit("XY")];
+
+    const table: readonly (readonly [string, readonly Operation[], string])[] = [
+      ["the text", [...composing, given("text")], "abXYabcd|cd"],
+      ["the preedit", [...composing, given("composition")], "abXYXY|cd"],
+      ["the selection, which the preedit has deleted", [...at("a[bc]d"), preedit("XY"), given("selected")], "aXY|d"],
+      ["the text, with no composition", [...at("ab|cd"), given("text")], "ababcd|cd"],
+      ["the selection, with no composition", [...at("a[bc]d"), given("selected")], "abc|d"],
+      ["the text as the app's value", [...composing, { op: "value", from: "text" }], "ab|cd"],
+      ["the selection as the app's value", [...at("a[bc]d"), { op: "value", from: "selected" }], "bc|"],
+      ["the preedit as the app's value", [...composing, { op: "value", from: "composition" }], "XY|"],
+    ];
+
+    for (const [what, operations, shownAfter] of table) expect([what, shown(await last({}, operations))]).toEqual([what, shownAfter]);
+
+    // Long enough to be on the heap, and to move when it grows: read late, this is freed memory (asan).
+    const [text, more] = ["t".repeat(3000), "p".repeat(3000)];
+    const long = (from: Own, pasted: boolean) => last({}, [value(text), focusOn, select(0), preedit(more), { op: "insert", from, pasted }]);
+
+    for (const pasted of [false, true]) {
+      expect((await long("text", pasted)).text).toBe(more + text + text);
+      expect((await long("composition", pasted)).text).toBe(more + more + text);
+    }
+  });
+});
+
 describe("the app's value", () => {
+  test("[echo-before-limits] a value that is the text once it is cleaned is an echo, whatever the limits have become", async () => {
+    const seen = await session({}, [value("a\nb"), focusOn, { op: "limits", max_utf16: 2 }, preedit("X"), value("a\nb")]);
+
+    expect(seen.map(({ text }) => text)).toEqual(["a b", "a b", "a b", "a b", "a b"]);
+    expect([seen.at(-1)?.composition?.text, seen.at(-1)?.changed]).toEqual(["X", [false, false, false]]);
+    // Another value is cut by them still, and one that is the text after the cut changes nothing.
+    expect((await last({ max_utf16: 2 }, [value("a\nb"), value("xyz")])).text).toBe("xy");
+    expect((await last({ max_utf16: 2 }, [value("ab"), preedit("X"), value("abc")])).composition?.text).toBe("X");
+  });
+
   test("[value-protocol] the cases of 4.5.4", async () => {
     const abc = [focusOn, ...typed("abc"), run("move_left")];
 
@@ -925,6 +1027,30 @@ describe("the checks themselves", () => {
     expect([wordStops(HEBREW_QUOTE), await walk(HEBREW_QUOTE, "move_word_right")]).toEqual([[0], [0, 3, 4]]);
   });
 
+  test("[cuts-are-cuts] the labels of the model count what a limit cut, by the limit, and a second write of the app", () => {
+    const labels = (limits: Limits, operations: readonly Operation[]): readonly string[] => {
+      const from = operations.slice(0, -1).reduce(next, opened(limits));
+      const operation = operations.at(-1) ?? never();
+
+      return labelsOf({ operation, from, to: next(from, operation) }).filter((label) => /cut|full|twice/u.test(label));
+    };
+
+    for (const limits of [{}, { max_utf16: 3 }, { max_bytes: 3 }]) {
+      for (const operation of [type("\u0000"), paste("\u0007"), commit("\u0000"), type("ab"), value("abc")]) expect([limits, operation, labels(limits, [operation])]).toEqual([limits, operation, []]);
+    }
+
+    for (const operation of [type("abcd"), paste("abcd"), commit("abcd"), value("abcd")]) {
+      expect(labels({ max_utf16: 3 }, [operation])).toEqual(["edit:cut-by-units"]);
+      expect(labels({ max_bytes: 3 }, [operation])).toEqual(["edit:cut-by-bytes"]);
+      expect(labels({ max_bytes: 3, max_utf16: 2 }, [operation])).toEqual(["edit:cut-by-units"]);
+    }
+
+    expect(labels({ max_utf16: 1, read_only: true }, [type("abcd")])).toEqual([]);
+    expect(labels({}, [value("a"), value("b")])).toEqual(["edit:app-wrote-twice"]);
+    expect(labels({}, [value("a"), value("a")])).toEqual([]);
+    expect(labels({}, [value("a"), type("b"), value("c", 1)])).toEqual([]);
+  });
+
   test("[hosts-agree] one long session gives the same states on every system, natively and on WebAssembly", async () => {
     const random = numbers(23);
     const commands = ["move_left", "move_word_left", "select_right", "select_word_left", "move_down", "select_up", "delete_backward", "delete_word_forward", "delete_to_line_end", "transpose", "undo", "undo", "redo", "insert_newline"];
@@ -945,7 +1071,7 @@ describe("the checks themselves", () => {
     const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify(seen)).digest("hex").slice(0, 16);
 
     expect(new Set(seen.map(({ text }) => text)).size).toBeGreaterThan(100);
-    expect(hash).toBe("bdce8ac9ab8aea37");
+    expect(hash).toBe("a71c169e42ce77d7");
   });
 
   test("[host-refuses] the program ends with an error at anything it does not know", async () => {
@@ -954,6 +1080,7 @@ describe("the checks themselves", () => {
       ['{"op":"insert","txt":"a"}', "no member txt"],
       ['{"op":"insert","text":5}', "text has to be a string"],
       ['{"op":"insert","hex":"6"}', "hexadecimal"],
+      ['{"op":"insert","from":"undo"}', "from has to be"],
       ['{"op":"insert","hex":"6g"}', "hexadecimal"],
       ['{"op":"run","command":"move"}', "no command move"],
       ['{"op":"select","anchor":-1}', "whole number"],

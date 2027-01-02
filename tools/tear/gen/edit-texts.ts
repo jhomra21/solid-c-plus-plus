@@ -10,8 +10,8 @@ export const MARKS = ["\u0301", "\u0308", "\u05B8", "\u064E", "\u0323"] as const
 
 export const SPACES = [" ", " ", " ", "\t", ", ", ".", "’", "_", "-"] as const;
 
-/** Whole emoji and their parts: a skin tone, a joiner, an emoji style and the two halves of a flag. */
-export const SYMBOLS = ["👍", "👍🏽", "👩‍👩‍👧", "❤️", "🇪🇸", "1️⃣", "\u{1F3FD}", "\u200D", "\uFE0F", "🇪", "🇸"] as const;
+/** Whole emoji and their parts: a skin tone, a joiner, an emoji style and the two halves of a flag. And a sign in the form that a variation selector chose. */
+export const SYMBOLS = ["👍", "👍🏽", "👩‍👩‍👧", "❤️", "🇪🇸", "1️⃣", "\u{1F3FD}", "\u200D", "\uFE0F", "🇪", "🇸", "\u2229\uFE00"] as const;
 
 /** One word by UAX #29 (WB6 and WB7), and to `Intl.Segmenter`. libunibreak 8.0.1 breaks it after the quote. No conformance case has it. */
 export const HEBREW_QUOTE = "ש'a";

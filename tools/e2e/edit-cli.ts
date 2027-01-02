@@ -19,12 +19,15 @@ export type Limits = {
 /** Start, end, and 1 for the part being converted. */
 export type Clause = readonly number[];
 
+/** What of the field's own text an operation passes back to it, as a view. */
+export type Own = "text" | "selected" | "composition";
+
 /** Offsets are bytes. `hex` is for text that JSON cannot carry. */
 export type Operation =
   | ({ readonly op: "open"; readonly seq?: number; readonly quiet?: boolean } & Limits)
   | ({ readonly op: "limits" } & Limits)
   | { readonly op: "view"; readonly columns?: number; readonly rtl?: boolean }
-  | { readonly op: "insert"; readonly text?: string; readonly hex?: string; readonly times?: number; readonly pasted?: boolean }
+  | { readonly op: "insert"; readonly text?: string; readonly hex?: string; readonly times?: number; readonly from?: Own; readonly pasted?: boolean }
   | { readonly op: "run"; readonly command: string; readonly wild?: number; readonly upstream?: boolean }
   | {
       readonly op: "ime";
@@ -39,7 +42,7 @@ export type Operation =
       readonly after?: number;
     }
   | { readonly op: "select"; readonly anchor: number; readonly focus: number; readonly upstream?: boolean }
-  | { readonly op: "value"; readonly text?: string; readonly hex?: string; readonly times?: number; readonly seq?: number }
+  | { readonly op: "value"; readonly text?: string; readonly hex?: string; readonly times?: number; readonly from?: Own; readonly seq?: number }
   | { readonly op: "focus"; readonly on: boolean }
   | { readonly op: "finish" }
   | { readonly op: "cancel" };
@@ -144,6 +147,12 @@ export class EditProgram {
   async keys(text: string, times: number): Promise<Keys> {
     // SAFETY: the program answers `keys` with these numbers (engine/edit-cli/driver.cc).
     return (await this.raw([{ op: "keys", text, times }]))[0] as Keys;
+  }
+
+  /** The bytes that the preedit holds, which can be more than its length. */
+  async preeditMemory(): Promise<number> {
+    // SAFETY: the program answers `memory` with this number (engine/edit-cli/driver.cc).
+    return ((await this.raw([{ op: "memory" }]))[0] as { readonly preedit: number }).preedit;
   }
 
   /** The command of a key, or null when the key is the app's. */

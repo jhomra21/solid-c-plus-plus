@@ -182,7 +182,8 @@ class EditState {
   Change run(Command command, const Navigator& navigator);
 
   /** Replaces the selection. Text of which nothing is left or fits changes nothing; an empty paste
-   * deletes the selection. */
+   * deletes the selection. `utf8` may be a view of this field's own text(), selected_text() or
+   * composition()->text: it is read as it was at the call. */
   Change insert(std::string_view utf8, Origin origin = Origin::kTyped);
   Change ime(const ImeEvent& event);
 
@@ -190,7 +191,8 @@ class EditState {
   Change set_selection(std::uint32_t anchor, std::uint32_t focus,
                        text::Affinity affinity = text::Affinity::kDownstream);
 
-  /** The app's value, written when it had handled the input events up to `app_seq`. */
+  /** The app's value, written when it had handled the input events up to `app_seq`. `utf8` may be a
+   * view of this field's own text too. */
   Change set_value(std::string_view utf8, std::uint32_t app_seq);
 
   /** Losing the focus finishes the composition and ends the undo step. Without it a new value puts
@@ -236,6 +238,8 @@ class EditState {
   void select(const Range& next);
   void move(Command command, bool extend, const Navigator& navigator);
   text::Caret sideways(bool right, bool collapse, const Navigator& navigator) const;
+  /** The start or the end of the selection. */
+  text::Caret edge(bool end) const;
   text::Caret vertically(bool down, bool collapse, const Navigator& navigator);
   text::Caret target_of(Command command, const Navigator& navigator) const;
   text::Caret by_word(bool right, const Navigator& navigator) const;
