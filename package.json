@@ -24,6 +24,7 @@
     "test:tear:plant:models": "bun tools/tear/run.ts plant-models",
     "test:tear:plant:reload": "bun tools/tear/run.ts plant-reload",
     "test:tear:plant:services": "bun tools/tear/run.ts plant-services",
+    "test:tear:plant:edit": "bun tools/tear/run.ts plant-edit",
     "test:tear:plant": "bun tools/tear/run.ts plant",
     "test:tear:nightly": "bun tools/tear/run.ts nightly",
     "test:props": "bun tools/tear/run.ts props",
