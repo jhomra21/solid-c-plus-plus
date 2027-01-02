@@ -26,6 +26,7 @@ Objective-C and Objective-C++ (`.m`, `.mm`) are not parsed by tree-sitter-cpp, s
 | `require-perf-comment-for-hot-path-types` | `std::list`, `map`, `set`, `function`, `shared_ptr` in a hot-path file with no `PERF:` comment (D-58 E). |
 | `require-perf-comment-for-branch-hint` | `[[likely]]`, `[[unlikely]]`, `__builtin_expect` with no `PERF:` comment that cites a profile (D-58 G). |
 | `restrict-concurrency-primitives` | A thread, atomic or lock in a file that is not on the allow-list (D-58 H). |
+| `restrict-layer-includes` | In `engine/edit/`, an include of anything but the standard library, its own headers, `scx/core/` and three headers of `scx/text/` (`PURE_LAYERS`). The tree, platform and GPU layers are above it. It reads the include lines of the file itself; what those headers include is not followed. |
 | `require-size-static-assert` | A struct in `engine/gpu/include/` with no `static_assert(sizeof(...) == N)` (D-58 D). |
 
 ### complexity

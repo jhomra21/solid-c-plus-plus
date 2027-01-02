@@ -26,6 +26,7 @@ const CASES: readonly FixtureCase[] = [
   { rule: "require-perf-comment-for-branch-hint", files: ["input.cpp"] },
   { rule: "restrict-concurrency-primitives", files: ["input.cpp", "engine/gpu/src/renderer.cc", "engine/gpu/src/renderer_new.cc"] },
   { rule: "require-size-static-assert", files: ["engine/gpu/include/scx/gpu/layouts.h", "engine/tree/layouts.h"] },
+  { rule: "restrict-layer-includes", files: ["engine/edit/src/model.cc", "engine/edit-cli/other.cc"] },
 ];
 
 async function runCli(cwd: string, args: readonly string[]): Promise<CliResult> {
