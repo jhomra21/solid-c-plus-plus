@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 #include "scx/tree/schema_info.h"
 
@@ -69,6 +70,26 @@ Element Element::font_weight(float value) && {
 
 Element Element::line_height(float value) && {
   return std::move(*this).with_f32(PropId::kLineHeight, value);
+}
+
+Element Element::text_wrap(TextWrap value) && {
+  return std::move(*this).with_bits(PropId::kTextWrap, std::to_underlying(value));
+}
+
+Element Element::text_align(TextAlign value) && {
+  return std::move(*this).with_bits(PropId::kTextAlign, std::to_underlying(value));
+}
+
+Element Element::max_lines(std::uint32_t value) && {
+  return std::move(*this).with_bits(PropId::kMaxLines, value);
+}
+
+Element Element::text_overflow(TextOverflow value) && {
+  return std::move(*this).with_bits(PropId::kTextOverflow, std::to_underlying(value));
+}
+
+Element Element::text_direction(Direction value) && {
+  return std::move(*this).with_bits(PropId::kDirection, std::to_underlying(value));
 }
 
 Element Element::on_press(PressHandler handler) && {

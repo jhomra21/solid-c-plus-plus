@@ -29,7 +29,7 @@ function App() {
       <text key="e-right" style={{ positionType: "absolute", left: 300, top: 90, fontSize: 32, textColor: WHITE }}>Wg</text>
       <text key="e-top" style={{ positionType: "absolute", left: 180, top: -16, fontSize: 32, textColor: WHITE }}>Wg</text>
       <text key="e-bottom" style={{ positionType: "absolute", left: 180, top: 185, fontSize: 32, textColor: WHITE }}>Wg</text>
-      <text key="f-narrow" style={{ positionType: "absolute", left: -60, top: 150, width: 10, fontSize: 20, textColor: WHITE }}>Wide line of text here</text>
+      <text key="f-narrow" textWrap="none" style={{ positionType: "absolute", left: -60, top: 150, width: 10, fontSize: 20, textColor: WHITE }}>Wide line of text here</text>
     </view>
   );
 }

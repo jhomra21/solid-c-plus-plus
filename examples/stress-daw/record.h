@@ -46,6 +46,9 @@ struct FrameRecord {
   /** The cache's size at the end of the frame. */
   std::uint64_t text_bytes = 0;
   std::uint64_t text_entries = 0;
+  /** Yoga passes, and texts Yoga asked the size of. */
+  std::uint64_t layout_passes = 0;
+  std::uint64_t layout_measures = 0;
   /** Calls to operator new on the frame thread during the frame (alloc_counter.h). */
   std::uint64_t allocs = 0;
   /** Entries into the JS engine during the frame. */

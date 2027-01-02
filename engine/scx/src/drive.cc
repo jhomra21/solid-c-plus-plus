@@ -119,10 +119,13 @@ class Drive {
     if (known == nullptr || !own_step(*known, *parsed)) script_step(text);
   }
 
-  /** The steps --drive has on top of the script's: state, call, hit, and snap without a path. */
+  /** The steps --drive has on top of the script's: state, text-work, call, hit, and snap without a
+   * path. */
   bool own_step(const std::string& name, const json::Value& parsed) {
     if (name == "state") {
       state(parsed);
+    } else if (name == "text-work") {
+      text_work(parsed);
     } else if (name == "call") {
       call(parsed);
     } else if (name == "frame") {
@@ -390,6 +393,23 @@ class Drive {
                script.runtime->error_count(), pending ? "true" : "false", invariants(tree),
                handlers ? std::to_string(*handlers) : "null",
                handlers ? std::string("null") : std::to_string(script.runtime->js_entries()))
+        << '\n';
+  }
+
+  /** What texts have cost since the start, so a test can see that an unchanged one is free. */
+  void text_work(const json::Value& value) {
+    if (!only_fields(value, "text-work", {"step"})) return;
+    const ScriptEnv& script = env_.script;
+
+    script.document->update_layout(*script.font, script.size.width, script.size.height);
+    const tree::LayoutStats& layout = script.document->layout_stats();
+    const text::TextCacheStats cache = script.font->cache_stats();
+
+    *out_
+        << std::format(
+               R"({{"type":"text-work","n":{},"passes":{},"measures":{},"read":{},"misses":{},"hits":{},"evictions":{},"atlasResets":{}}})",
+               step_, layout.passes, layout.measures, cache.texts_read, cache.misses, cache.hits,
+               cache.evictions, cache.atlas_resets)
         << '\n';
   }
 

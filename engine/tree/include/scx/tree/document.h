@@ -87,6 +87,8 @@ class Document final : public ChunkSink {
   /** Lays the tree out for a root of this logical size if anything changed. */
   void update_layout(text::FontEngine& font, float width, float height);
 
+  const LayoutStats& layout_stats() const { return layout_.stats(); }
+
  private:
   /** Empties the buffer and the pending chunks after a rejection, and passes the result on. */
   ApplyResult drop(ApplyResult result);

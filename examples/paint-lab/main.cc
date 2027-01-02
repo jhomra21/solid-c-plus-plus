@@ -198,6 +198,7 @@ scx::tree::Element clip_scene() {
                    .font_size(18)
                    .font_weight(600)
                    .color(kWhite)
+                   .text_wrap(scx::tree::TextWrap::kNone)
                    .absolute(10, 60);
 
   auto clipbox = swatch("clipbox", 140, 100)
@@ -261,6 +262,7 @@ scx::tree::Element clip_transform_scene() {
                    .font_size(14)
                    .font_weight(600)
                    .color(kWhite)
+                   .text_wrap(scx::tree::TextWrap::kNone)
                    .absolute(5, 5);
 
   auto clipbox = swatch("clipbox", 100, 80)

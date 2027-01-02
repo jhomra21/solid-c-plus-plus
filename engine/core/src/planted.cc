@@ -113,6 +113,7 @@ std::expected<void, std::string> check_environment() {
       kMeasureReadsLastWidth,
       kCaretMidCluster,
       kWasmAdvanceRoundsDown,
+      kFixedMeasureOnWrap,
   });
 
   if (std::ranges::find(kNames, name) != kNames.end()) return {};

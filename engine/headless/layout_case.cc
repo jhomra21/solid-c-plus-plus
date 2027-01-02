@@ -14,6 +14,7 @@
 
 #include "fuzz_rng.h"
 #include "scx/core/nth.h"
+#include "scx/core/planted.h"
 
 namespace scx::fuzz {
 
@@ -363,7 +364,7 @@ class LiveTree {
     if (!YGNodeHasMeasureFunc(node)) return;
     // The mark says what the function does, and Yoga drops the node's results when it changes.
     YGNodeSetMeasureFunc(node, style.wraps ? measure_wrapping : measure_fixed);
-    YGNodeSetHasFixedMeasure(node, !style.wraps);
+    YGNodeSetHasFixedMeasure(node, !style.wraps || planted::active(planted::kFixedMeasureOnWrap));
   }
 
   /** Links the node's children again, which makes Yoga forget them; a text is marked dirty. */

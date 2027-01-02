@@ -17,7 +17,7 @@ import { CASES, goldenPath, PAINT_CASES, snapArguments } from "./golden-cases.ts
 import { compareWithCap, expectIdentical, expectWithinCap, runForGolden } from "./golden.ts";
 import { binary, runJs, stepsOf } from "./js.ts";
 import { nodeId, OpBatch } from "./ops.ts";
-import { IGNORED_PROPS } from "./phase3-ignored.ts";
+import { ignoredOn } from "./phase3-ignored.ts";
 
 import type { Dump } from "./examples.ts";
 import type { GoldenCase } from "./golden-cases.ts";
@@ -106,7 +106,7 @@ describe("ignored props", () => {
       written.golden();
 
       for (const node of flatten(written.tree).filter((candidate) => candidate.type !== "text_node" && candidate !== written.tree)) {
-        const expected = IGNORED_PROPS.filter(([prop]) => PROPS.find((info) => info.name === prop)?.on?.includes(node.type) !== false);
+        const expected = ignoredOn(node.type);
 
         expect(Object.keys(node.props ?? {})).toEqual(expect.arrayContaining(expected.map(([prop]) => snake(prop))));
       }

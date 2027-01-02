@@ -118,11 +118,13 @@ struct TextStyle {
 /** What line breaking depends on. Part of the line cache key. All lengths in device pixels. */
 struct LineSpec {
   std::int32_t width_px = kNoWidth;  // kNoWidth: one line per paragraph
-  std::int32_t line_height_px = 0;   // 0: ascent + descent of the primary face
+  float line_height_px = 0;          // 0: ascent + descent of the primary face; not rounded (M2)
   std::uint32_t max_lines = 0;       // 0: no cap
   Wrap wrap = Wrap::kWrap;
   Align align = Align::kStart;
   Overflow overflow = Overflow::kClip;
+  std::int32_t break_size_units = 0;          // not 0: break the lines as at this size (M2, 4.1.6)
+  std::int32_t break_width_units = kNoWidth;  // in this room
 };
 
 struct Caret { std::uint32_t offset = 0; Affinity affinity = Affinity::kDownstream; };
@@ -142,7 +144,7 @@ class Layout {
   PixelSize size() const;                 // widest line and total height
   PixelRect ink_bounds() const;           // union of glyph rects, for culling and damage
   std::span<const Line> lines() const;
-  std::span<const GlyphQuad> glyphs(const Line&) const;
+  std::span<const PlacedGlyph> glyphs(const Line&) const;  // whole pixels, 16 bytes (M2)
   std::span<const CaretStop> stops(const Line&) const;   // sorted by x, see 4.4.2
   Caret hit(std::int32_t x, std::int32_t y) const;
   PixelRect caret_rect(Caret) const;
@@ -156,6 +158,8 @@ class Layout {
 // added to scx::text::FontEngine
 const Layout* layout(std::string_view utf8, const TextStyle&, const LineSpec&, LayoutRef* ref);
 PixelSize measure(std::string_view utf8, const TextStyle&, const LineSpec&);
+const Layout* cached(const LayoutRef&, const TextStyle&, const LineSpec&);            // M2: reads no text
+TextMeasure measure_lines(std::string_view utf8, const TextStyle&, const LineSpec&);  // M2: for the tree
 ```
 
 `engine/text/include/scx/text/segment.h` exposes the boundary functions the edit model needs without a layout: `next_grapheme`, `prev_grapheme`, `next_word`, `prev_word`, `is_grapheme_boundary`, `utf16_length`, `utf16_to_byte`, `byte_to_utf16`.
@@ -166,7 +170,7 @@ Layout runs in device pixels at the frame's scale (`begin_frame(scale)`), as tod
 
 #### 4.1.5 Line height
 
-`line_height` in points is rounded to pixels. Unset means ascent plus descent of the primary face, as today. Fallback faces never change a line's height, so a line of Devanagari in an Inter paragraph has the same height on every platform; tall scripts may need an explicit `line_height`. The extra space is split above and below as `text_origin` does today.
+`line_height` in points times the scale is not rounded (M2); the top of each line is rounded by itself, so a text of many lines is as high as its lines at any scale. Unset means ascent plus descent of the primary face, as today. Fallback faces never change a line's height, so a line of Devanagari in an Inter paragraph has the same height on every platform; tall scripts may need an explicit `line_height`. The extra space is split above and below as `text_origin` does today.
 
 #### 4.1.6 How Yoga measures text
 
@@ -175,17 +179,23 @@ Layout runs in device pixels at the frame's scale (`begin_frame(scale)`), as tod
 | widthMode | Wrap width given to the layout | Width returned |
 | --- | --- | --- |
 | Undefined | none (one line per paragraph) | widest line |
-| AtMost | `floor(width × scale)` pixels | widest line, at most `width` |
-| Exactly | `floor(width × scale)` pixels | `width` |
+| AtMost | `room_units(width)` | widest line, at most `width` |
+| Exactly | `room_units(width)` | `width` |
 
-**Rounding.** `floor(width × scale)` alone is a trap: a text that is 101 pixels wide returns 101 / scale points, and 101 / scale × scale can come back as 100.99999, which would wrap its last word. The width in pixels is therefore `floor(width × scale + 1/64)`, in one function that both measure and paint call. Row 3 of M2 checks it at fractional scales.
+**Rounding (as built in M2).** This section first gave the width as `floor(width × scale + 1/64)` device pixels. That breaks lines at another place for another scale, because advances are rounded at each size, and then a change of scale moves boxes. The tear rule `absolute-is-independent` says it must not. So the tree measures at scale 1, in points, and paint asks for the same breaks:
+
+- `room_units(width)` in `engine/tree/src/text_spec.cc` is the one function that turns a width into room: `floor(width × 64) + 1`, in 1/64 point. The extra unit is for a text in a box as wide as itself, whose width comes back from Yoga's sums of floats a little smaller.
+- `text_lines()` in the same file makes the `LineSpec` for both. Measure calls it at scale 1. Paint calls it at the scale of the screen with `break_size_units` and `break_width_units`, so the text engine breaks at the layout size and places glyphs at the device size.
+- The cost: at a fractional scale a painted line can be a few pixels wider than its box, because its advances are rounded at another size than the one it was broken at.
 
 The height returned is line count times line height, in points. The height mode never changes line breaking in Phase 3 (`max_lines` is the only height cap).
 
 - `text_wrap: none`: the measured size does not depend on the offered width, so `YGNodeSetHasFixedMeasure(true)` stays, as today.
-- `text_wrap: wrap`: **`YGNodeSetHasFixedMeasure` is not set.** This is D-67's hard rule. The planted bug `fixed-measure-on-wrap` sets it and must be caught by `tools/e2e/layout-fuzz.test.ts` and by the rule `wrap-fits`.
+- `text_wrap: wrap`: **`YGNodeSetHasFixedMeasure` is not set.** This is D-67's hard rule. The planted bug `fixed-measure-on-wrap` sets it and must be caught by `tools/e2e/layout-fuzz.test.ts` and by the tear rule `rewrap-equals-fresh` (this said `wrap-fits`, which lays texts out in the text lab without a tree, so it cannot see a mark for Yoga).
 - The measure function is pure: the same text, style, width and mode give the same answer, whatever was measured before. Yoga's patched exact cache (D-67) depends on it.
-- After Yoga finishes, paint asks for the layout at the box's final content width. That is the same line cache entry the last measure call filled.
+- After Yoga finishes, layout keeps with each text what it knows of its lines (`TextLines` in `tree.h`): their number, the widest one, the room, and how far ink goes past them. Paint culls with that, without asking the text engine, and then asks for the layout in the box's final content width. A text that fits has one layout for every width, so a resize looks up nothing new. The room is part of the key only when it changes the lines.
+- `text_overflow` is not a layout prop, so a text is measured as if it were `clip`. A box can then be wider than the cut line in it.
+- The text is painted inside the padding of its element. Before M2 it was painted at the corner of the box.
 - A text element is marked dirty for Yoga only when its text or a prop with `layout: true` changes. For a `text_input`, an edit marks the node dirty only when the size measured under the last constraints would change (a single-line field with a set width never does).
 
 #### 4.1.7 Caches and limits
@@ -193,9 +203,9 @@ The height returned is line count times line height, in points. The height mode 
 - **Shape cache.** Key: paragraph bytes, `TextStyle`, fonts epoch (bumped when a face joins the chain). Value: `ShapedParagraph`.
 - **Line cache.** Key: the paragraph's bytes and `TextStyle` (shared with the shape entry by reference, not copied), fonts epoch, `LineSpec`. Value: `Line` records, the size, ink bounds and visual run order. It does not hold caret stops, which are computed when a caret, a hit test or a selection asks, and it does not hold glyph quads, which are made when a line is painted.
 - **A line entry outlives its shape entry.** Measuring a text needs only its line entry; the shape is needed to paint a line or to break it at another width. This is what lets 10,000 cached lines fit. By arithmetic, not measured: 10,000 lines of 50 glyphs at 16 bytes a glyph are 8.0 MB of shapes, already the whole budget, while their line entries are about 1 to 2 MB. Under pressure unused shapes go before line entries that are still current; see the order below.
-- **Two more lists (M1).** Whole layouts, keyed by the text, `TextStyle` and `LineSpec`, hold the lines of all paragraphs in place. Glyph quads, keyed by the layout, are made when a line is painted and again when the atlas was emptied. The line cache above holds the paragraphs of texts that have several.
+- **Two more lists (M1).** Whole layouts, keyed by the text, `TextStyle` and `LineSpec`, hold the lines of all paragraphs in place. Glyph quads, keyed by the layout, are made when a line is painted and again when the atlas was emptied. The line cache above holds the paragraphs of texts that have several. Since M2 a layout of one line holds its quads itself, and a quad takes 16 bytes and not 32: a window full of labels has to fit the 8 MiB with its layouts.
 - All are byte-budgeted LRUs under the one 8 MiB default of D-48 (`set_cache_budget` keeps its meaning). The lines of `shape()` share it: either side may use all of it while the other is empty, and each can always have half. An entry used this frame is never evicted during the frame, as today, with one exception: a frame that is more than 64 MiB (`kMaxFrameOverdraftBytes`) over its room drops shapes and paragraph lines it has used, and never a layout.
-- **Order of eviction (M1).** First the layouts and line entries that were left behind, a layout with its quads; then unused shapes and quads; then the other unused line entries and layouts; each group oldest first. A layout is left behind when its text gets a layout that was not in use, for another `LineSpec`, in a later frame. Shapes alone first, as this section said before, was wrong: a resize makes a layout for each text and width that nothing asks for again, and those pushed out the live shapes, so from the frame that filled the budget on every text was shaped again in every frame (1,000 labels: from frame 8). Rune drops the layouts a commit replaced before it looks at its byte budget, too (`rune-text/src/layout/cache/maintenance.rs`). A frame that does not ask for a text leaves its layout as it is. The shape used last is never dropped.
+- **Order of eviction (M1, M2).** First the layouts and line entries that were left behind, a layout with its quads; then the unused shapes of texts of one line whose quads are made (M2), because nothing needs them until the text changes; then the other unused shapes and quads; then the other unused line entries and layouts; each group oldest first. A layout is left behind when its text gets a layout that was not in use, for another `LineSpec`, in a later frame. Shapes alone first, as this section said before, was wrong: a resize makes a layout for each text and width that nothing asks for again, and those pushed out the live shapes, so from the frame that filled the budget on every text was shaped again in every frame (1,000 labels: from frame 8). Rune drops the layouts a commit replaced before it looks at its byte budget, too (`rune-text/src/layout/cache/maintenance.rs`). A frame that does not ask for a text leaves its layout as it is. The shape used last is never dropped.
 - Re-breaking at a new width reuses the shape entry. The rule `relayout-equals-fresh` proves the result is bit-identical to a fresh layout; Rune has the same test (`research/28`).
 - D-48's open problem remains for re-breaking: when the width changes every frame and the shapes of the affected paragraphs do not fit the budget, they are shaped again every frame. P1b measures it. If it misses its limit, the owner gets the numbers and the choice of a larger budget.
 - Paint walks only the lines that intersect the clip band (binary search on `Line::top`), as Rune does (`research/27`).
@@ -959,7 +969,8 @@ Generators (`tools/tear/gen/`): the text classes grow to cover every script of t
 
 | Rule | States | Proven by planted bug |
 | --- | --- | --- |
-| `wrap-fits` | No line is wider than the wrap width, unless it holds a single cluster. | `wrap-off-by-one-cluster`, `fixed-measure-on-wrap` |
+| `wrap-fits` | No line is wider than the wrap width, unless it holds a single cluster. | `wrap-off-by-one-cluster` |
+| `rewrap-equals-fresh` | Texts in a tree whose box changes its width are where they are in a fresh tree of that width (M2). | `fixed-measure-on-wrap` |
 | `wrap-covers` | The lines' byte ranges cover the laid-out text exactly once, in order. | `line-drops-trailing-cluster` |
 | `width-monotone` | A wider box never gives more lines. | `line-cache-ignores-width` |
 | `relayout-equals-fresh` | Re-breaking a cached shape at a new width equals a fresh layout, bit for bit. | `rebreak-keeps-old-align`, `ref-keeps-old-style` |
@@ -1134,7 +1145,7 @@ Order and parallel work:
 
 | # | Failure | Check |
 | --- | --- | --- |
-| 1 | Wrapping text is marked fixed-measure. | `[fixed-measure-on-wrap]`: the planted bug fails `layout-fuzz.test.ts` and `rule:wrap-fits`. |
+| 1 | Wrapping text is marked fixed-measure. | `[fixed-measure-on-wrap]`: the planted bug fails `layout-fuzz.test.ts` and `rule:rewrap-equals-fresh`. |
 | 2 | The measure function is not pure and Yoga's exact cache returns a stale size. | `[rule:measure-is-pure]`, `scx-layout-fuzz` with wrapping modes at 100,000 cases. |
 | 3 | Measure and paint disagree on line breaks (rounding between points and pixels). | `[measure-paint-agree]`: at scales 1, 1.25, 1.5, 2 the dump's lines equal a direct layout at the box's width. |
 | 4 | A Phase 2 picture changes because the default wraps (Q4). | `[phase2-goldens-hold]`: every Phase 2 golden byte-identical; any exception is listed in the report with the reason. |

@@ -124,6 +124,9 @@ inline constexpr std::string_view kMeasureReadsLastWidth = "measure-reads-last-w
 inline constexpr std::string_view kCaretMidCluster = "caret-mid-cluster";
 inline constexpr std::string_view kWasmAdvanceRoundsDown = "wasm-advance-rounds-down";
 
+// Phase 3 M2: text that wraps is marked as having one size (D-67).
+inline constexpr std::string_view kFixedMeasureOnWrap = "fixed-measure-on-wrap";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

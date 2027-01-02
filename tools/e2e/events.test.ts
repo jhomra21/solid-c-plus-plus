@@ -56,6 +56,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { bundleApp } from "../../packages/solid/bundle.ts";
+import { PROPS } from "../../schema/generated/schema.ts";
 import { PRIMARY, find, readDump, runExecutable } from "./examples.ts";
 import { HITS } from "./hits.ts";
 import { binary } from "./js.ts";
@@ -225,10 +226,13 @@ function twinSource(root: Dump): string {
   const emit = (node: Dump, indent: string): string => {
     if (node.type === "text_node") return `${indent}{${JSON.stringify(node.text ?? "")}}`;
     const tag = node.type === "text" ? "text" : "view";
-    const style = Object.entries(node.props ?? {}).map(([name, value]) => `${camel(name)}: ${JSON.stringify(value)}`);
+    const props = Object.entries(node.props ?? {}).map(([name, value]) => [camel(name), JSON.stringify(value)] as const);
+    const ofElement = (name: string) => PROPS.some((info) => info.name === name && info.element === true);
+    const style = props.filter(([name]) => !ofElement(name)).map(([name, value]) => `${name}: ${value}`);
+    const own = props.filter(([name]) => ofElement(name)).map(([name, value]) => ` ${name}={${value}}`).join("");
     const key = node.key === null || node.key === undefined ? "" : ` key=${JSON.stringify(node.key)} onPress={() => console.log(${JSON.stringify(`hit:${node.key}`)})}`;
     const children = (node.children ?? []).map((child) => emit(child, `${indent}  `));
-    const open = `${indent}<${tag}${key} style={{ ${style.join(", ")} }}`;
+    const open = `${indent}<${tag}${key}${own} style={{ ${style.join(", ")} }}`;
 
     return children.length === 0 ? `${open} />` : `${open}>\n${children.join("\n")}\n${indent}</${tag}>`;
   };

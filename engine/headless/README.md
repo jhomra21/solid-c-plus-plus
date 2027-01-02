@@ -40,7 +40,7 @@ Edits random trees straight on Yoga, lays them out after each edit, and compares
 scx-layout-fuzz --seed N --cases N [--first N] [--text fixed|wrap|mixed] [--relink 0|1] [--deep 0|1]
 ```
 
-- `--text`: texts of one size, marked so for Yoga (`YGNodeSetHasFixedMeasure`), as scx's are today; texts whose height depends on the width; or both in one tree, with edits that turn one kind into the other.
+- `--text`: texts of one size, marked so for Yoga (`YGNodeSetHasFixedMeasure`), as scx's with `text_wrap: none` are; texts whose height depends on the width, as scx's are by default; or both in one tree, with edits that turn one kind into the other.
 - `--relink 1` links the children of each edited node again, as `engine/tree` does, and resizes the window at the end. `--deep 1` nests boxes until Yoga visits a node more often than it keeps visits.
 - A case depends on the seed, the modes and its number alone. A failure prints the command that repeats it and exits 1. Exit 2 is a bad command line.
 - The report has the number of cases that differ, the most visits a node kept, and a hash of every fresh layout, which stays the same when a change of Yoga leaves new trees alone.

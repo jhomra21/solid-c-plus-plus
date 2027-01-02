@@ -12,7 +12,9 @@ namespace {
 int scene_index(std::string_view scene) {
   if (scene == "size-width") return 1;
 
-  return scene == "width-size" ? 2 : 0;
+  if (scene == "width-size") return 2;
+
+  return scene == "text" ? 3 : 0;
 }
 
 }  // namespace
@@ -29,7 +31,7 @@ int main(int argc, char** argv) {
             .bundle = SCX_DEFAULT_BUNDLE_PATH,
             .op_words = 2048,
             .string_bytes = 8192,
-            .scenes = {"all", "size-width", "width-size"},
+            .scenes = {"all", "size-width", "width-size", "text"},
             .launch =
                 [](std::string_view scene) {
                   return std::vector<std::pair<std::string, scx::js::Value>>{

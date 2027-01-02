@@ -3,8 +3,8 @@
 //   scx-layout-fuzz --seed N --cases N [--first N] [--text fixed|wrap|mixed] [--relink 0|1]
 //                   [--deep 0|1]
 //
-// It runs on Yoga alone, so it also reaches what no app can yet: text that wraps, and more visits
-// than a node keeps. The rows it checks are E1 to E13 in tools/build/README.md.
+// It runs on Yoga alone, so it also reaches what an app rarely does: more visits than a node keeps.
+// The rows it checks are E1 to E13 in tools/build/README.md.
 //
 // Writes one JSON line: {"cases":N,"differ":N,"mostVisits":N,"freshHash":"..."}. Exit 0: no case
 // differs. Exit 1: some do, and the first is printed with the command that repeats it. Exit 2: the

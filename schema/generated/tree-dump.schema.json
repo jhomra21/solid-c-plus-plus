@@ -383,7 +383,7 @@
                 "wrap",
                 "none"
               ],
-              "description": "Whether lines break at the box width. Default wrap. No effect before Phase 3 M2."
+              "description": "Whether lines break at the box width. Default wrap."
             },
             "text_align": {
               "enum": [
@@ -393,20 +393,20 @@
                 "right",
                 "center"
               ],
-              "description": "Line alignment inside the box. Default start. No effect before Phase 3 M2."
+              "description": "Line alignment inside the box. Default start."
             },
             "max_lines": {
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295,
-              "description": "Line cap; 0 is none. Default 0. No effect before Phase 3 M2."
+              "description": "Line cap; 0 is none. Default 0."
             },
             "text_overflow": {
               "enum": [
                 "clip",
                 "ellipsis"
               ],
-              "description": "What a cut line ends with. Default clip. No effect before Phase 3 M2."
+              "description": "What a cut line ends with. Default clip."
             },
             "direction": {
               "enum": [
@@ -414,7 +414,7 @@
                 "ltr",
                 "rtl"
               ],
-              "description": "Base direction of the text. Default auto. No effect before Phase 3 M2."
+              "description": "Base direction of the text. Default auto."
             },
             "font_family": {
               "type": "string",

@@ -1,4 +1,4 @@
-import type { Child, PressHandler, SceneNode, Style } from "@scx/solid";
+import type { Child, PressHandler, SceneNode, Style, TextElementProps } from "@scx/solid";
 
 /**
  * View, Text and Pressable: thin Solid components over the two intrinsics, so an app writes
@@ -18,7 +18,18 @@ type ElementProps = {
 
 export type ViewProps = ElementProps;
 
-export type TextProps = ElementProps;
+export type TextProps = ElementProps & {
+  /** Whether lines break at the box width. Default "wrap". */
+  wrap?: TextElementProps["textWrap"];
+  /** Where lines are in the box. "start" and "end" follow the direction of the text. Default "start". */
+  align?: TextElementProps["textAlign"];
+  /** The most lines shown; 0, the default, is no cap. */
+  maxLines?: number;
+  /** What a line that leaves text out ends with. Default "clip". */
+  overflow?: TextElementProps["textOverflow"];
+  /** The base direction. "auto", the default, takes it from the first strong character of each paragraph. */
+  direction?: TextElementProps["direction"];
+};
 
 export type PressableProps = ElementProps & {
   /** Called when a press (pointer down and up on this node, or inside it) ends on it. */
@@ -36,10 +47,19 @@ export function View(props: ViewProps) {
   );
 }
 
-/** One line of text. Its children are the text: a string, a number, or a signal of them. */
+/** Text, which wraps at its box unless `wrap` is "none". Its children are the text: a string, a number, or a signal of them. */
 export function Text(props: TextProps) {
   return (
-    <text key={props.key} style={props.style} ref={(node: SceneNode) => props.ref?.(node)}>
+    <text
+      key={props.key}
+      style={props.style}
+      textWrap={props.wrap}
+      textAlign={props.align}
+      maxLines={props.maxLines}
+      textOverflow={props.overflow}
+      direction={props.direction}
+      ref={(node: SceneNode) => props.ref?.(node)}
+    >
       {props.children}
     </text>
   );

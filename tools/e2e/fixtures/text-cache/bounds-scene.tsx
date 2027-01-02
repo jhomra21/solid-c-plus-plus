@@ -31,10 +31,10 @@ export function Scene(props: { readonly values: () => Values }) {
         <view key="i-child" style={{ positionType: "absolute", left: 5, top: 5, width: 30, height: 10, fill: "#eab308" }} />
       </view>
       <view key="j-parent" style={{ positionType: "absolute", left: -300, top: 90, width: 20, height: 30 }}>
-        <text key="j-text" style={{ positionType: "absolute", left: 0, top: 0, width: 10, fontSize: 20, textColor: WHITE }}>{props.values().text}</text>
+        <text key="j-text" textWrap="none" style={{ positionType: "absolute", left: 0, top: 0, width: 10, fontSize: 20, textColor: WHITE }}>{props.values().text}</text>
       </view>
       <view key="k-parent" style={{ positionType: "absolute", left: -45, top: 130, width: 10, height: 10 }}>
-        <text key="k-text" style={{ positionType: "absolute", left: 0, top: 0, fontSize: props.values().size, textColor: WHITE }}>Wg</text>
+        <text key="k-text" textWrap="none" style={{ positionType: "absolute", left: 0, top: 0, fontSize: props.values().size, textColor: WHITE }}>Wg</text>
       </view>
       <view key="z-parent" style={{ positionType: "absolute", left: 800, top: 150, width: 100, height: 40, fill: "#8b5cf6" }}>
         <view key="z-a" style={{ positionType: "absolute", left: 0, top: 0, width: 20, height: 20, fill: "#ef4444" }} />

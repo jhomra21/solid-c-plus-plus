@@ -1,6 +1,6 @@
 /**
  * End-to-end test of layout after edits (D-67): scx-layout-fuzz edits random trees straight on the patched Yoga and compares each
- * with a fresh tree, bit for bit. It reaches what no app can today: text that wraps, and more visits than a node keeps. The ways an
+ * with a fresh tree, bit for bit. It reaches what an app rarely does: more visits than a node keeps. The ways an
  * edited layout can differ are the rows E1 to E13 in tools/build/README.md; these are the ways this test can miss them:
  *
  *   1. The random cases of a commit miss a rare difference -> the cases that differ with an older patch also run, by number [known-cases].
@@ -8,11 +8,12 @@
  *      builds the tool with the patch of 2c16321 and with that of f8cff21, sees this file fail, and takes new numbers from there.
  *   3. The deep trees stop passing the visit limit, or the limit is gone -> the most visits a node kept is the limit itself [visit-limit].
  *   4. The tool finds a difference and still exits 0, or runs no case -> the exit code and both counts are checked [equal].
- *   5. A bad command line is taken for a run -> exit code 2 and no report [usage].
+ *   5. Text that wraps is marked as if it did not, and the tool sees no difference -> the planted bug makes cases differ [planted-mark].
+ *   6. A bad command line is taken for a run -> exit code 2 and no report [usage].
  */
 import { describe, expect, test } from "bun:test";
 
-import { binary } from "./js.ts";
+import { binary, DEFAULT_BACKEND } from "./js.ts";
 
 const SEED = 1;
 const CASES = 4000;
@@ -35,8 +36,8 @@ const MODES: readonly Mode[] = [
   { text: "mixed", relink: 1, known: [6217, 6472, 7220] },
 ];
 
-async function run(args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const child = Bun.spawn([binary("scx-layout-fuzz"), ...args], { stdout: "pipe", stderr: "pipe" });
+async function run(args: readonly string[], plant = ""): Promise<{ code: number; stdout: string; stderr: string }> {
+  const child = Bun.spawn([binary("scx-layout-fuzz"), ...args], { env: { ...Bun.env, SCX_PLANT_BUG: plant }, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 
   return { code, stdout, stderr };
@@ -77,6 +78,21 @@ describe("scx-layout-fuzz", () => {
       expect(report.mostVisits).toBe(MAX_VISITS);
     }, 60_000);
   }
+
+  test("[planted-mark] the cases find text that wraps and is marked fixed-measure", async () => {
+    // A release build has no planted bugs and runs as it always does.
+    if (!DEFAULT_BACKEND.preset.includes("debug") && !DEFAULT_BACKEND.preset.includes("asan")) return;
+
+    for (const { text, relink, known } of MODES.filter((mode) => mode.text === "wrap")) {
+      for (const index of known) {
+        const args = ["--seed", SEED, "--first", index, "--cases", 1, "--text", text, "--relink", relink].map(String);
+        const result = await run(args, "fixed-measure-on-wrap");
+
+        expect(result.code, `case ${index}: ${result.stderr}`).toBe(1);
+        expect(result.stderr).toContain("in a fresh tree");
+      }
+    }
+  }, 60_000);
 
   test("[usage] a bad command line is exit 2 and no report", async () => {
     for (const args of [[], ["--seed", "1"], ["--seed", "1", "--cases", "1", "--text", "other"], ["--seed", "1", "--cases", "1", "--deep", "2"]]) {

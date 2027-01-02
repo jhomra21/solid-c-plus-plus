@@ -117,6 +117,32 @@ struct SubtreeBounds {
   std::vector<KidReach> kids;
 };
 
+/**
+ * What layout found out about a text element's lines, for paint to ask the font engine for the same
+ * ones and to cull without asking. In points, as if painted at scale 1.
+ */
+struct TextLines {
+  /** Where the box inside the padding is, and how wide. */
+  float left = 0;
+  float top = 0;
+  float width = 0;
+  /** The room the box gives a line, in 1/64 point. */
+  std::int32_t room_units = text::kNoWidth;
+  /** No line ends because of the room. */
+  bool fits = true;
+  /** 0 before the first layout. */
+  std::uint32_t count = 0;
+  /** Of the widest line, and of each. */
+  float widest = 0;
+  float line_height = 0;
+  /** How far ink goes past a line. */
+  float over_left = 0;
+  float over_up = 0;
+  float over_right = 0;
+  float over_down = 0;
+  bool has_rtl = false;
+};
+
 /** One element, or a text node (made by CREATE_TEXT, only ever a child of a text element).  Links
  * are slot indices, never ids, so they never go stale. */
 struct Node {
@@ -135,11 +161,13 @@ struct Node {
   /** The Yoga node needs to be rebuilt from this node's data. */
   bool layout_dirty = false;
   /**
-   * Where the text engine keeps this text element's shaped line. A cache the engine owns, so layout
-   * and paint fill it through a const tree. The tree resets it whenever the element's text or a
-   * layout prop (font size, weight) changes, which is every change that can alter the line.
+   * Where the text engine keeps this text element's layout as painted last. A cache the engine
+   * owns, so paint fills it through a const tree. The tree resets it whenever the element's text
+   * changes; any other change makes the layout asked for another than the one it names.
    */
-  mutable text::TextRef text_ref;
+  mutable text::LayoutRef text_ref;
+  /** Of a text element. Set by layout only. */
+  TextLines lines;
   /**
    * Whether any translate, scale or origin prop is set or bound to a live slot, and whether clip
    * is on. The tree keeps both current whenever those props or bindings change, so paint and
@@ -236,6 +264,7 @@ class Tree {
 
   /** A rect that differs from the old one also clears the bounds of the node and its ancestors. */
   void set_rect(std::uint32_t index, const Rect& rect);
+  void set_text_lines(std::uint32_t index, const TextLines& lines);
   void set_viewport(const Rect& viewport) { viewport_ = viewport; }
   /** Called when layout has rebuilt everything in dirty() and freed(). */
   void clear_dirty();

@@ -13,7 +13,7 @@ import type { Environment } from "./msvc.ts";
  * sees only our side of them, and the other tests of JS apps do not run here.
  *
  * bun run test:asan:services runs the tests of the service bridge instead, on V8: a second thread that outlives a closing window is
- * where memory is used after it is freed. No leak check there: a call that never returns leaves its memory by design.
+ * where memory is used after it is freed. Two cases of text that wraps run there too. No leak check there: a call that never returns leaves its memory by design.
  */
 
 /** The executables the tests below start. */
@@ -40,6 +40,9 @@ const TESTS = [
 const SERVICE_TARGETS = ["scx-app", "scx-services-lab", "scx-hello-solid"] as const;
 
 const SERVICE_TESTS = ["tools/e2e/services.test.ts"] as const;
+
+/** Cases of text in a tree that need scx-app, which only this run builds: a layout read after the frame it was good for, with evictions. */
+const TREE_TEXT_CASES = ["tools/e2e/text-wrap.test.ts", "--test-name-pattern", "layout-pointer-life|resize-shapes-nothing"] as const;
 
 /** A case that runs only these executables, in a file whose other cases need the JS ones: a layout evicted while in use is a read of freed memory. */
 const CASE = ["tools/e2e/text-cache.test.ts", "--test-name-pattern", "cache-keeps-used"] as const;
@@ -104,7 +107,10 @@ async function services(): Promise<number> {
 
   if (built !== 0) return built;
 
-  return inherit(["bun", "test", ...SERVICE_TESTS], { ...environment, ...sanitizerOptions(false), SCX_PRESET: preset, SCX_BACKENDS: "v8" });
+  const sanitized: Environment = { ...environment, ...sanitizerOptions(false), SCX_PRESET: preset, SCX_BACKENDS: "v8" };
+  const files = await inherit(["bun", "test", ...SERVICE_TESTS], sanitized);
+
+  return files === 0 ? inherit(["bun", "test", ...TREE_TEXT_CASES], sanitized) : files;
 }
 
 async function tests(environment: Environment): Promise<number> {

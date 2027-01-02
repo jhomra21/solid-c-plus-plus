@@ -26,6 +26,8 @@ perf.json's `acquireAll` covers every frame drawn, warm-up included (the percent
 
 ## Allocations per frame (D-58 F)
 
+`perf.json` has `layout`: the passes of Yoga and the texts it asked the size of, in the measured frames and since the start. A frame that only moves meters has none of either.
+
 `perf.json` has `allocsPerFrame`: how many times the frame thread called `operator new` during each measured frame, as `all`, `firstQuarter` and `lastQuarter` summaries (count, p50, p95, p99, max, mean). The quarters are the first and last quarter of the measured frames, after the warm-up.
 
 **How it is counted.** `alloc/alloc_counter.cc` replaces the global `operator new` and `operator delete` (all forms, including the aligned ones) with `malloc` and `free` and a thread-local counter. It is compiled into `scx-stress-daw` only (and has its own `.clang-tidy` in `alloc/`, which turns off `cppcoreguidelines-no-malloc` and the parameter-name check for those two files, each with its reason), so the engine libraries (tree, text, GPU, JS host, V8) are counted exactly as they ship, and no other executable changes. A frame's count is the difference of the counter before the tick and after the draw call returns, on the thread that runs the frame. Not counted: allocations on other threads (the GPU startup worker, Dawn's and the driver's threads), `malloc` called directly, and work after `draw` returns (filling the frame record, which is reserved up front). The count includes JS: V8's own `new` calls in the signals variant.

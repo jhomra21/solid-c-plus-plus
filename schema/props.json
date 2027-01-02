@@ -9,7 +9,7 @@
     {
       "name": "text",
       "id": 2,
-      "doc": "A single line of text. Its children are text nodes made with CREATE_TEXT; it is a leaf for layout."
+      "doc": "Text. Wraps unless text_wrap is none. Its children are text nodes made with CREATE_TEXT; it is a leaf for layout."
     },
     {
       "name": "text_input",
@@ -585,7 +585,7 @@
       "layout": true,
       "on": ["text"],
       "element": true,
-      "doc": "Whether lines break at the box width. Default wrap. No effect before Phase 3 M2."
+      "doc": "Whether lines break at the box width. Default wrap."
     },
     {
       "name": "text_align",
@@ -596,7 +596,7 @@
       "layout": false,
       "on": ["text", "text_input"],
       "element": true,
-      "doc": "Line alignment inside the box. Default start. No effect before Phase 3 M2."
+      "doc": "Line alignment inside the box. Default start."
     },
     {
       "name": "max_lines",
@@ -607,7 +607,7 @@
       "layout": true,
       "on": ["text"],
       "element": true,
-      "doc": "Line cap; 0 is none. Default 0. No effect before Phase 3 M2."
+      "doc": "Line cap; 0 is none. Default 0."
     },
     {
       "name": "text_overflow",
@@ -618,7 +618,7 @@
       "layout": false,
       "on": ["text"],
       "element": true,
-      "doc": "What a cut line ends with. Default clip. No effect before Phase 3 M2."
+      "doc": "What a cut line ends with. Default clip."
     },
     {
       "name": "direction",
@@ -629,7 +629,7 @@
       "layout": true,
       "on": ["text", "text_input"],
       "element": true,
-      "doc": "Base direction of the text. Default auto. No effect before Phase 3 M2."
+      "doc": "Base direction of the text. Default auto."
     },
     {
       "name": "font_family",

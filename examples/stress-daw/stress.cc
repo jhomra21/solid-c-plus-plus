@@ -189,6 +189,7 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   FrameRecord& record = result.record;
 
   const text::TextCacheStats text_before = font_.cache_stats();
+  const tree::LayoutStats layout_before = app_->document().layout_stats();
   const std::uint64_t allocs_before = allocation_count();
 
   record.index = frames_;
@@ -237,6 +238,10 @@ std::expected<FrameResult, std::string> Stress::frame(const FrameGeometry& geome
   record.runs_after = painted.runs_after;
   record.batched = painted.batched ? 1U : 0U;
   record.batch_ns = painted.batch_ns;
+  const tree::LayoutStats& layout_after = app_->document().layout_stats();
+
+  record.layout_passes = layout_after.passes - layout_before.passes;
+  record.layout_measures = layout_after.measures - layout_before.measures;
   record.text_hits = text_after.hits - text_before.hits;
   record.text_misses = text_after.misses - text_before.misses;
   record.text_evictions = text_after.evictions - text_before.evictions;

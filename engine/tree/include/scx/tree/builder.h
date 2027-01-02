@@ -63,8 +63,16 @@ class Element {
   Element font_size(float value) &&;
   /** CSS weight, 100 to 900: 400 regular, 600 semibold. */
   Element font_weight(float value) &&;
-  /** The height of the line in points; the glyphs sit in the middle of it. */
+  /** The height of each line in points; the glyphs sit in the middle of it. */
   Element line_height(float value) &&;
+  /** For text elements: whether lines break at the box width (they do unless set). */
+  Element text_wrap(TextWrap value) &&;
+  Element text_align(TextAlign value) &&;
+  /** 0 is no cap. */
+  Element max_lines(std::uint32_t value) &&;
+  Element text_overflow(TextOverflow value) &&;
+  /** The `direction` prop. `direction()` is the flex shorthand. */
+  Element text_direction(Direction value) &&;
   /** Runs when a press (a down and an up on this node, or on a node inside it) ends on it. */
   Element on_press(PressHandler handler) &&;
   /** A motion token. Phase 1 stores it and ignores it: the change jumps (D-57, Q1). */
@@ -108,7 +116,7 @@ class Element {
 Element el();
 Element col();
 Element row();
-/** One line of text. */
+/** Text, which wraps at the width it is given. */
 Element text(std::string_view content);
 
 /** Emits `root` under the window root and commits. The result says whether the decoder took it. */

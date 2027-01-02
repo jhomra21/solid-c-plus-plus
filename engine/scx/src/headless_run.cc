@@ -37,7 +37,8 @@ std::expected<void, std::string> write_tree(const std::filesystem::path& path,
 
 /** What paint culled and what the text cache did, as one JSON line (the JS apps' text-cache runs).
  */
-void print_paint(const FrameRenderer& frames, const text::FontEngine& font) {
+void print_paint(const FrameRenderer& frames, const text::FontEngine& font,
+                 const tree::LayoutStats& layout) {
   const tree::PaintStats& paint = frames.last_paint();
   const text::TextCacheStats cache = font.cache_stats();
 
@@ -45,9 +46,10 @@ void print_paint(const FrameRenderer& frames, const text::FontEngine& font) {
       << std::format(
              R"({{"type":"paint","visited":{},"culled":{},"emitted":{},"skipped":{},"skippedNodes":{},)"
              R"("glyphs":{},"textHits":{},)"
-             R"("textMisses":{},"atlasResets":{}}})",
+             R"("textMisses":{},"atlasResets":{},"layoutPasses":{},"measures":{}}})",
              paint.visited, paint.culled, paint.emitted, paint.skipped, paint.skipped_nodes,
-             paint.glyphs, cache.hits, cache.misses, cache.atlas_resets)
+             paint.glyphs, cache.hits, cache.misses, cache.atlas_resets, layout.passes,
+             layout.measures)
       << '\n';
 }
 
@@ -113,7 +115,7 @@ class OffscreenFrames final : public FrameSink {
         runtime_->now_ms(), image.size.width, image.size.height, plan_->scale,
         damage_json(damage)));
 
-    if (config_->js) print_paint(*frames_, *font_);
+    if (config_->js) print_paint(*frames_, *font_, document_->layout_stats());
     std::cout << std::format(R"({{"type":"snapshot","pixels":[{},{}]}})", image.size.width,
                              image.size.height)
               << '\n';

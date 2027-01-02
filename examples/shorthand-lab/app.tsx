@@ -1,11 +1,11 @@
 import { render } from "@scx/solid";
-import { View } from "@scx/primitives";
+import { Text, View } from "@scx/primitives";
 
 /**
  * The Solid twin of examples/shorthand-lab/main.cc: the same elements, written as TS styles. The
  * styles are typed out here (not read from the table), so the comparison with the C++ lab, whose
  * cases.h is generated from the table's examples, checks the TS expansion independently.
- * scxLaunch.scene: 0 all, 1 "size" then "width", 2 "width" then "size".
+ * scxLaunch.scene: 0 all, 1 "size" then "width", 2 "width" then "size", 3 the props of text.
  */
 
 function launchedScene(): number {
@@ -48,8 +48,32 @@ function Order(props: { shorthandFirst: boolean }) {
   );
 }
 
+const WORDS = "The quick brown fox jumps over the lazy dog";
+
+function Texts() {
+  return (
+    <View key="page" style={{ direction: "column", width: 120 }}>
+      <Text key="wrap" wrap="wrap">{WORDS}</Text>
+      <Text key="none" wrap="none">{WORDS}</Text>
+      <Text key="start" align="start">{WORDS}</Text>
+      <Text key="end" align="end">{WORDS}</Text>
+      <Text key="left" align="left">{WORDS}</Text>
+      <Text key="right" align="right">{WORDS}</Text>
+      <Text key="center" align="center">{WORDS}</Text>
+      <Text key="lines" maxLines={2}>{WORDS}</Text>
+      <Text key="clip" maxLines={1} overflow="clip">{WORDS}</Text>
+      <Text key="ellipsis" maxLines={2} overflow="ellipsis">{WORDS}</Text>
+      <Text key="auto" direction="auto">{WORDS}</Text>
+      <Text key="ltr" direction="ltr">{WORDS}</Text>
+      <Text key="rtl" direction="rtl">{WORDS}</Text>
+    </View>
+  );
+}
+
 function App() {
   const scene = launchedScene();
+
+  if (scene === 3) return <Texts />;
 
   return scene === 0 ? <All /> : <Order shorthandFirst={scene === 1} />;
 }

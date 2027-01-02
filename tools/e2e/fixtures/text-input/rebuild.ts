@@ -1,6 +1,6 @@
 import { PROPS } from "../../../../schema/generated/schema.ts";
 import { createElement, createTextNode, insertNode, render, setProp } from "../../../../packages/solid/src/renderer.ts";
-import { IGNORED_PROPS } from "../../phase3-ignored.ts";
+import { ignoredOn } from "../../phase3-ignored.ts";
 
 import type { SceneNode } from "../../../../packages/solid/src/shadow-tree.ts";
 import type { Dump } from "../../examples.ts";
@@ -16,15 +16,13 @@ const SCENE_FACE_WEIGHT = 600;
 const camel = (name: string): string => name.replaceAll(/_([a-z])/gu, (_match, letter: string) => letter.toUpperCase());
 
 function writeProps(element: SceneNode, type: string, base: Record<string, string | number>, ignored: boolean): void {
-  const style = { ...base };
+  const style: Record<string, string | number> = {};
   const direct: (readonly [string, string | number])[] = [];
 
-  for (const [name, value] of ignored ? IGNORED_PROPS : []) {
+  for (const [name, value] of [...Object.entries(base), ...(ignored ? ignoredOn(type) : [])]) {
     const info = PROPS.find((entry) => entry.name === name);
 
     if (info === undefined) throw new Error(`${name} is not a prop`);
-
-    if (info.on?.includes(type) === false) continue;
 
     if (info.element === true) direct.push([name, value]);
     else style[name] = value;

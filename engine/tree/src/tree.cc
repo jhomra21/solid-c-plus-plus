@@ -184,7 +184,8 @@ Node& Tree::edit(std::uint32_t index) {
 namespace {
 
 /** The paint props that can change how far a subtree reaches: a fill, a border or a shadow makes a
- * box draw (a shadow also reaches past it), a translate or a scale moves it, a clip cuts it. */
+ * box draw (a shadow also reaches past it), a translate or a scale moves it, a clip cuts it, an
+ * ellipsis can be wider than the text it ends. */
 bool reaches(PropId prop) {
   switch (prop) {
     case PropId::kFill:
@@ -203,6 +204,7 @@ bool reaches(PropId prop) {
     case PropId::kShadowY:
     case PropId::kShadowBlur:
     case PropId::kShadowSpread:
+    case PropId::kTextOverflow:
       return true;
     default:
       return false;
@@ -486,6 +488,11 @@ void Tree::set_rect(std::uint32_t index, const Rect& rect) {
   target.rect = rect;
 
   if (!planted::active(planted::kLayoutShiftUnmarked)) mark_paint(index, PaintMark::kSubtree);
+  invalidate_bounds(index);
+}
+
+void Tree::set_text_lines(std::uint32_t index, const TextLines& lines) {
+  nth(slots_, index).node->lines = lines;
   invalidate_bounds(index);
 }
 

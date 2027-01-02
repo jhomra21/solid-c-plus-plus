@@ -39,7 +39,7 @@ export type { PressHandler } from "./events.ts";
 
 export type { Host, HostBuffers } from "./host.ts";
 
-export type { Child } from "./jsx-types.ts";
+export type { Child, TextElementProps } from "./jsx-types.ts";
 
 export type { Color, Style } from "./style.ts";
 

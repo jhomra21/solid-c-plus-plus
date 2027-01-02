@@ -201,7 +201,7 @@ function Clip() {
     <Page color={PAGE}>
       <view key="clipbox" style={{ width: 140, height: 100, fill: BLUE, radius: 16, clip: true, ...AT(20, 20) }}>
         <view key="inner" style={{ width: 200, height: 40, fill: RED, ...AT(-30, 10) }} />
-        <text key="label" style={{ fontSize: 18, fontWeight: 600, textColor: WHITE, ...AT(10, 60) }}>
+        <text key="label" textWrap="none" style={{ fontSize: 18, fontWeight: 600, textColor: WHITE, ...AT(10, 60) }}>
           Clipped text runs past the box
         </text>
       </view>
@@ -235,7 +235,7 @@ function ClipTransform() {
     <Page color={PAGE}>
       <view key="clipbox" style={{ width: 100, height: 80, fill: PANEL, clip: true, ...AT(30, 40), translateX: 20, translateY: 10, scale: 1.5 }}>
         <view key="stripe" style={{ width: 300, height: 20, fill: BLUE, ...AT(-100, 30) }} />
-        <text key="label" style={{ fontSize: 14, fontWeight: 600, textColor: WHITE, ...AT(5, 5) }}>
+        <text key="label" textWrap="none" style={{ fontSize: 14, fontWeight: 600, textColor: WHITE, ...AT(5, 5) }}>
           Moved and scaled
         </text>
       </view>
