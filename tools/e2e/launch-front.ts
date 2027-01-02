@@ -15,7 +15,7 @@
  * it is counted apart. The counts are in artifacts/e2e/launch-services/front.json. Exit 1: an app stayed behind, or rounds are missing.
  */
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { copyFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -171,18 +171,29 @@ async function isFront(ids: () => readonly number[], limitMs: number): Promise<b
   return false;
 }
 
+/** The process id in the name of the file that a probe leaves. */
+const startIn = (name: string): readonly number[] => /^opened-(\d+)\.txt$/u.exec(name)?.slice(1).map(Number) ?? [];
+
 async function windowOf(run: LabRun): Promise<bigint> {
   const title = Buffer.from(`${run.title}\0`, "utf16le");
 
   return until(run.title, () => user32?.FindWindowW(null, ptr(title)) || undefined);
 }
 
-/** On macOS a window that opens activates its app; Windows leaves a new one behind unless it is asked. */
-async function bringForward(run: LabRun): Promise<boolean> {
-  if (WINDOWS) return (await click(await windowOf(run))) && isFront(() => [run.pid], FRONT_MS);
+/** macOS gives the front to an app that is opened, and to one that the app in front names. So an app of ours is opened, and names it. */
+let giver: Probe | undefined;
 
-  if (await isFront(() => [run.pid], FRONT_MS)) return true;
-  appKit(`$.NSRunningApplication.runningApplicationWithProcessIdentifier(${run.pid}).activateWithOptions(3)`);
+async function bringForward(run: LabRun): Promise<boolean> {
+  if (giver === undefined) return (await click(await windowOf(run))) && isFront(() => [run.pid], FRONT_MS);
+  const { entry, folder } = giver;
+
+  shell(["open", entry]);
+
+  if (!(await isFront(() => readdirSync(folder).flatMap(startIn), FRONT_MS))) return false;
+  const request = join(folder, "give");
+
+  writeFileSync(`${request}.new`, `${run.pid}\n`);
+  renameSync(`${request}.new`, request);
 
   return isFront(() => [run.pid], FRONT_MS);
 }
@@ -205,7 +216,7 @@ async function isStrict(other: LabRun): Promise<boolean | undefined> {
 }
 
 /** The probes that were started, by the files they leave. */
-const startsOf = (probe: Probe): readonly number[] => readdirSync(probe.folder).flatMap((name) => /^opened-(\d+)\.txt$/u.exec(name)?.slice(1).map(Number) ?? []);
+const startsOf = (probe: Probe): readonly number[] => readdirSync(probe.folder).flatMap(startIn);
 
 function running(pid: number): boolean {
   try {
@@ -285,6 +296,14 @@ function takeFront(): Bun.Subprocess | undefined {
   return Bun.spawn([program]);
 }
 
+async function installGiver(): Promise<Probe> {
+  const probe = await Probe.install(DEFAULT_BACKEND);
+
+  writeFileSync(join(probe.folder, "window"), "");
+
+  return probe;
+}
+
 async function waitForQuiet(): Promise<boolean> {
   const end = performance.now() + PATIENCE_MS;
 
@@ -313,6 +332,30 @@ function countOf(done: readonly Round[], kind: Round["kind"]) {
   return { front: times("front"), behind: times("behind"), invalid: times("invalid"), strict: done.filter((round) => round.kind === kind && round.strict === true).length, wanted: rounds };
 }
 
+/** Both kinds, with everything that is needed for them, which is gone afterwards. */
+async function experiment(): Promise<readonly Round[]> {
+  const done: Round[] = [];
+  const before = user32?.GetForegroundWindow() ?? 0n;
+  const probe = await Probe.install(DEFAULT_BACKEND);
+  const first = takeFront();
+
+  try {
+    if (!WINDOWS) giver = await installGiver();
+    writeFileSync(join(probe.folder, "window"), "");
+    await probe.listed();
+    await runRounds(probe, "not running", done);
+    await runRounds(probe, "running", done);
+  } finally {
+    first?.kill();
+
+    for (const each of giver === undefined ? [probe] : [probe, giver]) await closeProbes(each);
+    removeProbes();
+    user32?.SetForegroundWindow(before);
+  }
+
+  return done;
+}
+
 async function main(): Promise<number> {
   if (!(await waitForQuiet())) {
     console.log("nobody left the machine alone for 10 minutes within the hour; nothing was opened");
@@ -324,24 +367,7 @@ async function main(): Promise<number> {
   user32?.SetThreadDpiAwarenessContext(-4n);
 
   if (WINDOWS) knownInput = lastInput();
-  const done: Round[] = [];
-  const before = user32?.GetForegroundWindow() ?? 0n;
-  const probe = await Probe.install(DEFAULT_BACKEND);
-  const first = takeFront();
-
-  try {
-    writeFileSync(join(probe.folder, "window"), "");
-    await probe.listed();
-    await runRounds(probe, "not running", done);
-    await runRounds(probe, "running", done);
-  } finally {
-    first?.kill();
-    await closeProbes(probe);
-    probe.remove();
-    removeProbes();
-    user32?.SetForegroundWindow(before);
-  }
-
+  const done = await experiment();
   const counts = { notRunning: countOf(done, "not running"), running: countOf(done, "running") };
 
   writeFileSync(join(ROOT, "front.json"), JSON.stringify({ system: process.platform, ...counts, rounds: done }, null, 2));
