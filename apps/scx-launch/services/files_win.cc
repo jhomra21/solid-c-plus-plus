@@ -102,7 +102,7 @@ std::filesystem::path temporary_for(const std::filesystem::path& file) {
 
   ++count;
 
-  return file.parent_path() / std::format("{}.{}-{}-{}{}", file.stem().string(),
+  return file.parent_path() / std::format("{}.{}-{}x{}{}", file.stem().string(),
                                           GetCurrentProcessId(), GetTickCount64(), count,
                                           kTemporaryEnding);
 }
@@ -314,11 +314,7 @@ std::expected<void, FileError> rename_over(const std::filesystem::path& from,
 }
 
 void remove_leftovers(const std::filesystem::path& folder) {
-  std::error_code error;
-
-  for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
-    if (entry.path().extension() == kTemporaryEnding) DeleteFileW(entry.path().c_str());
-  }
+  for (const std::filesystem::path& file : leftovers_in(folder)) DeleteFileW(file.c_str());
 }
 
 }  // namespace scx::launch

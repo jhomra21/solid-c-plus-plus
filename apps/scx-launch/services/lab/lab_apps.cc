@@ -96,6 +96,9 @@ Done each_made(const json::Value& plan, const Found& found) {
     }
   }
 
+  // The time after the last entry, in which no entry asks whether to go on.
+  work_for(std::chrono::milliseconds(static_cast<int>(number_in(plan, "endPauseMs", 0))));
+
   if (const std::string code = text_in(plan, "failAtEnd"); !code.empty()) {
     return std::unexpected(services::Failure{.code = code, .message = "failed on purpose"});
   }

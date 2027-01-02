@@ -24,9 +24,9 @@ of `app/services.fixture.json` (`--services`).
 | Method | What it does |
 | --- | --- |
 | `apps.list()` | The installed apps, without web links. An `id` is good for `open` as long as it is in the last complete list. |
-| `apps.open(id)` | Opens that app with no arguments. Makes the list itself when there is none yet. Cancel a running `list` first. |
+| `apps.open(id)` | Opens that app as the Start menu or the Finder does. Makes the list itself when there is none yet. Cancel a running `list` first. |
 | `storage.read(name)` | The text of `settings`, `usage` or `apps`, or null when there is none. |
-| `storage.write(name, text)` | Replaces the text in one step. A process that dies during it leaves the old text or the new one. |
+| `storage.write(name, text)` | Replaces the text in one step. Whatever dies during it, the old text or the new one is there, whole. |
 
 `installed` is in milliseconds since 1970, or 0 when it is not known. Windows gives no such date, so there it is when the program's file
 or the package's folder was made.
@@ -51,8 +51,12 @@ just under 1 MiB, or one with many quotes, meets first.
 Limits: a list has at most 1,000 KiB, and what does not fit is left out. `list` may take 30 s, for a cold disk just after the computer
 starts. `open` may take 60 s, since Windows may be asking the user for permission.
 
-A write asks the system to put the text on the disk before it replaces the old one. On macOS that also empties the cache of the drive, for
-the whole volume (`fsync_volume_np`). A file system that cannot do that gets a plain `fsync`.
+Nothing from JS reaches the system but an id of the last list: there is no way to pass an argument. A shortcut of the Start menu keeps the
+arguments that are saved in it, and a shortcut to a document opens the document, because that is what the Start menu does. Installed web
+apps and developer prompts need it.
+
+After a crash of the app or of the system the old text or the new one is there, whole. After a power cut too, but then the last save may be
+missing. Design 5.3 says how, with the sources.
 
 The files are in `%LOCALAPPDATA%\Scx-launch` and `~/Library/Application Support/Scx-launch`, for the user's account only. No flag and no
 environment variable moves them.

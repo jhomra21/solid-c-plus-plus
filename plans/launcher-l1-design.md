@@ -186,6 +186,8 @@ type Apps = { list(): Promise<App[]>; open(id: string): Promise<void> };
 
 **Windows, opening.** `ShellExecuteExW` on `shell:AppsFolder\<id>`. The id must come from the last list that C++ made itself, never from the stored one, which JS writes. Any other id is refused with `not_found`, so the bridge cannot be used to start an arbitrary command. An id from the stored list that is used before the first `list` has answered waits for that answer. Web links are left out in C++, or their ids could be opened.
 
+"No arguments" means that nothing from JS reaches the system but an id of the list. A shortcut of the Start menu keeps the arguments that are saved in it, and a shortcut to a document opens the document, because that is what the Start menu does. Installed web apps (a browser with `--app-id`) and developer prompts (`cmd` with `/k`) need it.
+
 **macOS, listing.** Folders, as Switchblade does: `/Applications` to depth 3, `/System/Applications` and its `Utilities` to depth 2, `~/Applications`, and Finder. The name is the localized display name; the name in `Info.plist` and the file name are alternates.
 
 **macOS, opening.** `NSWorkspace openApplicationAtURL:configuration:completionHandler:`.
@@ -202,7 +204,7 @@ type Storage = { read(name: string): Promise<string | null>; write(name: string,
 
 - Names are fixed in C++ (`settings`, `usage`, `apps`), so a name can never leave the folder. At most 1 MiB each.
 - Folder: `%LOCALAPPDATA%\Scx-launch` and `~/Library/Application Support/Scx-launch`, readable only by the user's account.
-- A write goes to a temporary file, is flushed, and then replaces the old one. A file that does not parse is renamed to `<name>.broken` and the app starts with defaults and says so.
+- A write goes to a temporary file, is flushed, and then replaces the old one. What this promises: the old text or the new one, whole, also after a crash of the process or the system. After a power cut the last save may be missing. A file that does not parse is renamed to `<name>.broken` and the app starts with defaults and says so.
 - Nothing is sent anywhere. L1 uses no network.
 
 ### 5.3 As built (L1c, 2027-01-01)
@@ -215,6 +217,8 @@ The code is in `apps/scx-launch/services`, the types in `apps/scx-launch/app/ser
 - **The folder on Windows** has its own access list (the user, SYSTEM, Administrators), because on the owner's PC a second group may read `%LOCALAPPDATA%`. A folder that is already there keeps its list.
 - **Where the folder is.** `SHGetKnownFolderPath` follows a changed `USERPROFILE`. So the account's registry value is read and filled in with `ExpandEnvironmentStringsForUser`. On macOS the account database is asked, not `HOME`.
 - **Replacing a file on Windows** is a rename through the open handle with POSIX semantics. `ReplaceFileW` has documented failures that leave the old file gone or under another name.
+- **The flush.** On macOS `fsync` alone cannot keep the promise of 5.2. Its page says that the drive "may also re-order the data so that later writes may be present, while earlier writes are not", so the rename could be stored without the text. `F_BARRIERFSYNC` can: `fcntl(2)` says that what was flushed is "guaranteed to be persisted before any other I/O that would follow the barrier", and names a valid state where the order matters and not the moment as its use. Apple's "Reducing disk writes" recommends it over `F_FULLFSYNC` for most apps. Measured on the hosted macOS 26.7 runner (APFS, a virtual disk), a save of 200,000 bytes, medians of 3 runs of 100: no flush 0.4 ms, `fsync` 1.2 ms, the barrier 2.0 ms, `F_FULLFSYNC` 1.8 ms, `fsync_volume_np` 9.7 ms. A real drive is not measured; there the full flush has more to wait for. Windows uses `FlushFileBuffers`, and then the rename. No test cuts the power.
+- **Cleaning up** takes only names that a write makes: `settings`, `usage` or `apps`, the process id, `-`, letters and digits, `.scx-tmp`. On macOS a file that cannot be opened or locked stays. A failure on the way ends the cleaning, not the write.
 - **The 1 MiB** is the file's limit. The bridge counts a text as JSON inside JSON, with two bytes for each quote, so a text with many quotes reaches the bridge's limit first (`arguments_too_large`). What could be written can be read back.
 - **E5 on the owner's PC:** 20 of 20 for an app that is not running, 20 of 20 for one that is, about 80 ms after the open. `AllowSetForegroundWindow` is not needed for that. The same run shows that Windows was not strict then: a process with no right to the front got it as well, in all 40 rounds. So the count does not prove the rule of 5.1 for a stricter desktop.
 
@@ -290,7 +294,7 @@ Each row becomes a check before the code it concerns (D-18). Scripts use fixture
 | 16 | A second copy starts and both answer the shortcut. | `[one-copy]`: the second one shows the first one's window and ends. The engine does it, like `kToggleWindow`, without the bridge. |
 | 16b | Return waits for the app list. | `[open-before-list]`: `open` during a slow `list` cancels it and runs within 50 ms. |
 
-Found before the code of L1c was written (2027-01-01). A letter continues the row of the same number.
+Found before the code of L1c was written (2027-01-01); 10l, 13g, 14j to 14m and 16d to 16g after its review, before their fixes. A letter continues the row of the same number.
 
 | # | Failure | Check |
 | --- | --- | --- |
@@ -304,6 +308,7 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 10i | The system fails in the middle of the list, and the half is taken for the whole. | `[apps-half-list]`: the code `list_failed`; the last complete list stays. |
 | 10j | `installed` is in the wrong unit, counts from 1601, is negative, or is a guess when the system does not say. | `[apps-installed]`: a program made a moment ago has a time within minutes of now; one with no source has 0. |
 | 10k | Reading the time of a target on a network drive that is gone holds the list for many seconds. | `[apps-remote-target]`: a target that is not on a local disk is not touched, and has 0. |
+| 10l | A cancel that comes after the last entry, or while a source with no entries is still at work, is not seen, and the new list replaces the old one. | `[apps-cancelled-late]`: what was in the old list still opens. |
 | 12b | The system shows a dialog of its own for an app that is gone or a shortcut that is broken, and the service thread waits behind it. | `[open-no-dialog]`: a code, and no new window of our process or the shell. |
 | 12c | The user refuses the permission prompt, and it looks like a fault. | `[open-refused]`: the code `refused`. The prompt itself cannot be answered by a test, so the check gives the system's error number to the code that names it. |
 | 12d | macOS: the completion handler comes after the call was cancelled, ran out of time or the app is gone, and writes to freed memory. | `[open-late-handler]`, under both sanitizers. |
@@ -313,8 +318,9 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 13b | The id of a web link opens the browser, although the link is not in the list. | `[open-web-link]`: `not_found`. |
 | 13c | An id that is nearly one of the list gets through: other letter case, `shell:` in front, `..`, quotes, arguments behind it, a NUL in the middle, a path to a program. | `[open-near-id]`: each is `not_found`, and nothing starts. |
 | 13d | An argument of the wrong type, none, or too many reaches the system. | `[apps-bad-arguments]`: `bad_arguments`. |
-| 13e | The opened program gets arguments, or a command line that holds text from JS. | `[open-no-arguments]`: the program writes down what it got. |
+| 13e | The opened program gets a command line that holds text from JS. Arguments that are saved in a shortcut are not a failure (5.1). | `[open-no-arguments]`: the program writes down what it got, which is nothing for a shortcut that has none. |
 | 13f | `open` is called first and the list it makes fails or is cancelled, and the id is opened all the same. | `[open-first-list-fails]`: the code of the list, and nothing starts. |
+| 13g | `open` makes the list itself and is cancelled after the last entry of it, and the app starts all the same. | `[open-cancelled-late]`: nothing starts, also when the list does not look at the cancel. |
 | 14b | Two processes write at the same time and use one temporary file, so the result is a mixture. | `[storage-two-writers]`: always one of the two texts, whole. |
 | 14c | Another program (an antivirus, a backup) has the file open, and the write or read fails at once. | `[storage-shared]`: tried again for a short time; then the code `locked`, and the old text is there. |
 | 14d | The disk is full in the middle of a write: the old file is damaged, or the temporary one stays. | `[storage-full]`: a planted failure of the write; the code `write_failed`. |
@@ -323,6 +329,10 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 14g | Temporary files of killed processes pile up, or cleaning them up deletes that of a running process. | `[storage-leftover]` |
 | 14h | The file, or a temporary one, is a link to somewhere else, and the write changes the file behind it. | `[storage-links]`: the link is replaced, its target is not touched. |
 | 14i | Another account of the computer can read the folder. | `[storage-private]`: macOS 0700 and 0600. Windows: only the user, SYSTEM and Administrators, also when the folder above lets others in (on the owner's PC `%LOCALAPPDATA%` gives a second group the right to read). |
+| 14j | The clean-up deletes a file that only ends like ours, such as `notes.scx-tmp`. | `[storage-leftover]`: only `settings`, `usage` or `apps`, then the mark we make, then the ending. |
+| 14k | macOS: a temporary file that cannot be opened or locked is deleted, although nobody knows whether it is in use. | `[storage-leftover]`: it stays. |
+| 14l | The disk fails while the clean-up goes through the folder, and the write fails with it. | `[storage-leftover-fails]`: a planted failure of the step; the write is done. |
+| 14m | The system crashes or the power goes, and the rename is on the disk before the text it names. | No test can do this. The order comes from the systems' documentation (5.3). |
 | 15b | `write` saves what `read` will refuse: not JSON, not UTF-8, nested too deep. | `[storage-write-refuses]`: `not_json`, and the old text stays. |
 | 15c | A file over the limit, put there by something else, is read into memory whole. | `[storage-limits]`: the size is looked at first; the last size that fits goes both ways. |
 | 15d | Renaming a broken file fails, and the file is lost, or every start fails for ever. | `[storage-broken-stuck]`: `broken` all the same, the file is untouched, and a write works. |
@@ -331,6 +341,10 @@ Found before the code of L1c was written (2027-01-01). A letter continues the ro
 | 15g | A name from JS leaves the folder: `..`, a path, `settings.json`, `SETTINGS`, `settings:x`, `con`, a NUL. | `[storage-names]`: `unknown_name`, and no file is made. |
 | 15h | A flag or an environment variable moves the folder of the released program. | `[storage-no-override]`: the release library reads none; only the lab's own source has one. |
 | 16c | The tests leave a Start menu entry, a bundle, a process or a file behind, or touch an app of the owner. | `[leaves-nothing]`: looked at after all rows, also when one failed. |
+| 16d | A test opens an app of the owner that has the name of ours. | `[probe-one-name]`: random names, opened by the exact id, and two entries with the name are an error. |
+| 16e | Making an entry or a bundle fails half way, and the half stays. | `[probe-half-made]` |
+| 16f | A test ends a process by an id it wrote down earlier, and the id belongs to another program by now. | `[probe-own-process]`: the program of the process is looked at first. |
+| 16g | The tests fail on a computer where the launcher is used, or change its files. | `[storage-no-override]`: compares the paths, and the folder before and after. |
 
 Accepted: a program that already runs as the user can replace an installed app between `list` and `open`. It can do the same to the Start menu, so the launcher gives it nothing new.
 

@@ -15,7 +15,7 @@
  * it is counted apart. The counts are in artifacts/e2e/launch-services/front.json. Exit 1: an app stayed behind, or rounds are missing.
  */
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { copyFileSync, existsSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -148,6 +148,8 @@ async function click(window: bigint): Promise<boolean> {
   return ours;
 }
 
+const ownedBy = (probe: Probe) => (pid: number): boolean => probe.running().includes(pid);
+
 /** What an expression of AppKit gives, asked by a new process, which sees the state of now. */
 const appKit = (expression: string): string => shell(["osascript", "-l", "JavaScript", "-e", `ObjC.import("AppKit"); ${expression}`]).trim();
 
@@ -160,19 +162,16 @@ function frontProcess(): number {
   return id[0] ?? 0;
 }
 
-async function isFront(ids: () => readonly number[], limitMs: number): Promise<boolean> {
+async function isFront(wanted: (pid: number) => boolean, limitMs: number): Promise<boolean> {
   const end = performance.now() + limitMs;
 
   while (performance.now() < end) {
-    if (ids().includes(frontProcess())) return true;
+    if (wanted(frontProcess())) return true;
     await Bun.sleep(20);
   }
 
   return false;
 }
-
-/** The process id in the name of the file that a probe leaves. */
-const startIn = (name: string): readonly number[] => /^opened-(\d+)\.txt$/u.exec(name)?.slice(1).map(Number) ?? [];
 
 async function windowOf(run: LabRun): Promise<bigint> {
   const title = Buffer.from(`${run.title}\0`, "utf16le");
@@ -184,18 +183,19 @@ async function windowOf(run: LabRun): Promise<bigint> {
 let giver: Probe | undefined;
 
 async function bringForward(run: LabRun): Promise<boolean> {
-  if (giver === undefined) return (await click(await windowOf(run))) && isFront(() => [run.pid], FRONT_MS);
+  if (giver === undefined) return (await click(await windowOf(run))) && isFront((pid) => pid === run.pid, FRONT_MS);
   const { entry, folder } = giver;
+  const isGiver = ownedBy(giver);
 
   shell(["open", entry]);
 
-  if (!(await isFront(() => readdirSync(folder).flatMap(startIn), FRONT_MS))) return false;
+  if (!(await isFront(isGiver, FRONT_MS))) return false;
   const request = join(folder, "give");
 
   writeFileSync(`${request}.new`, `${run.pid}\n`);
   renameSync(`${request}.new`, request);
 
-  return isFront(() => [run.pid], FRONT_MS);
+  return isFront((pid) => pid === run.pid, FRONT_MS);
 }
 
 /** What the system says of a process, for a round that does not count. */
@@ -212,23 +212,7 @@ async function isStrict(other: LabRun): Promise<boolean | undefined> {
   if (user32 === undefined) return undefined;
   user32.SetForegroundWindow(await windowOf(other));
 
-  return !(await isFront(() => [other.pid], 300));
-}
-
-/** The probes that were started, by the files they leave. */
-const startsOf = (probe: Probe): readonly number[] => readdirSync(probe.folder).flatMap(startIn);
-
-function running(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-}
-
-async function closeProbes(probe: Probe): Promise<void> {
-  for (const pid of startsOf(probe).filter(running)) process.kill(pid);
-  await until("the end of the probes", () => (startsOf(probe).some(running) ? undefined : true));
+  return !(await isFront((pid) => pid === other.pid, 300));
 }
 
 /** `invalid`: the round says nothing about the app, and why. */
@@ -256,7 +240,7 @@ async function openOnce(probe: Probe, kind: Round["kind"]): Promise<Round> {
 
     if (!(await bringForward(other))) return invalid(kind, notInFront(other));
     const folder = labFolder(`${DEFAULT_BACKEND.name}-front-opener`);
-    const opener = await startLab(DEFAULT_BACKEND, "front-opener", [{ do: "list" }, { do: "lab", method: "take", args: ["go"] }, { do: "openNamed", name: probe.name }], { folder });
+    const opener = await startLab(DEFAULT_BACKEND, "front-opener", [{ do: "list" }, { do: "lab", method: "take", args: ["go"] }, { do: "open", id: probe.id }], { folder });
 
     try {
       await until("the opener", () => (existsSync(join(folder, "waiting")) ? true : undefined));
@@ -264,15 +248,15 @@ async function openOnce(probe: Probe, kind: Round["kind"]): Promise<Round> {
       if (touched()) return invalid(kind, RETURNED);
 
       if (!(await bringForward(opener))) return invalid(kind, notInFront(opener));
-      const startsBefore = startsOf(probe).length;
+      const startsBefore = probe.starts().length;
 
       writeFileSync(join(folder, "go"), "");
       const start = performance.now();
       const end = (await endsOf(opener)).at(-1);
 
       if (end?.code !== undefined) return invalid(kind, `open failed with ${end.code}`);
-      const front = await isFront(() => startsOf(probe), FRONT_MS);
-      const why = front ? undefined : `${startsOf(probe).length - startsBefore} start(s), in front is process ${frontProcess()}, the opener is ${opener.pid}`;
+      const front = await isFront(ownedBy(probe), FRONT_MS);
+      const why = front ? undefined : `${probe.starts().length - startsBefore} start(s), in front is process ${frontProcess()}, the opener is ${opener.pid}`;
       const afterMs = Math.round(performance.now() - start);
 
       return { kind, end: front ? "front" : "behind", afterMs, why, strict: await isStrict(other) };
@@ -317,7 +301,7 @@ async function waitForQuiet(): Promise<boolean> {
 
 async function runRounds(probe: Probe, kind: Round["kind"], done: Round[]): Promise<void> {
   for (let round = 0; round < rounds && done.at(-1)?.why !== RETURNED; round += 1) {
-    if (kind === "not running") await closeProbes(probe);
+    if (kind === "not running") await probe.end();
     const result = await openOnce(probe, kind);
 
     done.push(result);
@@ -336,11 +320,16 @@ function countOf(done: readonly Round[], kind: Round["kind"]) {
 async function experiment(): Promise<readonly Round[]> {
   const done: Round[] = [];
   const before = user32?.GetForegroundWindow() ?? 0n;
-  const probe = await Probe.install(DEFAULT_BACKEND);
-  const first = takeFront();
+  const probes: Probe[] = [];
+  let first: Bun.Subprocess | undefined;
 
   try {
-    if (!WINDOWS) giver = await installGiver();
+    const probe = await Probe.install(DEFAULT_BACKEND);
+
+    probes.push(probe);
+    first = takeFront();
+
+    if (!WINDOWS) probes.push((giver = await installGiver()));
     writeFileSync(join(probe.folder, "window"), "");
     await probe.listed();
     await runRounds(probe, "not running", done);
@@ -348,9 +337,12 @@ async function experiment(): Promise<readonly Round[]> {
   } finally {
     first?.kill();
 
-    for (const each of giver === undefined ? [probe] : [probe, giver]) await closeProbes(each);
-    removeProbes();
-    user32?.SetForegroundWindow(before);
+    try {
+      for (const each of probes) await each.end();
+    } finally {
+      removeProbes();
+      user32?.SetForegroundWindow(before);
+    }
   }
 
   return done;

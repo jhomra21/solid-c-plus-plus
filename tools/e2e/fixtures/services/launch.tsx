@@ -21,12 +21,10 @@ const careless = {
 export type Step =
   | { readonly do: "list" }
   | { readonly do: "open"; readonly id: string }
-  /** Opens the app of this name in the list that came before. */
-  | { readonly do: "openNamed"; readonly name: string }
   /** Starts a list, cancels it after `ms`, and opens at once. */
   | { readonly do: "openDuringList"; readonly id: string; readonly ms: number }
   | { readonly do: "cancelList"; readonly ms: number }
-  | { readonly do: "cancelOpen"; readonly id: string }
+  | { readonly do: "cancelOpen"; readonly id: string; readonly ms: number }
   | { readonly do: "startOpen"; readonly id: string }
   | { readonly do: "apps"; readonly method: string; readonly args: readonly JsonValue[] }
   | { readonly do: "storage"; readonly method: string; readonly args: readonly JsonValue[] }
@@ -58,14 +56,6 @@ async function ending(call: Promise<JsonValue>): Promise<JsonValue> {
 }
 
 const text = (letter: string, bytes: number): string => `"${letter.repeat(bytes - 2)}"`;
-
-let known: readonly { readonly id: string; readonly name: string }[] = [];
-
-async function list(): Promise<JsonValue> {
-  known = await apps.list();
-
-  return known;
-}
 
 async function openDuringList(id: string, ms: number): Promise<JsonValue> {
   const running = apps.list();
@@ -110,12 +100,11 @@ async function cancelled(call: ServiceCall<JsonValue>, ms: number): Promise<Json
 type Runners = { readonly [K in Step["do"]]: (step: Extract<Step, { readonly do: K }>) => Promise<JsonValue> };
 
 const RUN = {
-  list: () => ending(list()),
+  list: () => ending(apps.list()),
   open: (step) => ending(apps.open(step.id)),
-  openNamed: (step) => ending(apps.open(known.find((app) => app.name === step.name)?.id ?? `no app is named ${step.name}`)),
   openDuringList: (step) => openDuringList(step.id, step.ms),
   cancelList: (step) => cancelled(apps.list(), step.ms),
-  cancelOpen: (step) => cancelled(apps.open(step.id), 0),
+  cancelOpen: (step) => cancelled(apps.open(step.id), step.ms),
   startOpen: async (step) => {
     void apps.open(step.id).catch(() => undefined);
 

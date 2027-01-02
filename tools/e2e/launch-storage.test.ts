@@ -41,6 +41,13 @@ function prepared(label: string, files: Readonly<Record<string, string>> = {}): 
   return { folder, storage };
 }
 
+/** The name of a temporary file as files_win.cc and files_mac.mm make them. */
+const leftover = (name: string, process: number): string => `${name}.${process}-${WINDOWS ? "123456x7" : "aB3xY9"}${ENDING}`;
+
+/** What is in a folder, for a look before and after. */
+const contents = (folder: string): readonly string[] =>
+  existsSync(folder) ? readdirSync(folder).sort().map((name) => `${name} ${statSync(join(folder, name)).size} ${statSync(join(folder, name)).mtimeMs}`) : ["no folder"];
+
 type Written = { readonly at: number; readonly letter: string };
 
 /** Which text of writeMany this is. One that is not whole throws. */
@@ -221,16 +228,29 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
   }, TIMEOUT_MS);
 
   test("[storage-leftover] temporary files of dead processes go, and one that a running process has open stays", async () => {
-    const files = { [`settings.1-2-3${ENDING}`]: "half", [`usage.4-5-6${ENDING}`]: "", [`apps.7-8-9${ENDING}`]: "in use", "notes.txt": "not ours" };
+    const held = leftover("apps", 7);
+    const closed = leftover("apps", 8);
+    const others = ["notes", "settings", "settings.json", "settings.backup", "settings.1-", "settings.-1", "settings.x-1", "settings.1-2-3", "other.1-aB3xY9"].map((name) => `${name}${ENDING}`);
+    const files = { [leftover("settings", 1)]: "half", [leftover("usage", 4)]: "", [held]: "in use", "notes.txt": "", ...Object.fromEntries(others.map((name) => [name, "not ours"])) };
     const { folder, storage } = prepared(`${backend.name}-leftover`, files);
-    const release = await hold(join(storage, `apps.7-8-9${ENDING}`));
+    const stays = [held, "notes.txt", ...others, ...(WINDOWS ? [] : [closed])];
+
+    if (!WINDOWS) writeFileSync(join(storage, closed), "", { mode: 0 });
+    const release = await hold(join(storage, held));
 
     try {
       expect(codes(await steps(backend, "leftover", [write("settings", OLD)], { folder }))).toEqual([undefined]);
-      expect(readdirSync(storage).sort()).toEqual([`apps.7-8-9${ENDING}`, "notes.txt", "settings.json"]);
+      expect(readdirSync(storage).sort()).toEqual([...stays, "settings.json"].sort());
     } finally {
       await release();
     }
+  }, TIMEOUT_MS);
+
+  test("[storage-leftover-fails] a disk that fails during the clean-up does not fail the write", async () => {
+    const { folder, storage } = prepared(`${backend.name}-leftover-fails`, { [leftover("usage", 1)]: "", [leftover("usage", 2)]: "" });
+
+    expect(codes(await steps(backend, "leftover-fails", [write("settings", OLD), read("settings")], { folder, env: { SCX_PLANT_BUG: "launch-clean-up-fails" } }))).toEqual([undefined, undefined]);
+    expect(readFileSync(join(storage, "settings.json"), "utf8")).toBe(OLD);
   }, TIMEOUT_MS);
 
   test("[storage-links] a file that is a link is replaced, and what it leads to is not touched", async () => {
@@ -243,14 +263,15 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
     // Windows lets only some accounts make a symbolic link, so there the hard link is the case.
     if (!WINDOWS) {
       symlinkSync(outside, join(storage, "usage.json"));
-      symlinkSync(outside, join(storage, `apps.1-2-3${ENDING}`));
+      symlinkSync(outside, join(storage, leftover("apps", 1)));
     }
 
     const ends = await steps(backend, "links", [write("settings", "1"), write("usage", "2"), read("settings"), read("usage")], { folder });
 
     expect(ends.slice(2).map((end) => end.value)).toEqual(["1", "2"]);
     expect(readFileSync(outside, "utf8")).toBe(OLD);
-    expect(readdirSync(storage).sort()).toEqual(["settings.json", "usage.json"]);
+    // A link cannot be one of ours, so the clean-up leaves it.
+    expect(readdirSync(storage).sort()).toEqual([...(WINDOWS ? [] : [leftover("apps", 1)]), "settings.json", "usage.json"]);
   }, TIMEOUT_MS);
 
   test("[storage-private] only the user, and on Windows the system and its administrators, can read the folder", async () => {
@@ -349,10 +370,11 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
     const home: readonly Step[] = [{ do: "lab", method: "home", args: [] }];
     const moved = Object.fromEntries(["HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CFFIXED_USER_HOME", "SCX_LAUNCH_STORAGE"].map((name) => [name, elsewhere]));
     const real = WINDOWS ? join(await powershell("[Environment]::GetFolderPath('LocalApplicationData')"), "Scx-launch") : join(homedir(), "Library", "Application Support", "Scx-launch");
+    const before = contents(real);
 
     expect((await steps(backend, "home", home))[0]?.value).toBe(real);
     expect((await steps(backend, "home-moved", home, { env: moved }))[0]?.value).toBe(real);
-    expect(existsSync(real)).toBe(false);
+    expect(contents(real)).toEqual(before);
   }, TIMEOUT_MS);
 });
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { binary } from "../../e2e/js.ts";
-import { pidAlive } from "../../e2e/dev-harness.ts";
+import { endProcess } from "../../e2e/process.ts";
 import { cppSpec, resolveSpec } from "../gen/edits.ts";
 import { sourcePlantOf } from "../plants/plants.ts";
 import { VIEWPORT } from "./wasm.ts";
@@ -24,7 +24,8 @@ import type { AppSpec } from "../gen/spec.ts";
 const STEP_LIMIT_MS = 30_000;
 const CLOSE_LIMIT_MS = 5000;
 
-const children = new Set<number>();
+/** The program of each, by process id. */
+const children = new Map<number, string>();
 
 /** One console line of the app. */
 export type ConsoleLine = { readonly level: string; readonly text: string };
@@ -118,15 +119,7 @@ export function nativeMissing(backend: Backend): string | undefined {
 
 /** Ends every child a case left behind; returns their process ids. */
 export function killStrays(): number[] {
-  const stray = [...children].filter((pid) => pidAlive(pid));
-
-  for (const pid of stray) {
-    try {
-      process.kill(pid);
-    } catch {
-      // It ended between the check and the kill.
-    }
-  }
+  const stray = [...children].flatMap(([pid, program]) => (endProcess(pid, program) ? [pid] : []));
 
   children.clear();
 
@@ -173,7 +166,7 @@ class Child implements NativeHost {
     const child = Bun.spawn([...args], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnvironment(env) });
 
     this.process = child;
-    children.add(child.pid);
+    children.set(child.pid, args[0] ?? "");
     this.chunks = child.stdout[Symbol.asyncIterator]();
     // The app's console.log goes to stderr as {"type":"console",...} lines (engine/scx/src/js_app.cc); the rest is kept for messages.
     this.drained = (async () => {

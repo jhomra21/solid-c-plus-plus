@@ -1,7 +1,6 @@
 #include "storage.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -23,8 +22,6 @@ using services::Failure;
 using services::Reply;
 using services::Value;
 using Args = std::span<const Value>;
-
-constexpr auto kNames = std::to_array<std::string_view>({"settings", "usage", "apps"});
 
 /** An antivirus or a backup holds a new file for some milliseconds, so a try is repeated. */
 constexpr int kTries = 20;
@@ -106,7 +103,7 @@ class Storage {
 
  private:
   std::optional<std::filesystem::path> file_of(std::string_view name) const {
-    if (!std::ranges::contains(kNames, name)) return std::nullopt;
+    if (!std::ranges::contains(kStorageNames, name)) return std::nullopt;
 
     return folder_ / (std::string(name) + ".json");
   }
