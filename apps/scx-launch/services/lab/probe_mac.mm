@@ -8,8 +8,27 @@
 /**
  * The program that the tests open, inside a bundle they make. It writes its arguments to
  * opened-<process id>.txt beside its own file, and ends. A file named `window` there makes it show
- * a window until it is closed, for E5.
+ * a window until it is closed, for E5. A file named `give` with a process id then makes it give the
+ * front to that process, which macOS lets only the app in front do.
  */
+namespace {
+
+void give_front(const std::filesystem::path& request) {
+  pid_t process = 0;
+
+  if (!(std::ifstream(request) >> process)) return;
+  std::filesystem::remove(request);
+  NSRunningApplication* const other =
+      [NSRunningApplication runningApplicationWithProcessIdentifier:process];
+
+  if (other == nil) return;
+  [NSApp yieldActivationToApplication:other];
+  [other activateFromApplication:NSRunningApplication.currentApplication
+                         options:NSApplicationActivateAllWindows];
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
   @autoreleasepool {
     const std::filesystem::path folder =
@@ -37,6 +56,11 @@ int main(int argc, char** argv) {
 
     window.releasedWhenClosed = NO;
     [window makeKeyAndOrderFront:nil];
+    [NSTimer scheduledTimerWithTimeInterval:0.05
+                                    repeats:YES
+                                      block:^(NSTimer* /*timer*/) {
+                                        give_front(folder / "give");
+                                      }];
     [app run];
   }
 
