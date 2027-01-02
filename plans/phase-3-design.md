@@ -480,9 +480,24 @@ Rules of the model, each a tear rule (5.2):
 
 `kCopy`, `kCut` and `kPaste` are carried out by the tree, which owns the clipboard service: cut is `selected_text()` to the clipboard and `insert("")`; paste is `insert(clipboard text)`.
 
+**Settled by M7.** Where this section was silent, `engine/edit` does what Rune or browsers do:
+
+- **API.** Four things were missing. `insert` takes an `Origin`, typed or pasted, because undo joins only typed text. `set_focused` tells the state of the focus: losing it finishes the composition and ends the undo step, and case 4 of 4.5.4 needs it. `Navigator::is_rtl` gives the direction of the paragraph, which decides which word is on the left and to which end Left collapses a selection (Chromium). `set_limits` returns a `Change`, because `read_only` can cancel a composition. `EditState` can start at a given `seq`.
+- **`Change`.** `text` is set for every edit, also when one call commits a preedit and deletes it again. `composition` from any call but `ime` means that the engine ended the composition: call `reset_composition()`.
+- **Offsets** in a cluster go to its start, and past the text to its end. When an edit joins what is on its two sides into one cluster, the caret goes after it.
+- **Cleaning.** NEL, LS and PS are line breaks too, as they are for the layout, and DEL is a control. Bytes that are not UTF-8 become U+FFFD as in browsers. App values and preedits are cleaned like inserted text, so the value `"a\nb"` in a single-line field is an echo of `"a b"`.
+- **Limits.** When nothing of an insert fits, it does nothing and the selection stays. A text over a limit that came later stays and cannot grow. A tighter limit clears the undo history. A field that becomes single-line turns its line breaks into spaces.
+- **Backspace.** "Directly after typing" is while the typing step is open. Then it removes one code point of any cluster but emoji, flags, keycaps and variation sequences; the next Backspace takes a whole cluster again. Rune always removes one code point.
+- **Edges.** Delete to the line's start takes the break before it when the caret is there already, and delete to the line's or paragraph's end the break after it. At a soft wrap it does nothing.
+- **Selection and movement.** Up and Down leave a selection from its near edge, and go to the text's start or end where there is no line. A word step goes to the start of a word on both systems; browsers on macOS go to the end of the word. `next_word` of M1 gives starts only.
+- **Single-line.** Up, Down, line breaks and tabs do nothing at all in `run`, also during a composition.
+- **Composition.** A caret move, a press, typed or pasted text and every editing command finish it first. Undo, redo and `kCancel` cancel it; undo then also takes a step back, which gives back a selection the preedit had replaced. Offsets of `set_selection` are those of the text before the preedit went in. A full field shows the preedit whole and cuts the commit. An empty preedit ends the composition. `replace_before` and `replace_after` take whole characters and leave the selection alone. One bad clause drops them all (Rune). A preedit keeps 64 KiB.
+
 #### 4.5.3 Undo
 
 Follows Rune (`crates/rune-edit/src/history.rs`): 128 steps and 1 MiB of history per field, the newest step always kept; consecutive typing joins one step, and so do consecutive deletions of the same kind; a pause or a word boundary does not close a step (Rune notes this is what Chromium's editor does). A step closes on: caret movement, a paste or cut, a different kind of edit, a committed composition (one step per commit), blur. Undo restores text and selection. `set_value` from the app that changes the text clears the history, so undo cannot bring back text the app refused.
+
+Typing joins only typing, and a deletion only one of the same command (M7; Rune also joins typing to a deletion). Deleting a selection, transposing and each paste are steps alone. A move that leaves the caret where it is, a stale value and an echo do not close a step. A commit is one step together with the selection its preedit deleted; when the composition is cancelled instead, that deletion stays as a step that undo takes back (Rune's preedit does not delete the selection).
 
 #### 4.5.4 When Solid changes the value
 
@@ -527,6 +542,8 @@ The plan says "from the macOS standard set". The table is data, `engine/edit/src
 | Select all, copy, cut, paste | Cmd+A, C, X, V | Ctrl+A, C, X, V |
 | Undo, redo | Cmd+Z, Shift+Cmd+Z | Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z |
 | Newline | Return (multi-line) | Enter (multi-line) |
+
+**Settled by M7.** `command_for(key, platform, multiline)` returns the command or none, and compares the modifiers exactly, so AltGr types. Caps Lock makes no difference. Backspace and Delete alone, Shift+Backspace and Shift+Enter (a line break) are rows too. Not bound: Tab, Escape (`kCancel` is for the platform layer), Home and End on macOS, and the older Windows keys Shift+Delete, Ctrl+Insert and Shift+Insert. The key names are those of `schema/keys.json`. The modifiers have no names there; the values are in `bindings.h` and M8 has to use the same.
 
 On macOS the bindings are not looked up in this table when AppKit names the command: `doCommandBySelector:` passes the selector (`moveWordLeft:`, `deleteToEndOfParagraph:` and so on) and the platform layer maps the selector name to a `Command`. That way a user's `DefaultKeyBinding.dict` is honored. Rune's research found that GPUI ignores this (`research/05`). The table above is used on macOS only under script and in the browser. The browser picks the list from `navigator.platform`.
 
@@ -929,7 +946,7 @@ Text reaches the engine from three places: the app (ops), the user's keyboard an
 | Input | Risk | Rule |
 | --- | --- | --- |
 | Invalid UTF-8 in an op | Out-of-bounds decode | Already refused by the decoder (`bad_utf8`). Unchanged. |
-| Invalid UTF-16 from the OS (lone surrogates in `WM_CHAR`, the clipboard, `NSString`) | Invalid UTF-8 inside the engine | Converted at the platform boundary; a lone surrogate becomes U+FFFD. The edit model asserts valid UTF-8 in debug builds. |
+| Invalid UTF-16 from the OS (lone surrogates in `WM_CHAR`, the clipboard, `NSString`) | Invalid UTF-8 inside the engine | Converted at the platform boundary; a lone surrogate becomes U+FFFD. The edit model replaces invalid UTF-8 with U+FFFD itself, in every build (M7), so it needs no assertion. |
 | A very long string | Unbounded main-thread work | At most 1,048,576 bytes per text element are laid out; the rest is not shown, the tree dump says `"text_truncated": true`, and one warning is logged. A valid batch is never refused for length. A field refuses typed or pasted text beyond 1 MiB. Clipboard reads stop at 1 MiB. |
 | A very long paragraph with no line break | One huge shaping call | Shaped in chunks of at most 65,536 bytes cut at a break opportunity (4.1.7). |
 | Extreme combining sequences ("Zalgo") | Huge clusters, ink far outside the line | Clusters are whatever UAX #29 says; there is no cap on marks. Culling and damage use the layout's ink bounds, not the line box. Backspace removes the whole cluster in one step. |

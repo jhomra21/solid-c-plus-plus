@@ -83,6 +83,7 @@ endif()
 add_subdirectory(engine/core)
 add_subdirectory(engine/platform)
 add_subdirectory(engine/text)
+add_subdirectory(engine/edit)
 
 # The browser build (D-09): the engine library without the native window, the JS engines and the examples.
 # The page's JS plays the part of the JS engine, so only the tree, text, GPU and the wasm exports are built.
@@ -112,6 +113,7 @@ add_subdirectory(engine/tree)
 add_subdirectory(engine/scx)
 add_subdirectory(engine/headless)
 add_subdirectory(engine/text-lab-cli)
+add_subdirectory(engine/edit-cli)
 add_subdirectory(engine/js)
 add_subdirectory(engine/runtime)
 add_subdirectory(engine/js-host)

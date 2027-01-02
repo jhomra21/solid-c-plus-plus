@@ -72,3 +72,18 @@ target_link_options(scx-text-lab-cli PRIVATE
   -sINITIAL_MEMORY=67108864
   -sSTACK_SIZE=2097152
   -sEXIT_RUNTIME=1)
+
+# scx-edit-cli for WebAssembly (Phase 3 M7): the same sessions as natively (tools/tear/models/edit.tear.ts).
+include(${CMAKE_SOURCE_DIR}/engine/edit-cli/sources.cmake)
+add_executable(scx-edit-cli ${SCX_EDIT_CLI_SOURCES})
+target_include_directories(scx-edit-cli PRIVATE ${CMAKE_SOURCE_DIR}/engine/edit-cli)
+target_link_libraries(scx-edit-cli PRIVATE scx::edit)
+scx_target_defaults(scx-edit-cli)
+set_target_properties(scx-edit-cli PROPERTIES SUFFIX ".js")
+target_link_options(scx-edit-cli PRIVATE
+  -sENVIRONMENT=node
+  -sNODERAWFS=1
+  -sALLOW_MEMORY_GROWTH=1
+  -sINITIAL_MEMORY=67108864
+  -sSTACK_SIZE=2097152
+  -sEXIT_RUNTIME=1)
