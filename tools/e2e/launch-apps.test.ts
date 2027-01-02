@@ -267,7 +267,9 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       expect(both.listed.code).toBe("cancelled");
       expect(both.opened.code).toBeUndefined();
       // When the open began, by the clock of the computer: the answer comes back with a frame, which has its own time.
-      expect(Number(readFileSync(join(folder, "opened-at"), "utf8")) - both.askedAt).toBeLessThan(50);
+      const after = (name: string): number => Number(readFileSync(join(folder, name), "utf8")) - both.askedAt;
+
+      expect(after("opened-at"), `the list stopped ${after("stopped-at")} ms after the open was asked for`).toBeLessThan(50);
       expect(opened(folder)).toEqual(["app-199"]);
     }, TIMEOUT_MS);
 
