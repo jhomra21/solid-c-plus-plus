@@ -60,6 +60,7 @@ const TIMERS = "tools/tear/models/timers.tear.ts";
 const INPUT = "tools/tear/models/input.tear.ts";
 const RELOAD = "tools/tear/models/reload.tear.ts";
 const SERVICES = "tools/tear/models/services.tear.ts";
+const EDIT = "tools/tear/models/edit.tear.ts";
 const EVENTS = "packages/solid/src/events.ts";
 const SESSION = "tools/tear/hosts/session.ts";
 
@@ -91,6 +92,13 @@ export const MODEL_RULES: readonly string[] = [
   "service-cancelled-never-runs",
   "service-ids-rise",
   "service-counts",
+  "edit-matches-model",
+  "undo-redo-roundtrip",
+  "text-always-valid",
+  "composition-never-in-text",
+  "value-echo-is-noop",
+  "stale-value-ignored",
+  "app-write-lands",
 ];
 
 export const PLANTS: readonly Plant[] = [
@@ -226,6 +234,15 @@ export const PLANTS: readonly Plant[] = [
   { name: "service-cancelled-runs", rule: "service-cancelled-never-runs", test: SERVICES, native: true },
   { name: "service-id-reused", rule: "service-ids-rise", test: SERVICES, native: true },
   { name: "service-counts-timeouts", rule: "service-counts", test: SERVICES, native: true },
+  // Phase 3 M7: the edit model.
+  { name: "delete-forward-off-by-one", rule: "edit-matches-model", test: EDIT, native: true },
+  { name: "paste-keeps-newline-single-line", rule: "edit-matches-model", test: EDIT, native: true },
+  { name: "undo-merges-across-paste", rule: "undo-redo-roundtrip", test: EDIT, native: true },
+  { name: "max-length-counts-bytes", rule: "text-always-valid", test: EDIT, native: true },
+  { name: "ime-preedit-leaks", rule: "composition-never-in-text", test: EDIT, native: true },
+  { name: "echo-resets-caret", rule: "value-echo-is-noop", test: EDIT, native: true },
+  { name: "value-stale-applied", rule: "stale-value-ignored", test: EDIT, native: true },
+  { name: "app-write-raises-seq", rule: "app-write-lands", test: EDIT, native: true },
 ];
 
 /** The source with the plant's patch applied if `path` is the plant's file; a patch that matches no text, or several places, throws. */

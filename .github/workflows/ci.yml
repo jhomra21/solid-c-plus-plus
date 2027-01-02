@@ -108,6 +108,12 @@ jobs:
           SCX_TEXT_TARGET: wasm
         run: bun test tools/e2e/text-layout.test.ts tools/e2e/text-caret.test.ts tools/e2e/text-conformance.test.ts
 
+      # The edit model built for WebAssembly and run under Bun (Phase 3 M7): the same tables as the check job's native run.
+      - name: Edit model (WebAssembly)
+        env:
+          SCX_TEXT_TARGET: wasm
+        run: bun test tools/e2e/edit.test.ts
+
       - name: Fuzz wall time
         run: cat artifacts/e2e/fuzz/wall-time-wasm.json
 

@@ -11,7 +11,7 @@ import type { InputSpec } from "./gen/input-spec.ts";
 import type { Plant } from "./plants/plants.ts";
 
 /**
- * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | props-text | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly>` (package.json: test:tear, test:props,
+ * The only entry for the tear scripts: `bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | props-text | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | plant-edit | nightly>` (package.json: test:tear, test:props,
  * test:tear:plant, test:tear:nightly). It fails on every exit code but 0: tear's 1 is a failure it found, its 2 is "nothing ran
  * (inconclusive)" and its 3 is a usage or setup error, and none of them may read as a pass in CI.
  *
@@ -147,7 +147,7 @@ async function modelsStep(): Promise<void> {
 const stepTimes: Record<string, number> = {};
 
 /** What the models start. */
-const PROGRAMS = ["scx-app", "scx-services-model"];
+const PROGRAMS = ["scx-app", "scx-services-model", "scx-edit-cli"];
 
 /** How many processes of those programs run now. */
 function strayApps(): number {
@@ -260,7 +260,7 @@ function ruleTitles(): readonly string[] {
     }
   }
 
-  const modelSource = ["input-checks.ts", "reload-checks.ts", "service-checks.ts"].map((file) => readFileSync(join("tools", "tear", "gen", file), "utf8")).join("\n");
+  const modelSource = ["input-checks.ts", "reload-checks.ts", "service-checks.ts", "edit-checks.ts"].map((file) => readFileSync(join("tools", "tear", "gen", file), "utf8")).join("\n");
 
   for (const name of MODEL_RULES) {
     if (!modelSource.includes(`"${name}"`)) fail(`MODEL_RULES names "${name}", which the model does not assert`);
@@ -494,12 +494,14 @@ async function proveOnePlant(plant: Plant): Promise<void> {
  * the instances rule, the other property tests', those of the reload and of the service model, which run on every engine of the
  * machine, and the other models'.
  */
-type PlantSet = "all" | "props" | "text" | "reference" | "instances" | "models" | "reload" | "services";
+type PlantSet = "all" | "props" | "text" | "reference" | "instances" | "models" | "reload" | "services" | "edit";
 
 function plantSetOf(plant: Plant): PlantSet {
   if (plant.test.endsWith("reload.tear.ts")) return "reload";
 
   if (plant.test.endsWith("services.tear.ts")) return "services";
+
+  if (plant.test.endsWith("edit.tear.ts")) return "edit";
 
   if (isModel(plant)) return "models";
 
@@ -619,8 +621,11 @@ async function main(mode: string | undefined): Promise<void> {
     case "plant-services":
       await plantStep(false, "services");
       break;
+    case "plant-edit":
+      await plantStep(false, "edit");
+      break;
     default:
-      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | props-text | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
+      fail(`usage: bun tools/tear/run.ts <tear | models | props | props-trees | props-pictures | props-instances | props-text | plant | plant-props | plant-text | plant-ref | plant-instances | plant-models | plant-reload | plant-services | plant-edit | nightly | nightly-rules | nightly-models | nightly-printed | nightly-plants | nightly-launch>, got "${mode}"`);
   }
 
   mkdirSync(ARTIFACTS, { recursive: true });
