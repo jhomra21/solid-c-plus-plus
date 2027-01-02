@@ -18,14 +18,14 @@ const ELEMENT_TYPES: ReadonlySet<string> = new Set<ElementType>(["view", "text",
 /** Props that only move rects, which the dump already holds, or that no instance field depends on. */
 const IN_THE_RECT = [
   "width", "height", "width_percent", "height_percent", "min_width", "min_height", "max_width", "max_height", "flex_direction",
-  "flex_grow", "flex_shrink", "flex_basis", "gap", "padding_top", "padding_right", "padding_bottom", "margin", "margin_left",
+  "flex_grow", "flex_shrink", "flex_basis", "gap", "padding_bottom", "margin", "margin_left",
   "margin_top", "margin_right", "margin_bottom", "align_items", "align_self", "justify_content", "position_type", "left", "top",
   "right", "bottom", "font_weight", "key",
 ];
 
 /** Props the model reads. */
 const READ = [
-  "padding", "padding_left", "fill", "radius", "text_color", "font_size", "line_height", "translate_x", "translate_y", "fill_level",
+  "padding", "padding_left", "padding_top", "padding_right", "text_wrap", "text_align", "max_lines", "text_overflow", "direction", "fill", "radius", "text_color", "font_size", "line_height", "translate_x", "translate_y", "fill_level",
   "border_width", "border_color", "radius_top_left", "radius_top_right", "radius_bottom_right", "radius_bottom_left", "gradient_to",
   "gradient_angle", "gradient_from_stop", "gradient_to_stop", "shadow_color", "shadow_x", "shadow_y", "shadow_blur", "shadow_spread",
   "opacity", "clip", "scale", "scale_x", "scale_y", "origin_x", "origin_y",
@@ -33,7 +33,7 @@ const READ = [
 
 /** Props that schema/props.json gives no effect yet. One that gets an effect moves to READ, with a rule for it in the model. */
 const NO_EFFECT_YET = [
-  "text_wrap", "text_align", "max_lines", "text_overflow", "direction", "font_family", "selectable", "selection_scope",
+  "font_family", "selectable", "selection_scope",
   "selection_color", "focusable", "value", "value_seq", "placeholder", "placeholder_color", "multiline", "max_length", "read_only",
   "caret_color", "auto_focus",
 ];

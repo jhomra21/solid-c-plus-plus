@@ -183,8 +183,20 @@ describe("texts", () => {
 
     expect(run?.color).toEqual([0, 0, 0, 255]);
     expect(run?.glyphs).toEqual({ least: 1, most: 4 });
-    // Em 10, 2 px of rounding. The line may be (5 + 1) x 20 = 120 long: 10 - 12 to 130 + 12. Tall 12.5: min(10, 17.5) - 12 to max(30, 22.5) + 12.
-    close(run?.reach, [-2, -2, 142, 42]);
+    // Em 10, 2 px of rounding. A line may be (5 + 1) x 20 = 120 long: 10 - 12 to 130 + 12. That does not fit 60, so the text may break into
+    // 5 + 1 lines of 12.5: 10 - 12 to 10 + 75 + 12.
+    close(run?.reach, [-2, -2, 142, 97]);
+
+    // On one line, and on two at most: 10 - 12 to max(30, 10 + 12.5 or 25) + 12.
+    const reachWith = (props: Readonly<Record<string, string | number>>) =>
+      textsOf(items(1, text([10, 10, 60, 20], "ab cd", { font_size: 10, ...props })))[0]?.reach;
+
+    close(reachWith({ text_wrap: "none" }), [-2, -2, 142, 42]);
+    close(reachWith({ max_lines: 2 }), [-2, -2, 142, 47]);
+    // Padding moves the lines: 5 right and 8 down.
+    close(reachWith({ text_wrap: "none", padding_left: 5, padding_top: 8 }), [-2, -2, 147, 42.5]);
+    // A line that reads from right to left ends at the right edge: 70 - 120 - 12 to 70 + 60 + 12.
+    close(reachWith({ text_wrap: "none", direction: "rtl" }), [-62, -2, 142, 42]);
   });
 
   test("a text whose size on screen rounds to 0 in 26.6 units has no glyphs", () => {

@@ -159,22 +159,45 @@ const emOf = ({ node, frame, device }: Placed): number => f(f(numberOf(node, "fo
  */
 const rounding = (factor: number): number => (factor < 0 ? 3 : 2);
 
-/** A line starts at the box's left edge and is not wrapped; mirrored, it may end up against the right edge. */
+/** A letter that reads from right to left, or a mark that can turn the text around it. */
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\u200F\u202B\u202E\u2067\u2068\uFB1D-\uFDFF\uFE70-\uFEFC]|[\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+
+/** Hard breaks (UAX #14 classes BK, CR, LF and NL). */
+const HARD_BREAK = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
+
+/**
+ * The most lines a text can have: one for each hard break and, when it wraps and may not fit its box, one for each character, since a
+ * word is broken only between characters.
+ */
+function mostLines(node: DumpElement, text: string, fits: boolean): number {
+  const broken = node.props["text_wrap"] !== "none" && !fits;
+  const lines = broken ? [...text].length + 1 : text.split(HARD_BREAK).length;
+  const cap = numberOf(node, "max_lines", 0);
+
+  return cap === 0 ? lines : Math.min(lines, cap);
+}
+
+/** Lines start at the top left of the box inside its padding, or end at its right, and can be longer than the box on the other side. */
 function reachOf(placed: Placed, text: string): Vec4 {
   const { node, frame, device } = placed;
   const [x, y, width, height] = deviceRect(frame, [0, 0, f(node.rect.width), f(node.rect.height)], device.scale);
   const em = emOf(placed);
   // Glyphs are never rendered under 1 px, whatever the size the line is laid out at.
   const ink = Math.max(em, 1);
-  const padding = numberOf(node, "padding_left", numberOf(node, "padding", 0)) * Math.abs(frame.sx) * device.scale;
-  const advance = ([...text].length + 1) * 2 * em + padding;
-  const tall = Math.max(numberOf(node, "line_height", 0) * uniform(frame) * device.scale, 1.25 * em);
+  const inside = (side: string): number => numberOf(node, `padding_${side}`, numberOf(node, "padding", 0));
+  const [left, right] = [inside("left") * Math.abs(frame.sx) * device.scale, inside("right") * Math.abs(frame.sx) * device.scale];
+  const longest = ([...text].length + 1) * 2 * em;
+  const lines = mostLines(node, text, longest <= width - left - right);
+  const below = inside("top") * Math.abs(frame.sy) * device.scale + lines * Math.max(numberOf(node, "line_height", 0) * uniform(frame) * device.scale, 1.25 * em);
   const above = ink * (1 + 0.5 * (text.match(/\p{M}/gu)?.length ?? 0));
   const [sideways, upright] = [rounding(frame.sx), rounding(frame.sy)];
-  const right = x + width;
-  const across: readonly [number, number] = frame.sx < 0 ? [Math.min(x, right - advance) - ink, right + ink] : [x - ink, Math.max(right, x + advance) + ink];
+  const turned = RIGHT_TO_LEFT.test(text) || node.props["direction"] === "rtl";
+  // How far a line can go past the box: to its right, and to its left when it may read that way.
+  const [after, before] = [Math.max(0, left + longest - width), turned ? Math.max(0, right + longest - width) : 0];
+  const across: readonly [number, number] = frame.sx < 0 ? [x - after, x + width + before] : [x - before, x + width + after];
+  const down: readonly [number, number] = frame.sy < 0 ? [Math.min(y, y + height - below), y + height] : [y, Math.max(y + height, y + below)];
 
-  return [across[0] - sideways, Math.min(y, y + height - tall) - above - upright, across[1] + sideways, Math.max(y + height, y + tall) + above + upright];
+  return [across[0] - ink - sideways, down[0] - above - upright, across[1] + ink + sideways, down[1] + above + upright];
 }
 
 /** A text that starts with a letter or a digit, drawn large enough and wholly in view, shows at least that glyph. */
@@ -195,8 +218,10 @@ function glyphsOf(placed: Placed, clip: Clip | undefined): TextItem[] {
   // A size that rounds to 0 in the font's 1/64 px units draws no glyphs.
   if (node.type !== "text" || text === "" || Math.round(emOf(placed) * 64) === 0) return [];
   const color = colorOf(node, "text_color", [0, 0, 0, 255]);
-  // One glyph at most for each character that is not a space; other scripts can have more glyphs than characters.
-  const most = /^[\x20-\x7e]*$/u.test(text) ? text.replaceAll(" ", "").length : Number.POSITIVE_INFINITY;
+  // One glyph at most for each character that is not a space; other scripts can have more glyphs than characters. An ellipsis is one
+  // glyph, or three full stops in a face without it.
+  const mark = node.props["text_overflow"] === "ellipsis" ? 3 : 0;
+  const most = /^[\x20-\x7e]*$/u.test(text) ? text.replaceAll(" ", "").length + mark : Number.POSITIVE_INFINITY;
   const least = mustShow({ ...placed, clip }, text, color) ? 1 : 0;
 
   return [{ kind: "text", at, color, opacity, clip, mirrored: [frame.sx < 0, frame.sy < 0], reach: reachOf(placed, text), glyphs: { least, most } }];

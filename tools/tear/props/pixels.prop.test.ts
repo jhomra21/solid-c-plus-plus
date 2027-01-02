@@ -132,6 +132,8 @@ function clipped(inside: number, boxWidth: number, extra: number, letter: string
     kind: "Text",
     text: letter.repeat(6 + extra),
     style: [{ key: "positionType", value: "absolute" }, { key: "left", value: boxWidth - inside }, { key: "top", value: 4 }, { key: "textColor", value: "#ffffff" }],
+    // Text that wraps would put the extra letters on a line of their own, which can be seen.
+    props: [{ key: "textWrap", value: "none" }],
   };
 
   return { nodes: [root, box, text] };

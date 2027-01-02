@@ -213,6 +213,8 @@ export const PLANTS: readonly Plant[] = [
   { name: "measure-reads-last-width", rule: "measure-is-pure", test: TEXT, native: true },
   { name: "caret-mid-cluster", rule: "caret-on-boundary", test: TEXT, native: true },
   { name: "wasm-advance-rounds-down", rule: "layout-identical-across-hosts", test: TEXT, native: true },
+  // Phase 3 M2: text in the tree.
+  { name: "fixed-measure-on-wrap", rule: "rewrap-equals-fresh", test: LAYOUT, native: true },
   { name: "event-overflow-uncounted", rule: "overflow-counted", test: INPUT, native: true },
   { name: "timer-starves-frame", rule: "once-per-frame", test: TIMERS, native: true },
   // L1b: the service bridge, one kind of fault each.

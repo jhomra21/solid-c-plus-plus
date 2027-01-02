@@ -86,6 +86,7 @@ Written before the code (D-18). Rules: `edits-equal-fresh`, `retained-equals-ful
 | `retained-equals-full` | `stale-paint-mark`: a change of a prop writes no paint mark, so incremental damage and batch patching miss it (the M6 class: damage not forgotten or marks not written) | C++ (`engine/tree`) |
 | `paint-props-move-nothing` | `opacity-moves-layout`: a node with opacity under 1 gets a margin of 1 point | C++ (`engine/tree/src/layout.cc`) |
 | `absolute-is-independent` | `absolute-takes-flow`: an absolute child adds its width to its parent's content in a row | C++ (layout) |
+| `rewrap-equals-fresh` (Phase 3 M2) | `fixed-measure-on-wrap`: a text that wraps is marked as one whose size does not depend on the width offered, so Yoga keeps the height of another width | C++ (`engine/tree/src/layout.cc`, `engine/headless/layout_case.cc`) |
 | `clip-holds` | `clip-ignored-for-text`: a text under a clip is drawn without the clip | C++ (`engine/tree/src/paint.cc`) |
 | `hit-agrees-with-boxes` | `hit-right-edge-inclusive`: the hit test takes the right and bottom edges | C++ (`engine/tree/src/hit_test.cc`) |
 | `nothing-left-behind` | `remove-keeps-node`: the renderer's remove does not send the destroy op | TypeScript (`packages/solid/src`) |

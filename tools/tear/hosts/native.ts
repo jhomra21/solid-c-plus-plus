@@ -48,6 +48,9 @@ export type State = {
   readonly jsEntries: number | null;
 };
 
+/** What texts have cost since the start: the `text-work` step (engine/scx/README.md). */
+export type TextWork = { readonly passes: number; readonly measures: number; readonly read: number; readonly misses: number; readonly hits: number; readonly evictions: number; readonly atlasResets: number };
+
 /** What a `snap` step replies with: the hash of the pixels read back, and which path drew them. */
 export type Snap = {
   readonly type: "snap";
@@ -80,7 +83,7 @@ export type DriveStep = {
 };
 
 /** A reply line: what every reply has, and the fields of a `state` reply. */
-export type Reply = Partial<Omit<State, "type">> & { readonly type: string; readonly message?: string; readonly ok?: boolean; readonly status?: string; readonly bundleBytes?: number; /** A reload reply: what the frame renderer keeps: none (no frame yet), current (the app's document), detached (after a reload, until the next frame) or stale (another document: a reload left it behind). */ readonly paint?: string; readonly text?: string; readonly level?: string };
+export type Reply = Partial<Omit<State, "type">> & Partial<TextWork> & { readonly type: string; readonly message?: string; readonly ok?: boolean; readonly status?: string; readonly bundleBytes?: number; /** A reload reply: what the frame renderer keeps: none (no frame yet), current (the app's document), detached (after a reload, until the next frame) or stale (another document: a reload left it behind). */ readonly paint?: string; readonly text?: string; readonly level?: string };
 
 export type NativeHost = {
   readonly backend: Backend;
@@ -148,7 +151,7 @@ export function launchScript(specJson: string, bundle: string, app?: string): st
 }
 
 /** How a child is started: the size of the viewport, the scale, and extra environment (the checking modes of the pixel rules). */
-export type Options = { readonly size?: { readonly width: number; readonly height: number }; readonly scale?: number; readonly opWords?: number; readonly env?: Readonly<Record<string, string>>; /** The name the app logs under (`scxLaunch.app`). */ readonly app?: string; /** --dev: the child watches its bundle file and a `reload-check` step reloads it. */ readonly dev?: boolean; /** --trace, which takeDropped() reads. */ readonly trace?: boolean };
+export type Options = { readonly size?: { readonly width: number; readonly height: number }; readonly scale?: number; readonly opWords?: number; readonly env?: Readonly<Record<string, string>>; /** The name the app logs under (`scxLaunch.app`). */ readonly app?: string; /** --dev: the child watches its bundle file and a `reload-check` step reloads it. */ readonly dev?: boolean; /** --trace, which takeDropped() reads. */ readonly trace?: boolean; /** More flags for the child. */ readonly args?: readonly string[] };
 
 const TRACE = "trace.jsonl";
 
@@ -225,7 +228,7 @@ class Child implements NativeHost {
       // SAFETY: --drive prints one JSON object per line (engine/scx/src/drive.cc, the script machine's step lines).
       const parsed = JSON.parse(line) as Reply;
 
-      if (["step", "state", "error", "snap", "hit", "reload"].includes(parsed.type)) return parsed;
+      if (["step", "state", "error", "snap", "hit", "reload", "text-work"].includes(parsed.type)) return parsed;
 
 
     }
@@ -340,6 +343,16 @@ export function openNative(backend: Backend, bundle: string, spec: AppSpec, opti
   return openNativeJson(backend, bundle, JSON.stringify(resolveSpec(spec).resolved), options);
 }
 
+/** The command line of a child that runs a script file and takes steps. */
+function driveArguments(backend: Backend, script: string, directory: string, options: Options): string[] {
+  const { width, height } = options.size ?? VIEWPORT;
+  const { args = [], scale = 1, opWords = 65_536 } = options;
+  const dev = options.dev === true ? ["--dev"] : [];
+  const trace = options.trace === true ? ["--trace", join(directory, TRACE)] : [];
+
+  return [nativeBinary(backend), ...args, "--drive", "--bundle", script, "--size", `${width}x${height}`, "--scale", String(scale), "--op-words", String(opWords), ...dev, ...trace];
+}
+
 /** The same for an app that reads its own spec (the input and timer models): `specJson` is the JSON of what `scxLaunch.spec` holds. */
 export async function openNativeJson(backend: Backend, bundle: string, specJson: string, options: Options = {}): Promise<NativeHost> {
   const missing = nativeMissing(backend);
@@ -347,11 +360,9 @@ export async function openNativeJson(backend: Backend, bundle: string, specJson:
   if (missing !== undefined) throw new Error(missing);
   const directory = mkdtempSync(join(tmpdir(), "scx-drive-"));
   const script = join(directory, "app.js");
-  const size = options.size ?? VIEWPORT;
 
   writeFileSync(script, launchScript(specJson, bundle, options.app));
-  const args = [nativeBinary(backend), "--drive", "--bundle", script, "--size", `${size.width}x${size.height}`, "--scale", String(options.scale ?? 1), "--op-words", String(options.opWords ?? 65_536), ...(options.dev === true ? ["--dev"] : []), ...(options.trace === true ? ["--trace", join(directory, TRACE)] : [])];
-  const host = new Child(backend, directory, args, options.env ?? {});
+  const host = new Child(backend, directory, driveArguments(backend, script, directory, options), options.env ?? {});
 
   try {
     await host.state();
