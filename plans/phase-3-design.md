@@ -485,11 +485,11 @@ Rules of the model, each a tear rule (5.2):
 - **API.** Four things were missing. `insert` takes an `Origin`, typed or pasted, because undo joins only typed text. `set_focused` tells the state of the focus: losing it finishes the composition and ends the undo step, and case 4 of 4.5.4 needs it. `Navigator::is_rtl` gives the direction of the paragraph, which decides which word is on the left and to which end Left collapses a selection (Chromium). `set_limits` returns a `Change`, because `read_only` can cancel a composition. `EditState` can start at a given `seq`.
 - **`Change`.** `text` is set for every edit, also when one call commits a preedit and deletes it again. `composition` from any call but `ime` means that the engine ended the composition: call `reset_composition()`.
 - **Offsets** in a cluster go to its start, and past the text to its end. When an edit joins what is on its two sides into one cluster, the caret goes after it.
-- **Cleaning.** NEL, LS and PS are line breaks too, as they are for the layout, and DEL is a control. Bytes that are not UTF-8 become U+FFFD as in browsers. App values and preedits are cleaned like inserted text, so the value `"a\nb"` in a single-line field is an echo of `"a b"`.
+- **Cleaning.** NEL, LS and PS are line breaks too, as they are for the layout, and DEL is a control. Bytes that are not UTF-8 become U+FFFD as in browsers. App values and preedits are cleaned like inserted text, so the value `"a\nb"` in a single-line field is an echo of `"a b"`, also when the text is over a limit that came later. `insert` and `set_value` take a view of the field's own text.
 - **Limits.** When nothing of an insert fits, it does nothing and the selection stays. A text over a limit that came later stays and cannot grow. A tighter limit clears the undo history. A field that becomes single-line turns its line breaks into spaces.
-- **Backspace.** "Directly after typing" is while the typing step is open. Then it removes one code point of any cluster but emoji, flags, keycaps and variation sequences; the next Backspace takes a whole cluster again. Rune always removes one code point.
+- **Backspace.** "Directly after typing" is while the typing step is open. Then it removes one code point of any cluster but emoji, flags, keycaps and variation sequences (the whole Variation_Selector property); the next Backspace takes a whole cluster again. Rune always removes one code point.
 - **Edges.** Delete to the line's start takes the break before it when the caret is there already, and delete to the line's or paragraph's end the break after it. At a soft wrap it does nothing.
-- **Selection and movement.** Up and Down leave a selection from its near edge, and go to the text's start or end where there is no line. A word step goes to the start of a word on both systems; browsers on macOS go to the end of the word. `next_word` of M1 gives starts only.
+- **Selection and movement.** Up and Down leave a selection from its near edge, and go to the text's start or end where there is no line. A caret that stays where it is keeps its affinity: an edge of the selection that is the focus, and a value that leaves both letters at the caret alone. Today a word step goes to the start of a word on both systems, because `next_word` of M1 gives starts only. Decided: on macOS, Option+Right and Option+Delete (forward) stop at the end of the word, as Mac apps do. M8 builds it.
 - **Single-line.** Up, Down, line breaks and tabs do nothing at all in `run`, also during a composition.
 - **Composition.** A caret move, a press, typed or pasted text and every editing command finish it first. Undo, redo and `kCancel` cancel it; undo then also takes a step back, which gives back a selection the preedit had replaced. Offsets of `set_selection` are those of the text before the preedit went in. A full field shows the preedit whole and cuts the commit. An empty preedit ends the composition. `replace_before` and `replace_after` take whole characters and leave the selection alone. One bad clause drops them all (Rune). A preedit keeps 64 KiB.
 
@@ -1336,6 +1336,8 @@ class Focus {
 
 **API.** Sections 4.5.4 to 4.5.6, 4.8.3 to 4.8.5.
 
+**From M7: the end of a word on macOS.** Decided: Option+Right, Option+Shift+Right and Option+Delete (forward) stop at the end of a word there, as Mac apps do. This needs `next_word_end` in `engine/text/include/scx/text/segment.h`, and `engine/edit` has to know which of the two a field wants. Windows keeps the start of the next word, and a step back goes to the start of a word on both. In a right-to-left paragraph the step forward is Option+Left. Until M8 both go to the start of the next word (4.5.2).
+
 | # | Failure | Check |
 | --- | --- | --- |
 | 1 | Typing needs JS to appear. | `[typing-without-js]`: a bundle whose `onInput` throws still shows each letter in the next frame. |
@@ -1355,6 +1357,7 @@ class Focus {
 | 15 | The browser edits the textarea itself and text doubles. | `[web-no-double-insert]` through CDP `Input.insertText`. |
 | 16 | Paste in the browser asks for permission or fails. | `[web-paste-event]` |
 | 17 | Typing a letter takes more than one frame. | P2 |
+| 18 | On macOS a word step forward, or the deletion of a word forward, stops at the start of the next word and not at the end of this one; or Windows changes with it. | `[word-end-on-mac]` |
 
 **Checks.** Rows; `bun run test:tear:models`; P2 measured.
 **Exit.** Rows pass on three hosts; `input` golden committed.
