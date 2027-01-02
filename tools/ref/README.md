@@ -282,7 +282,7 @@ M3 Pro, macOS 27.2 (build 26B123), 2026-12-31, way `exact`:
 | 2,000 apps | 20143192, 648116, 0, 0 | 36968539, 844564, 401, 0 | 250627188, 0, 0, 0 | 300142319, 0 | 245 pixels over 2, 3 safe pixels that differ, 8 apps fail |
 | 51 scenes | 4748907, 6756, 0, 0 | 958447, 105282, 0, 0 | 4759808, 0, 0, 0 | 9637312, 0 | 0 over 2, 0 differ |
 
-The merged code (9aa73b0) gives the same totals there on 2027-01-01. `test:props:pictures` and the four per-commit plants of `test:tear:plant:ref` pass on it with the rule gating, and `release-clean` passes on both Mac release builds. The six plants that only the nightly run proves have not run on the M3 Pro: `tools/tear/run.ts` cannot start them without every other plant.
+The merged code (9aa73b0) gives the same totals there on 2027-01-01. `test:props:pictures` and the four per-commit plants of `test:tear:plant:ref` pass on it with the rule gating, and `release-clean` passes on both Mac release builds. The six plants that only the nightly run proves are caught there too, in the nightly run on 3413812 (2027-01-02): `shader-border-fringe`, `shader-gradient-straight`, `shader-clip-radius-zero`, `shader-shadow-wide`, `readback-keeps-bgra` and `upload-first-glyph-twice`.
 
 ## The reference renderer: ways this can fail
 
