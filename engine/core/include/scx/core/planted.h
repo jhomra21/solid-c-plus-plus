@@ -124,6 +124,16 @@ inline constexpr std::string_view kMeasureReadsLastWidth = "measure-reads-last-w
 inline constexpr std::string_view kCaretMidCluster = "caret-mid-cluster";
 inline constexpr std::string_view kWasmAdvanceRoundsDown = "wasm-advance-rounds-down";
 
+// Phase 3 M7: one or two per rule of the edit model (tools/tear/models/edit.tear.ts).
+inline constexpr std::string_view kDeleteForwardOffByOne = "delete-forward-off-by-one";
+inline constexpr std::string_view kPasteKeepsNewlineSingleLine = "paste-keeps-newline-single-line";
+inline constexpr std::string_view kUndoMergesAcrossPaste = "undo-merges-across-paste";
+inline constexpr std::string_view kMaxLengthCountsBytes = "max-length-counts-bytes";
+inline constexpr std::string_view kImePreeditLeaks = "ime-preedit-leaks";
+inline constexpr std::string_view kEchoResetsCaret = "echo-resets-caret";
+inline constexpr std::string_view kValueStaleApplied = "value-stale-applied";
+inline constexpr std::string_view kAppWriteRaisesSeq = "app-write-raises-seq";
+
 #ifdef SCX_PLANTED_BUGS
 bool active(std::string_view name);
 #else

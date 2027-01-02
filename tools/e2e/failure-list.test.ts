@@ -32,6 +32,8 @@ const LISTS: readonly (readonly [string, readonly string[]])[] = [
   [join("tools", "e2e", "text-layout.test.ts"), ["text-layout.test.ts", "text-cache.test.ts"]],
   // Phase 3 M1, second stage: carets, hits and selection rectangles, and the Unicode conformance data.
   [join("tools", "e2e", "text-caret.test.ts"), ["text-caret.test.ts", "text-conformance.test.ts"]],
+  // Phase 3 M7: the edit model.
+  [join("tools", "e2e", "edit.test.ts"), ["edit.test.ts"]],
 ];
 
 /** The names in brackets inside the comment lines of a source file. */
@@ -51,7 +53,7 @@ function namesIn(path: string): string[] {
 
 const RULE_PREFIX = "rule:";
 const PROPS = join("tools", "tear", "props");
-const MODEL_CHECKS = ["input-checks.ts", "reload-checks.ts", "service-checks.ts"].map((file) => join("tools", "tear", "gen", file));
+const MODEL_CHECKS = ["input-checks.ts", "reload-checks.ts", "service-checks.ts", "edit-checks.ts"].map((file) => join("tools", "tear", "gen", file));
 
 /** The names a tear test asserts: the `propTest` titles, and the model assertions that the models' checks really name. */
 function tearRuleNames(): ReadonlySet<string> {
