@@ -14,7 +14,57 @@ Plain TypeScript in `core/`, with no Solid and no engine. Our V8 has no `Intl`, 
 | `core/usage.ts` | What openings teach: `recordOpen`, `learnedChoice`, `serializeUsage`, `parseUsage`. Damaged text is an error value. |
 | `core/answers/answer.ts` | `answer(text, { instant, offset })`: maths, units or a time in another place, or null. |
 
-Not here yet: the window, the list of installed apps, starting an app, and reading or writing the usage file.
+Not here yet: the window, and the rules for when the list is read and the files are written.
+
+## The two services (step L1c)
+
+C++ in `services/`, called from JS through `app/services.ts`. Both run on the app's one service thread. Headless runs take the answers
+of `app/services.fixture.json` (`--services`).
+
+| Method | What it does |
+| --- | --- |
+| `apps.list()` | The installed apps, without web links. An `id` is good for `open` as long as it is in the last complete list. |
+| `apps.open(id)` | Opens that app with no arguments. Makes the list itself when there is none yet. Cancel a running `list` first. |
+| `storage.read(name)` | The text of `settings`, `usage` or `apps`, or null when there is none. |
+| `storage.write(name, text)` | Replaces the text in one step. A process that dies during it leaves the old text or the new one. |
+
+`installed` is in milliseconds since 1970, or 0 when it is not known. Windows gives no such date, so there it is when the program's file
+or the package's folder was made.
+
+| Code | From | Meaning |
+| --- | --- | --- |
+| `bad_arguments` | all | The wrong type or number of arguments. |
+| `not_found` | `open` | The id is not in the last list, or the app is gone. |
+| `refused` | `open` | The user said no to the permission prompt. |
+| `open_failed` | `open` | The system could not start it, for example a damaged program. |
+| `list_failed` | `list`, `open` | The system could not list the apps. The last complete list stays. |
+| `unknown_name` | `storage` | Not one of the three names. |
+| `too_large` | `storage` | The file is over 1 MiB. |
+| `not_json` | `write` | The text is not JSON, not UTF-8 or nested too deep. The old text stays. |
+| `broken` | `read` | The file was not JSON. It is now `<name>.broken`, and the next read gives null. If the rename failed it is still there. |
+| `locked` | `storage` | Another program kept the file for a second (Windows). Nothing was changed. |
+| `read_failed`, `write_failed` | `storage` | Another fault of the disk or its rights. The old text stays. |
+
+The bridge adds its own (`engine/services/README.md`), among them `cancelled`, `timeout`, `busy`, and `arguments_too_large`, which a text
+just under 1 MiB, or one with many quotes, meets first.
+
+Limits: a list has at most 1,000 KiB, and what does not fit is left out. `list` may take 30 s, for a cold disk just after the computer
+starts. `open` may take 60 s, since Windows may be asking the user for permission.
+
+The files are in `%LOCALAPPDATA%\Scx-launch` and `~/Library/Application Support/Scx-launch`, for the user's account only. No flag and no
+environment variable moves them.
+
+```sh
+bun run test:e2e:launch           # every row of the design's table, in a window; opens programs of its own only
+bun run test:e2e:launch:plants    # four planted bugs must each make their row fail
+bun run test:asan:launch          # the same rows under the address sanitizer
+bun run test:tsan:launch          # and under the thread sanitizer (macOS)
+bun run test:e2e:launch:front     # experiment E5; see below
+```
+
+E5 counts how often an opened app comes to the front, 20 times for one that is not running and 20 times for one that is. It waits until
+nobody has used the computer for 10 minutes and stops when input comes back. On Windows it clicks on its own windows to give them the
+keyboard. `--now --rounds 1` is for CI. The counts are in `artifacts/e2e/launch-services/front.json`.
 
 ## Checks
 

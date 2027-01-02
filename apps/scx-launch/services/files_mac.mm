@@ -41,7 +41,7 @@ class Descriptor {
 
 std::unexpected<FileError> failed(const char* what, int code) {
   return std::unexpected(FileError{
-      .problem = code == ENOENT ? FileProblem::kMissing : FileProblem::kFailed,
+      .problem = code == ENOENT || code == ENOTDIR ? FileProblem::kMissing : FileProblem::kFailed,
       .message = std::format("{} failed: {}", what, std::generic_category().message(code)),
   });
 }

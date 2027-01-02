@@ -205,6 +205,19 @@ type Storage = { read(name: string): Promise<string | null>; write(name: string,
 - A write goes to a temporary file, is flushed, and then replaces the old one. A file that does not parse is renamed to `<name>.broken` and the app starts with defaults and says so.
 - Nothing is sent anywhere. L1 uses no network.
 
+### 5.3 As built (L1c, 2027-01-01)
+
+The code is in `apps/scx-launch/services`, the types in `apps/scx-launch/app/services.ts`, the codes and limits in `apps/scx-launch/README.md`. Where it differs from 5.1 and 5.2, or adds to them:
+
+- **`installed`.** AppsFolder has no date for any of the 187 entries on the owner's PC: `System.ItemDate` is empty and the created, modified and accessed dates are absent. It does give the target of a shortcut (143 entries) and the folder of a package (44). So `installed` is when that file or folder was made, read only on a fixed disk of this computer, and 0 otherwise. macOS uses the date the bundle was added to its folder, then the date it was made.
+- **An open that shows a dialog.** AppsFolder ignores `SEE_MASK_FLAG_NO_UI`. For a shortcut whose program is gone it asks "Do you want to delete this shortcut?", for a damaged program it says "This app can't run on your PC", and the call waits behind the dialog. This was seen with `lpFile`, with an item list, and with the context menu of the item. So the target is looked at before: a missing one gives `not_found`, an `.exe` that is no 32-bit or 64-bit Windows program gives `open_failed`. All 104 `.exe` targets on the owner's PC pass. Another dialog, for example from a handler of a `steam://` link, would still hold the service thread until it is answered; calls then fail with `timeout` and `busy`.
+- **Opening uses the id and nothing else.** The item is looked up again from C++'s own copy. A program that already runs as the user can replace an app between the list and the open. It could also start anything itself, so this is accepted.
+- **The folder on Windows** has its own access list (the user, SYSTEM, Administrators), because on the owner's PC a second group may read `%LOCALAPPDATA%`. A folder that is already there keeps its list.
+- **Where the folder is.** `SHGetKnownFolderPath` follows a changed `USERPROFILE`. So the account's registry value is read and filled in with `ExpandEnvironmentStringsForUser`. On macOS the account database is asked, not `HOME`.
+- **Replacing a file on Windows** is a rename through the open handle with POSIX semantics. `ReplaceFileW` has documented failures that leave the old file gone or under another name.
+- **The 1 MiB** is the file's limit. The bridge counts a text as JSON inside JSON, with two bytes for each quote, so a text with many quotes reaches the bridge's limit first (`arguments_too_large`). What could be written can be read back.
+- **E5 on the owner's PC:** 20 of 20 for an app that is not running, 20 of 20 for one that is, about 80 ms after the open. `AllowSetForegroundWindow` is not needed for that. The same run shows that Windows was not strict then: a process with no right to the front got it as well, in all 40 rounds. So the count does not prove the rule of 5.1 for a stricter desktop.
+
 ## 6. Search and answers (`core/`)
 
 ### 6.1 Matching
@@ -387,12 +400,12 @@ Limits. The plan says they are set after measuring, so these are goals until L1e
 
 ## 10. Unverified
 
-1. That an app opened through AppsFolder counts as "started by the foreground process" when the shell or a broker starts it (E5).
+1. Partly answered in L1c: the opened app was in front 40 of 40 times (5.3). Whether it has the right to it when Windows is strict is still open, and packaged apps were not tried.
 2. Which release format gives the zone rules most simply. Compiled zone files end with a rule for all later years; where to take a pinned copy for the generator is checked in L1a.
 3. Answered in L1b (E7): the thread sanitizer works with our toolchain on the macOS runner. It reports a race that is there on purpose, and is quiet on the same work under a lock and on two apps with a window.
 4. The comment about the crash on Windows 11 26H2 is one person's report.
-5. 316 ms for the app list is one run on one PC, through PowerShell. The C++ version is measured in L1c.
-7. That `ShellExecuteExW` blocks while Windows asks the user for permission (from memory; L1c checks it).
+5. Answered in L1c: the C++ list takes 268 ms at the median and 280 ms at worst over 10 fresh processes on the owner's PC (181 entries, debug build), and 217 ms when it is repeated in one process.
+7. Answered in L1c from Microsoft's pages, not by experiment: a refusal comes back from the call itself as `ERROR_CANCELLED`, and without `SEE_MASK_ASYNCOK` "the calling thread waits until the new process has started". So the call waits for the user's answer. No test showed the prompt.
 8. Answered in L1b: Solid 2.0.5 ignores the rejection of a call whose memo run was replaced or disposed, on V8 and on JavaScriptCore (`[service-replaced-call]`). The wrapper swallows nothing.
 
 ## 11. Changes after Fable's review (2026-12-31)

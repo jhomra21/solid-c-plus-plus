@@ -17,6 +17,7 @@
  *     it is listed below, with the reason.
  *  8. The parallel group takes the whole of a developer machine, which other work also runs on (D-69) -> it takes the job limit of
  *     tools/build/jobs.ts and runs below normal priority there. The files run one at a time keep normal priority, as they measure time.
+ *     A file with a CI step of its own is not run here, and the output names the command that runs it.
  *  9. A name filter (-t) matches tests of one group only, and bun fails the other for matching none -> a filtered run is one group,
  *     one file at a time, which fails only when no file has a match.
  */
@@ -40,8 +41,6 @@ const ALONE = {
   "events.test.ts": "posts pointer messages to a window it finds by title",
   "fuzz.test.ts": "has a wall-time limit",
   "hello.test.ts": "counts the frames an idle window draws",
-  "launch-apps.test.ts": "opens windows and programs, puts entries in the Start menu and times an open",
-  "launch-storage.test.ts": "opens windows one after the other and kills them during writes",
   "pointer-window.test.ts": "posts pointer messages to a window it finds by title",
   "reconcile.test.ts": "has a wall-time limit",
   "services.test.ts": "opens windows one after the other, posts input to them and counts their frames and wake-ups",
@@ -52,16 +51,22 @@ const ALONE = {
   "wasm.test.ts": "times frames in a browser and builds the web site",
 } satisfies Readonly<Record<string, string>>;
 
+/** Files with a command and a CI step of their own, so the steps stay short. They also run with nothing next to them. */
+const APART = {
+  "launch-apps.test.ts": "bun run test:e2e:launch",
+  "launch-storage.test.ts": "bun run test:e2e:launch",
+} satisfies Readonly<Record<string, string>>;
+
 const NAME_FILTER = /^(-t|--test-name-pattern)(=|$)/u;
 
 type Groups = { readonly together: readonly string[]; readonly alone: readonly string[] };
 
 function groupsOf(files: readonly string[]): Groups {
-  const unknown = Object.keys(ALONE).filter((name) => !files.includes(name));
+  const unknown = [...Object.keys(ALONE), ...Object.keys(APART)].filter((name) => !files.includes(name));
 
   if (unknown.length > 0) throw new Error(`tools/e2e/run.ts lists files that are not in ${DIRECTORY}: ${unknown.join(", ")}`);
 
-  return { together: files.filter((name) => !(name in ALONE)), alone: files.filter((name) => name in ALONE) };
+  return { together: files.filter((name) => !(name in ALONE) && !(name in APART)), alone: files.filter((name) => name in ALONE) };
 }
 
 /** Runs `bun test` on those files and returns whether it passed. */
@@ -87,6 +92,9 @@ async function main(flags: readonly string[]): Promise<number> {
   const { together, alone } = groupsOf(files);
 
   if (flags.some((flag) => NAME_FILTER.test(flag))) return (await passes("filtered, one at a time", files, flags)) ? 0 : 1;
+
+  for (const [name, command] of Object.entries(APART)) console.log(`${name} is not run here: ${command}`);
+
   const first = await passes("in parallel", together, [`--parallel=${jobLimit()}`, ...flags], true);
   const second = await passes("one at a time", alone, flags);
 

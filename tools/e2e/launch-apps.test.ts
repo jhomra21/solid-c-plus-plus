@@ -6,7 +6,7 @@
  * The opened programs are our own. They are in the Start menu or in ~/Applications only while this file runs.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +15,7 @@ import { BACKENDS } from "./js.ts";
 import { appsOf, endsOf, labFolder, makeBundle, powershell, Probe, probesLeft, removeProbes, ROOT, startApps, startLab, steps, WINDOWS } from "./launch-run.ts";
 
 import type { JsonValue } from "../../packages/solid/src/service.ts";
+import type { End } from "./launch-run.ts";
 
 const TIMEOUT_MS = 120_000;
 const MIB = 1024 * 1024;
@@ -261,11 +262,12 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
       ], { plan: made(apps), folder });
 
       // SAFETY: openDuringList gives both ends (launch.tsx).
-      const both = ends[2] as { readonly listed: { readonly code?: string }; readonly opened: { readonly code?: string; readonly ms: number } };
+      const both = ends[2] as { readonly listed: { readonly code?: string }; readonly opened: { readonly code?: string }; readonly askedAt: number };
 
       expect(both.listed.code).toBe("cancelled");
       expect(both.opened.code).toBeUndefined();
-      expect(both.opened.ms).toBeLessThan(50);
+      // When the open began, by the clock of the computer: the answer comes back with a frame, which has its own time.
+      expect(Number(readFileSync(join(folder, "opened-at"), "utf8")) - both.askedAt).toBeLessThan(50);
       expect(opened(folder)).toEqual(["app-199"]);
     }, TIMEOUT_MS);
 
@@ -328,7 +330,14 @@ describe.each(BACKENDS.map((backend) => [backend.name, backend] as const))("the 
     symlinkSync(join(apps, "nowhere.app"), join(apps, "Dangling.app"));
     symlinkSync(apps, join(apps, "sub", "up"));
     mkdirSync(join(apps, "closed"), { mode: 0 });
-    const [listed] = await steps(backend, "folders", [{ do: "list" }], { plan: { from: "folders" }, folder });
+    let listed: End | undefined;
+
+    try {
+      [listed] = await steps(backend, "folders", [{ do: "list" }], { plan: { from: "folders" }, folder });
+    } finally {
+      chmodSync(join(apps, "closed"), 0o700);
+    }
+
     const base = realpathSync(apps);
 
     expect(appsOf(listed).map((app) => app.id)).toEqual(["Bare.app", "Damaged.app", "One.app", "sub/Two.app"].map((name) => join(base, name)));

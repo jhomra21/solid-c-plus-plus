@@ -114,7 +114,11 @@ jobs:
         if: matrix.part == 'all' || matrix.part == 'check'
         run: bun run test:e2e
 
-      # Scx-launch's services: every planted bug is caught by its row, and the E5 script (does an opened app come to the front?) runs once.
+      # Scx-launch's services: their rows, the planted bugs those rows must catch, and one round of the E5 script (does an opened app come to
+      # the front?).
+      - name: Scx-launch services
+        if: matrix.part == 'all' || matrix.part == 'check'
+        run: bun run test:e2e:launch
       - name: Scx-launch services (planted bugs)
         if: matrix.part == 'all' || matrix.part == 'check'
         run: bun run test:e2e:launch:plants
