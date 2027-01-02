@@ -55,9 +55,9 @@ App app_at(const std::filesystem::path& bundle) {
   NSURL* const url = url_of(bundle);
   NSString* const path = url.path;
   // nil when there is none, or it is damaged.
-  NSDictionary* const info = [NSDictionary
-      dictionaryWithContentsOfURL:[url URLByAppendingPathComponent:@"Contents/Info.plist"]
-                            error:nil];
+  NSURL* const list = [url URLByAppendingPathComponent:@"Contents/Info.plist"];
+  NSDictionary* const info =
+      list == nil ? nil : [NSDictionary dictionaryWithContentsOfURL:list error:nil];
   const std::string file_name = without_ending(bundle.filename().string());
   std::string name =
       path == nil ? file_name
@@ -66,8 +66,12 @@ App app_at(const std::filesystem::path& bundle) {
   return App{
       .id = bundle.string(),
       .name = std::move(name),
-      .alternates = {text_of(info[@"CFBundleDisplayName"]), text_of(info[@"CFBundleName"]),
-                     file_name},
+      .alternates =
+          {
+              text_of(info[@"CFBundleDisplayName"]),
+              text_of(info[@"CFBundleName"]),
+              file_name,
+          },
       .installed = installed_at(url),
       .target = bundle,
   };
@@ -198,8 +202,10 @@ Failure open_failure(std::int64_t code) {
     case NSUserCancelledError:
       return Failure{.code = "refused", .message = "the permission to open the app was refused"};
     default:
-      return Failure{.code = "open_failed",
-                     .message = std::format("macOS could not open the app (error {})", code)};
+      return Failure{
+          .code = "open_failed",
+          .message = std::format("macOS could not open the app (error {})", code),
+      };
   }
 }
 

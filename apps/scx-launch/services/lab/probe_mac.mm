@@ -1,9 +1,11 @@
 #import <AppKit/AppKit.h>
 #include <unistd.h>
 
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iostream>
 
 /**
  * The program that the tests open, inside a bundle they make. It writes its arguments to
@@ -29,7 +31,9 @@ void give_front(const std::filesystem::path& request) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+namespace {
+
+void run() {
   @autoreleasepool {
     const std::filesystem::path folder =
         std::filesystem::path(NSBundle.mainBundle.executablePath.fileSystemRepresentation)
@@ -40,11 +44,13 @@ int main(int argc, char** argv) {
 
       report << "arguments=";
 
-      for (int at = 1; at < argc; ++at) report << argv[at] << " ";
+      NSArray<NSString*>* const arguments = NSProcessInfo.processInfo.arguments;
+
+      for (NSUInteger at = 1; at < arguments.count; ++at) report << arguments[at].UTF8String << " ";
       report << "\n";
     }
 
-    if (!std::filesystem::exists(folder / "window")) return 0;
+    if (!std::filesystem::exists(folder / "window")) return;
     NSApplication* const app = NSApplication.sharedApplication;
 
     app.activationPolicy = NSApplicationActivationPolicyRegular;
@@ -63,6 +69,18 @@ int main(int argc, char** argv) {
                                       }];
     [app run];
   }
+}
 
-  return 0;
+}  // namespace
+
+int main() {
+  try {
+    run();
+
+    return 0;
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+
+    return 1;
+  }
 }

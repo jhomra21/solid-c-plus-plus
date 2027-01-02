@@ -2,11 +2,13 @@
 #include <pwd.h>
 #include <sys/file.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <format>
+#include <memory>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -39,21 +41,17 @@ class Descriptor {
   int number_;
 };
 
+struct CloseStream {
+  void operator()(FILE* stream) const { std::fclose(stream); }
+};
+
+using Stream = std::unique_ptr<FILE, CloseStream>;
+
 std::unexpected<FileError> failed(const char* what, int code) {
   return std::unexpected(FileError{
       .problem = code == ENOENT || code == ENOTDIR ? FileProblem::kMissing : FileProblem::kFailed,
       .message = std::format("{} failed: {}", what, std::generic_category().message(code)),
   });
-}
-
-std::filesystem::path temporary_for(const std::filesystem::path& file) {
-  static unsigned count = 0;
-
-  ++count;
-
-  return file.parent_path() / std::format("{}.{}-{}-{}{}", file.stem().string(), getpid(),
-                                          clock_gettime_nsec_np(CLOCK_UPTIME_RAW), count,
-                                          kTemporaryEnding);
 }
 
 std::expected<void, FileError> write_bytes(int file, std::string_view text) {
@@ -78,9 +76,11 @@ std::expected<void, FileError> write_all(int file, std::string_view text) {
 
   if (full) return failed("write", ENOSPC);
 
-  // fsync() on macOS leaves the text in the drive's cache. Not every file system has the stronger
-  // one.
-  if (fcntl(file, F_FULLFSYNC) != 0 && fsync(file) != 0) return failed("fsync", errno);
+  if (fsync(file) != 0) return failed("fsync", errno);
+
+  // fsync() on macOS leaves the text in the drive's cache. This empties that cache too, for the
+  // whole volume. Not every file system can, so its answer does not count.
+  fsync_volume_np(file, SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT);
 
   return {};
 }
@@ -88,14 +88,14 @@ std::expected<void, FileError> write_all(int file, std::string_view text) {
 /** The bug that [storage-atomic] is there for: the old text is gone before the new one is whole. */
 std::expected<void, FileError> write_in_place(const std::filesystem::path& file,
                                               std::string_view text) {
-  const Descriptor open_file(open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+  const Stream stream(std::fopen(file.c_str(), "we"));
 
-  if (!open_file.valid()) return failed("open", errno);
+  if (!stream) return failed("fopen", errno);
 
   while (!text.empty()) {
     const std::string_view part = text.substr(0, 4096);
 
-    if (auto written = write_all(open_file.get(), part); !written) return written;
+    if (auto written = write_all(fileno(stream.get()), part); !written) return written;
     text.remove_prefix(part.size());
   }
 
@@ -141,37 +141,28 @@ std::expected<void, FileError> make_private_folder(const std::filesystem::path& 
 
 std::expected<std::string, FileError> read_file(const std::filesystem::path& file,
                                                 std::size_t limit) {
-  // Without O_NONBLOCK, opening a pipe that somebody put there would wait for ever.
-  const Descriptor open_file(open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
-
-  if (!open_file.valid()) return failed("open", errno);
   struct stat info{};
 
-  if (fstat(open_file.get(), &info) != 0) return failed("fstat", errno);
+  // Looked at first: opening a pipe that somebody put there would wait for ever.
+  if (stat(file.c_str(), &info) != 0) return failed("stat", errno);
 
-  if (!S_ISREG(info.st_mode)) return failed("open", EINVAL);
+  if (!S_ISREG(info.st_mode)) return failed("stat", EINVAL);
 
   if (std::cmp_greater(info.st_size, limit)) {
-    return std::unexpected(FileError{.problem = FileProblem::kTooLarge,
-                                     .message = "the file is larger than the limit"});
+    return std::unexpected(FileError{
+        .problem = FileProblem::kTooLarge,
+        .message = "the file is larger than the limit",
+    });
   }
 
+  const Stream stream(std::fopen(file.c_str(), "re"));
+
+  if (!stream) return failed("fopen", errno);
   std::string text(static_cast<std::size_t>(info.st_size), '\0');
-  std::size_t at = 0;
 
-  while (at < text.size()) {
-    const ssize_t got =
-        pread(open_file.get(), &text.at(at), text.size() - at, static_cast<off_t>(at));
+  text.resize(std::fread(text.data(), 1, text.size(), stream.get()));
 
-    if (got < 0 && errno == EINTR) continue;
-
-    if (got < 0) return failed("read", errno);
-
-    if (got == 0) break;
-    at += static_cast<std::size_t>(got);
-  }
-
-  text.resize(at);
+  if (std::ferror(stream.get()) != 0) return failed("fread", EIO);
 
   return text;
 }
@@ -179,13 +170,15 @@ std::expected<std::string, FileError> read_file(const std::filesystem::path& fil
 std::expected<void, FileError> replace_file(const std::filesystem::path& file,
                                             std::string_view text) {
   if (planted::active(planted::kLaunchWriteInPlace)) return write_in_place(file, text);
-  const std::filesystem::path temporary = temporary_for(file);
+  std::string temporary = (file.parent_path() / (file.stem().string() + ".XXXXXX")).string() +
+                          std::string(kTemporaryEnding);
 
-  // O_EXLOCK takes the lock in the same step, so a process that cleans up never finds it unlocked.
-  const Descriptor open_file(open(
-      temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_EXLOCK | O_NOFOLLOW | O_CLOEXEC, 0600));
+  // Makes the file with mode 0600. O_EXLOCK takes the lock in the same step, so a process that
+  // cleans up never finds it unlocked.
+  const Descriptor open_file(
+      mkostemps(temporary.data(), static_cast<int>(kTemporaryEnding.size()), O_EXLOCK | O_CLOEXEC));
 
-  if (!open_file.valid()) return failed("open", errno);
+  if (!open_file.valid()) return failed("mkostemps", errno);
   auto done = write_all(open_file.get(), text);
 
   if (done) done = rename_over(temporary, file);
@@ -207,13 +200,14 @@ void remove_leftovers(const std::filesystem::path& folder) {
 
   for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
     if (entry.path().extension() != kTemporaryEnding) continue;
-    const Descriptor open_file(
-        open(entry.path().c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+    struct stat info{};
+    const char* const path = entry.path().c_str();
 
-    // A link cannot be opened this way, and no write of ours makes one.
-    if (!open_file.valid() || flock(open_file.get(), LOCK_EX | LOCK_NB) == 0) {
-      unlink(entry.path().c_str());
-    }
+    // No write of ours makes a link or a pipe.
+    const bool ordinary = lstat(path, &info) == 0 && S_ISREG(info.st_mode);
+    const Stream stream(ordinary ? std::fopen(path, "re") : nullptr);
+
+    if (!stream || flock(fileno(stream.get()), LOCK_EX | LOCK_NB) == 0) unlink(path);
   }
 }
 
