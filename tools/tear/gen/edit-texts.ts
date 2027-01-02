@@ -18,3 +18,11 @@ export const HEBREW_QUOTE = "ש'a";
 
 /** Line breaks in every form, and controls that are removed. */
 export const BREAKS = ["\n", "\r\n", "\r", "\u0085", "\u2028", "\u2029", "\u0000", "\u0007", "\u007F"] as const;
+
+/**
+ * Tear sends each action to the model's process as one line of JSON, and on macOS and Linux reads it with node:readline, which also ends
+ * a line at U+2028 and U+2029 (tear 0.4.0). So an action has their names, and `joined` makes the characters.
+ */
+export const named = (piece: string): string => piece.replaceAll("\u2028", "<LS>").replaceAll("\u2029", "<PS>");
+
+export const joined = (pieces: readonly string[]): string => pieces.join("").replaceAll("<LS>", "\u2028").replaceAll("<PS>", "\u2029");

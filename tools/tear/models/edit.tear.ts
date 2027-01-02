@@ -9,7 +9,7 @@ import "../hosts/describe-loaded.ts";
 import "../hosts/root.ts";
 import { g, generated, test } from "@anomaly/tear/mbt";
 
-import { BREAKS, LETTERS, MARKS, SPACES, SYMBOLS } from "../gen/edit-texts.ts";
+import { BREAKS, LETTERS, MARKS, SPACES, SYMBOLS, joined, named } from "../gen/edit-texts.ts";
 import { judge, labelsOf, next, opened } from "../gen/edit-checks.ts";
 import { EDIT_HOSTS, EDIT_SIDES } from "../hosts/edit-host.ts";
 import { describeNote } from "../hosts/describe-note.ts";
@@ -42,7 +42,7 @@ const COVER = {
 
 const letter = g.element([...LETTERS]);
 
-const piece = g.frequency([8, letter], [2, g.element([...MARKS])], [3, g.element([...SPACES])], [3, g.element([...SYMBOLS])], [2, g.element([...BREAKS])]);
+const piece = g.frequency([8, letter], [2, g.element([...MARKS])], [3, g.element([...SPACES])], [3, g.element([...SYMBOLS])], [2, g.element(BREAKS.map(named))]);
 const text = (maxLen: number) => g.array(piece, { maxLen });
 
 /** Mostly inside the short texts of a run, sometimes far outside. */
@@ -130,7 +130,7 @@ type Act =
 type State = { done: number; made: readonly Operation[]; models: readonly Model[] };
 
 function valueOf(action: Extract<Act, { op: "value" }>, model: Model): string {
-  const drawn = action.text.join("");
+  const drawn = joined(action.text);
 
   switch (action.how) {
     case "echo":
@@ -158,7 +158,7 @@ function operationsOf(action: Act, model: Model): readonly Operation[] {
       ];
     case "type":
     case "paste":
-      return [{ op: "insert", text: action.text.join(""), pasted: action.op === "paste" }];
+      return [{ op: "insert", text: joined(action.text), pasted: action.op === "paste" }];
     case "mistype":
       return [{ op: "insert", text: action.letter }, { op: "insert", text: action.mark }, { op: "run", command: "delete_backward" }];
     case "command":
@@ -174,9 +174,9 @@ function operationsOf(action: Act, model: Model): readonly Operation[] {
     }
 
     case "preedit":
-      return [{ op: "ime", kind: "preedit", text: action.text.join(""), start: action.start, end: action.end, clauses: action.clauses, before: action.before, after: action.after }];
+      return [{ op: "ime", kind: "preedit", text: joined(action.text), start: action.start, end: action.end, clauses: action.clauses, before: action.before, after: action.after }];
     case "commit":
-      return [{ op: "ime", kind: "commit", text: action.text.join(""), before: action.before, after: action.after }];
+      return [{ op: "ime", kind: "commit", text: joined(action.text), before: action.before, after: action.after }];
     case "cancelIme":
       return [{ op: "ime", kind: "cancel" }];
     case "value":
@@ -225,6 +225,9 @@ export default test<Act, State, typeof EDIT_HOSTS>({
     ];
   },
   act: (w, action) => {
+    // Windows would take it, and macOS and Linux would not.
+    if (/[\u2028\u2029]/u.test(JSON.stringify(action))) throw new Error("an action has U+2028 or U+2029 itself and not its name (gen/edit-texts.ts)");
+
     let model = w.state.models.at(-1) ?? opened({});
     const made = operationsOf(action, model);
     const models = [model];
