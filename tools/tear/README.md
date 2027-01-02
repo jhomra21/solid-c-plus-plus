@@ -710,7 +710,7 @@ Written before the code (D-18). `models/edit.tear.ts` runs random sessions on th
 | E5 | The general comparison fails first, so a plant never proves its own rule. [own-rule-first] | For each operation the special rules are checked before `edit-matches-model`. |
 | E6 | Undo and redo are only tried one at a time. [all-the-way] | One action undoes until nothing changes and then redoes until nothing changes. The texts on the way must be those of the steps, and the last one the text before. |
 | E7 | The app's side of the value protocol is not simulated, so a value is never stale or always. [handled-seq] | The host keeps the `seq` of the last change the app has heard of, as JS does, and an action says how many events behind the app is. |
-| E8 | One host does not run, and the model passes on the other. [hosts-named] | The sides are fixed when the file is loaded; without the native one the file fails to load, and WebAssembly joins where it is built. |
+| E8 | One host does not run, and the model passes on the other. [hosts-named] | The sides are fixed when the file is loaded; without the native one the file fails to load on Windows and macOS (the Linux job of CI has only WebAssembly), and WebAssembly joins where it is built. |
 | E9 | The planted bugs run on WebAssembly too, or only there. [plants-native] | Only native debug builds have them. The other side must stay equal to the model in the same run. |
 | E10 | A plant is caught at seed 1 by luck. [other-seeds] | Each is also run at seeds 2 to 6, and the result is below. |
 
