@@ -52,9 +52,12 @@ function editHost(target: Target) {
 
 process.chdir(ROOT);
 
-if (!isBuilt("native")) throw new Error("scx-edit-cli is not built (run `bun run build`)");
+const TARGETS: readonly Target[] = (["native", "wasm"] as const).filter(isBuilt);
 
-const TARGETS: readonly Target[] = isBuilt("wasm") ? ["native", "wasm"] : ["native"];
+// Only the Linux job of CI has no native build. Elsewhere a missing one would leave the rules to WebAssembly alone, unseen.
+if (process.platform !== "linux" && !TARGETS.includes("native")) throw new Error("scx-edit-cli is not built (run `bun run build`)");
+
+if (TARGETS.length === 0) throw new Error("scx-edit-cli is not built (run `bun run build wasm-release`)");
 
 export const EDIT_HOSTS = Object.fromEntries(TARGETS.map((target) => [target, editHost(target)] as const));
 
