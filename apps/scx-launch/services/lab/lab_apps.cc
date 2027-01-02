@@ -131,6 +131,10 @@ class LabApps final : public launch::AppSource {
       std::this_thread::sleep_for(std::chrono::hours(1));
     }
 
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+
+    std::ofstream(folder_ / "opened-at")
+        << std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
     std::ofstream(folder_ / "opened.txt", std::ios::app) << app.target.string() << "\n";
 
     return {};

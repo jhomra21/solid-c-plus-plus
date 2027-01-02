@@ -33,6 +33,7 @@
     "test:props:text": "bun tools/tear/run.ts props-text",
     "test:props:pictures": "bun tools/tear/run.ts props-pictures",
     "test:e2e": "bun tools/e2e/run.ts",
+    "test:e2e:launch": "bun test ./tools/e2e/launch-apps.test.ts ./tools/e2e/launch-storage.test.ts",
     "test:e2e:launch:plants": "bun tools/e2e/launch-plants.ts",
     "test:e2e:launch:front": "bun tools/e2e/launch-front.ts",
     "test:asan": "bun tools/build/asan.ts",
