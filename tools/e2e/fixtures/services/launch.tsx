@@ -33,8 +33,8 @@ export type Step =
   | { readonly do: "lab"; readonly method: "failure" | "home" | "plan" | "take"; readonly args: readonly JsonValue[] }
   /** Writes a JSON text of exactly that many bytes. */
   | { readonly do: "writeBytes"; readonly bytes: number }
-  /** Writes `count` texts, each of one letter, and reports after each. */
-  | { readonly do: "writeMany"; readonly count: number; readonly bytes: number; readonly letters: string }
+  /** Writes `count` texts, each of its number and one letter, and reports after each. */
+  | { readonly do: "writeMany"; readonly count: number; readonly bytes: number; readonly letter: string }
   | { readonly do: "wait"; readonly ms: number };
 
 // SAFETY: the test writes this line in front of the script.
@@ -79,11 +79,21 @@ async function openDuringList(id: string, ms: number): Promise<JsonValue> {
   return { listed: await listed, opened, askedAt };
 }
 
-async function writeMany(count: number, bytes: number, letters: string): Promise<JsonValue> {
+/** So many writes wait at a time that the service thread is always in the middle of one, and a kill hits it there. */
+const WAITING = 8;
+
+async function writeMany(count: number, bytes: number, letter: string): Promise<JsonValue> {
+  const waiting: Promise<void>[] = [];
+
   for (let at = 0; at < count; at += 1) {
-    await storage.write("settings", text(letters[at % letters.length] ?? "x", bytes));
-    report("written", at);
+    const numbered = `"${String(at).padStart(6, "0")}${letter.repeat(bytes - 8)}"`;
+
+    waiting.push(storage.write("settings", numbered).then(() => report("written", at)));
+
+    if (waiting.length === WAITING) await waiting.shift();
   }
+
+  await Promise.all(waiting);
 
   return count;
 }
@@ -115,7 +125,7 @@ const RUN = {
   storage: (step) => ending((step.method === "read" ? careless.storage.read : careless.storage.write)(...step.args)),
   lab: (step) => ending(careless.lab[step.method](...step.args)),
   writeBytes: (step) => ending(storage.write("settings", text("x", step.bytes))),
-  writeMany: (step) => writeMany(step.count, step.bytes, step.letters),
+  writeMany: (step) => writeMany(step.count, step.bytes, step.letter),
   wait: (step) => pause(step.ms).then(() => true),
 } satisfies Runners;
 
