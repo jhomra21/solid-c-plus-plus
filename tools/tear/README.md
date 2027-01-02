@@ -713,6 +713,7 @@ Written before the code (D-18). `models/edit.tear.ts` runs random sessions on th
 | E8 | One host does not run, and the model passes on the other. [hosts-named] | The sides are fixed when the file is loaded; without the native one the file fails to load on Windows and macOS (the Linux job of CI has only WebAssembly), and WebAssembly joins where it is built. |
 | E9 | The planted bugs run on WebAssembly too, or only there. [plants-native] | Only native debug builds have them. The other side must stay equal to the model in the same run. |
 | E10 | A plant is caught at seed 1 by luck. [other-seeds] | Each is also run at seeds 2 to 6, and the result is below. |
+| E11 | The model passes on Windows and its process ends on macOS and Linux, because tear reads an action there with `node:readline`, which ends a line at U+2028 and U+2029 too. Found by CI. [separators-named] | An action has the names of the two characters (`gen/edit-texts.ts`), and the model refuses one that has the characters themselves, on every system. |
 
 Results (2027-01-01, Windows): at 50 runs each, all eight plants fail with their own rule at seeds 1 to 6 and shrink to 2 to 6 steps. 50 runs take 7.5 s with both hosts.
 
